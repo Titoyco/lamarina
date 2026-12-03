@@ -15,6 +15,7 @@ use App\Models\Sucursal;
 use App\Models\SucursalIndice;
 use App\Models\Provincia;
 use App\Models\CajaSesion;
+use App\Models\CajaMovimiento;
 use App\Models\PuntoVenta;
 use App\Services\ArcaWsfeService;
 use Illuminate\Http\Request;
@@ -522,6 +523,7 @@ class VentaController extends Controller
                 'sucursal'        => $cliente->sucursal?->nombre ?? 'N/A',
                 'limite'          => $limiteActual,
                 'limite_efectivo' => $limiteActual,
+                'saldo_a_favor'   => (float) ($cliente->saldo_a_favor ?? 0),
             ],
             'estado_crediticio'    => $estado,
             'resumen_cuotas'       => $resumenCuotas,
@@ -793,6 +795,42 @@ class VentaController extends Controller
         $cuotasNum = 1;
         $valorCuotaRef = $subtotal;
 
+        $tipoCbtePrev = strtoupper((string) ($validated['tipo_comprobante'] ?? 'FACTURA_B'));
+        $esPresupuestoPrev = ($tipoCbtePrev === 'PRESUPUESTO');
+        $esNotaCreditoPrev = in_array($tipoCbtePrev, ['NOTA_CREDITO', 'NOTA_CREDITO_B', 'NOTA_CREDITO_A', 'NOTA_CREDITO_C'], true);
+
+        // Detectar uso de Saldo a Favor del cliente en la lista de pagos
+        $montoSaldoAFavor = round(collect($pagosLista)->sum(function ($p) {
+            return (($p['medio_pago'] ?? '') === 'saldo_a_favor' || ($p['tipo_base'] ?? '') === 'saldo_favor')
+                ? (float) ($p['monto'] ?? 0)
+                : 0.0;
+        }), 2);
+
+        $descuentoManualPrev = max(0, round((float) ($request->input('descuento', 0)), 2));
+
+        // Monto cubierto por otros medios que NO son crédito personal (ej: Saldo a Favor, Efectivo parcial, etc.)
+        $montoOtrosNoCredito = round(collect($pagosLista)->sum(function ($p) {
+            return (($p['medio_pago'] ?? '') !== 'credito_personal' && ($p['tipo_base'] ?? '') !== 'credito')
+                ? (float) ($p['monto'] ?? 0)
+                : 0.0;
+        }), 2);
+
+        // Validar Saldo a Favor si fue utilizado como medio de pago (total o parcial)
+        if ($montoSaldoAFavor > 0 && !$esPresupuestoPrev && !$esNotaCreditoPrev) {
+            if (empty($validated['id_cliente'])) {
+                $msg = 'Para aplicar Saldo a Favor debe seleccionar un cliente registrado.';
+                return $request->wantsJson() ? response()->json(['error' => $msg], 422) : back()->with('error', $msg);
+            }
+            $cliente = Cliente::findOrFail($validated['id_cliente']);
+            $disponibleFavor = round((float) ($cliente->saldo_a_favor ?? 0), 2);
+            if ($montoSaldoAFavor > ($disponibleFavor + 0.01)) {
+                $msg = 'El importe aplicado de Saldo a Favor ($ ' . number_format($montoSaldoAFavor, 2, ',', '.') . ') supera el saldo disponible del cliente ($ ' . number_format($disponibleFavor, 2, ',', '.') . ').';
+                return $request->wantsJson() ? response()->json(['error' => $msg], 422) : back()->with('error', $msg);
+            }
+        }
+
+        $montoBaseCredito = max(0, round($subtotal - $descuentoManualPrev - ($esCreditoPersonal && $montoOtrosNoCredito > 0 ? $montoOtrosNoCredito : 0), 2));
+
         // Validaciones estrictas si el medio de pago es Crédito Personal
         if ($esCreditoPersonal) {
             if (empty($validated['id_cliente'])) {
@@ -800,7 +838,7 @@ class VentaController extends Controller
                 return $request->wantsJson() ? response()->json(['error' => $msg], 422) : back()->with('error', $msg);
             }
 
-            $cliente = Cliente::findOrFail($validated['id_cliente']);
+            $cliente = $cliente ?: Cliente::findOrFail($validated['id_cliente']);
             $cuotasNum = (int) ($validated['cuotas'] ?? 1);
 
             // 1. Verificación de Lote / Presentación abierta
@@ -810,9 +848,9 @@ class VentaController extends Controller
                 return $request->wantsJson() ? response()->json(['error' => $msg], 422) : back()->with('error', $msg);
             }
 
-            // 2. Verificación de salud crediticia (mora, suspensión, límite y cuotas)
+            // 2. Verificación de salud crediticia (mora, suspensión, límite y cuotas) sobre el saldo efectivamente financiado
             $autorizadoVendedor = filter_var($request->input('autorizado_vendedor', false), FILTER_VALIDATE_BOOLEAN);
-            $estadoCred = $cliente->estadoCrediticio($subtotal);
+            $estadoCred = $cliente->estadoCrediticio($montoBaseCredito);
             if (!$estadoCred['habilitado']) {
                 if (!$autorizadoVendedor) {
                     $motivo = implode(' ', $estadoCred['motivos_bloqueo']);
@@ -826,10 +864,10 @@ class VentaController extends Controller
                 return $request->wantsJson() ? response()->json(['error' => $msg], 422) : back()->with('error', $msg);
             }
 
-            // Interés escalonado según el lote (ej: 6% -> 1 pago 0%, 2c 6%, 3c 12%, 4c 18%)
+            // Interés escalonado según el lote sobre el importe realmente financiado a crédito personal
             $cuotasNum = max(1, $cuotasNum);
             $calc = self::calcularFinanciacion(
-                $subtotal,
+                $montoBaseCredito,
                 self::normalizarFactorInteres($presentacion),
                 $cuotasNum,
                 (bool) ($presentacion->primera_cuota_sin_interes ?? true)
@@ -839,7 +877,7 @@ class VentaController extends Controller
         } else {
             $autorizadoVendedor = false;
             $estadoCred = null;
-            if (!empty($validated['id_cliente'])) {
+            if (!$cliente && !empty($validated['id_cliente'])) {
                 $cliente = Cliente::find($validated['id_cliente']);
             }
         }
@@ -859,9 +897,28 @@ class VentaController extends Controller
 
         $totalFinal = max(0, round($subtotal + $recargoFinanciacion - $descuentoTotal, 2));
 
+        // Si la venta fue 100% Saldo a Favor con monto <= 0 en pagosLista, ajustar monto antes de la transacción
         if (count($pagosLista) === 1 && $pagosLista[0]['monto'] <= 0) {
             $pagosLista[0]['monto'] = $totalFinal;
+            if (($pagosLista[0]['medio_pago'] ?? '') === 'saldo_a_favor' || ($pagosLista[0]['tipo_base'] ?? '') === 'saldo_favor') {
+                $montoSaldoAFavor = $totalFinal;
+            }
         }
+
+        // Revalidar saldo a favor si el total final cambió
+        if ($montoSaldoAFavor > 0 && !$esPresupuestoPrev && !$esNotaCreditoPrev) {
+            if (!$cliente) {
+                $msg = 'Para aplicar Saldo a Favor debe seleccionar un cliente registrado.';
+                return $request->wantsJson() ? response()->json(['error' => $msg], 422) : back()->with('error', $msg);
+            }
+            $disponibleFavor = round((float) ($cliente->saldo_a_favor ?? 0), 2);
+            if ($montoSaldoAFavor > ($disponibleFavor + 0.01)) {
+                $msg = 'El importe aplicado de Saldo a Favor ($ ' . number_format($montoSaldoAFavor, 2, ',', '.') . ') supera el saldo disponible del cliente ($ ' . number_format($disponibleFavor, 2, ',', '.') . ').';
+                return $request->wantsJson() ? response()->json(['error' => $msg], 422) : back()->with('error', $msg);
+            }
+        }
+
+        $acreditarSaldoFavorNc = filter_var($request->input('acreditar_saldo_favor', false), FILTER_VALIDATE_BOOLEAN);
 
         // 1. Resolver Punto de Venta asignado a este puesto / terminal (disponible tanto en la transacción como en la respuesta)
         $idPuntoVenta = $validated['id_punto_venta'] ?? session('terminal_punto_venta_id');
@@ -887,6 +944,9 @@ class VentaController extends Controller
                 $totalFinal,
                 $cuotasNum,
                 $valorCuotaRef,
+                $montoBaseCredito,
+                $montoSaldoAFavor,
+                $acreditarSaldoFavorNc,
                 $cajaActiva,
                 $autorizadoVendedor,
                 $estadoCred,
@@ -952,9 +1012,9 @@ class VentaController extends Controller
                     default        => 'completada',
                 };
 
-                // 2. Si es Crédito Personal, dar de alta el Crédito y las Cuotas
+                // 2. Si es Crédito Personal, dar de alta el Crédito y las Cuotas (solo por el importe financiado)
                 $idCredito = null;
-                if ($esCreditoPersonal && $cliente && !$esPresupuesto) {
+                if ($esCreditoPersonal && $cliente && !$esPresupuesto && !$esNotaCredito && $montoBaseCredito > 0) {
                     $presentacion = Presentacion::activaParaSucursal($sucursal->id);
 
                     // Incremento de correlativo en sucursal_indices
@@ -973,7 +1033,7 @@ class VentaController extends Controller
                         'id_presentacion'  => $presentacion->id,
                         'credito'          => $nuevoNumeroIndice,
                         'tipo_credito'     => 'C',
-                        'importe_original' => $subtotal,
+                        'importe_original' => $montoBaseCredito,
                         'cantidad_cuotas'  => $cuotasNum,
                         'valor_cuota_ref'  => $valorCuotaRef,
                         'fecha_credito'    => now()->toDateString(),
@@ -996,7 +1056,8 @@ class VentaController extends Controller
                     $idCredito = $credito->id;
 
                     // Mensaje para la novedad del legajo
-                    $mensajeNovedad = "COMPRA A CRÉDITO: Factura {$comprobanteFormateado} por $" . number_format($totalFinal, 2, ',', '.') . " en {$cuotasNum} cuotas de $" . number_format($valorCuotaRef, 2, ',', '.') . " (Lote {$presentacion->numero}).";
+                    $totalFinanciadoCred = round($valorCuotaRef * $cuotasNum, 2);
+                    $mensajeNovedad = "COMPRA A CRÉDITO: Factura {$comprobanteFormateado} (Financiado: $" . number_format($totalFinanciadoCred, 2, ',', '.') . ") en {$cuotasNum} cuotas de $" . number_format($valorCuotaRef, 2, ',', '.') . " (Lote {$presentacion->numero}).";
                     if ($autorizadoVendedor && $estadoCred && !$estadoCred['habilitado']) {
                         $mensajeNovedad .= " [AUTORIZACIÓN EXCEPCIONAL POR VENDEDOR: {$user?->name}]";
                     }
@@ -1007,6 +1068,39 @@ class VentaController extends Controller
                         'usuario_nombre' => $user?->name ?? 'Operador',
                         'mensaje'        => $mensajeNovedad,
                         'origen_accion'  => 'pos_venta',
+                    ]);
+                }
+
+                // 2b. Descontar Saldo a Favor del cliente si lo aplicó en el pago (con bloqueo pesimista)
+                if ($montoSaldoAFavor > 0 && $cliente && !$esPresupuesto && !$esNotaCredito) {
+                    $cliLock = Cliente::lockForUpdate()->findOrFail($cliente->id);
+                    $saldoFavorAnt = round((float) ($cliLock->saldo_a_favor ?? 0), 2);
+                    if ($montoSaldoAFavor > ($saldoFavorAnt + 0.01)) {
+                        throw new \Exception("Saldo a favor insuficiente en la cuenta del cliente. Disponible: $" . number_format($saldoFavorAnt, 2, ',', '.'));
+                    }
+                    $saldoFavorNuevo = max(0, round($saldoFavorAnt - $montoSaldoAFavor, 2));
+                    $cliLock->update(['saldo_a_favor' => $saldoFavorNuevo]);
+
+                    $cliLock->novedades()->create([
+                        'user_id'        => $user?->id,
+                        'usuario_nombre' => $user?->name ?? 'Operador',
+                        'mensaje'        => "USO DE SALDO A FAVOR: Aplicado $" . number_format($montoSaldoAFavor, 2, ',', '.') . " en comprobante {$comprobanteFormateado}. Saldo a favor restante: $" . number_format($saldoFavorNuevo, 2, ',', '.') . ".",
+                        'origen_accion'  => 'saldo_a_favor',
+                    ]);
+                }
+
+                // 2c. Si emitió Nota de Crédito directa desde POS y pidió acreditar al cliente
+                if ($esNotaCredito && $acreditarSaldoFavorNc && $cliente && $totalFinal > 0) {
+                    $cliLock = Cliente::lockForUpdate()->findOrFail($cliente->id);
+                    $saldoFavorAnt = round((float) ($cliLock->saldo_a_favor ?? 0), 2);
+                    $saldoFavorNuevo = round($saldoFavorAnt + $totalFinal, 2);
+                    $cliLock->update(['saldo_a_favor' => $saldoFavorNuevo]);
+
+                    $cliLock->novedades()->create([
+                        'user_id'        => $user?->id,
+                        'usuario_nombre' => $user?->name ?? 'Operador',
+                        'mensaje'        => "ACREDITACIÓN POR NOTA DE CRÉDITO ({$comprobanteFormateado}): +$" . number_format($totalFinal, 2, ',', '.') . " acreditados en Saldo a Favor. Nuevo saldo a favor: $" . number_format($saldoFavorNuevo, 2, ',', '.') . ".",
+                        'origen_accion'  => 'saldo_a_favor',
                     ]);
                 }
 
@@ -1154,7 +1248,7 @@ class VentaController extends Controller
                         $resArca = $arcaService->emitirFactura($puntoVenta, $venta, $tipoCbteAfip);
                         $venta->update([
                             'numero_factura'  => $resArca['numero_factura'],
-                            'comprobante'     => sprintf('%05d-%08d', $pvNumero, $resArca['numero_factura']),
+                            'comprobante'     => sprintf(($esNotaCredito ? 'NC-' : '') . '%05d-%08d', $pvNumero, $resArca['numero_factura']),
                             'cae'             => $resArca['cae'],
                             'cae_vencimiento' => $resArca['cae_vencimiento'],
                             'afip_qr'         => $resArca['afip_qr'],
@@ -1343,6 +1437,43 @@ class VentaController extends Controller
                 $credito->delete();
             }
 
+            // 2b. Reintegrar Saldo a Favor si la venta anulada usó saldo a favor del cliente
+            $saldoFavorUsado = 0.0;
+            if (!empty($venta->pagos) && is_array($venta->pagos)) {
+                foreach ($venta->pagos as $p) {
+                    if (($p['medio_pago'] ?? '') === 'saldo_a_favor' || ($p['tipo_base'] ?? '') === 'saldo_favor') {
+                        $saldoFavorUsado += (float) ($p['monto'] ?? 0);
+                    }
+                }
+            } elseif ($venta->medio_pago === 'saldo_a_favor') {
+                $saldoFavorUsado = (float) $venta->total;
+            }
+
+            $acreditarRestoAFavor = $request->boolean('acreditar_saldo_favor');
+            $montoAAcreditar = round($saldoFavorUsado, 2);
+
+            if ($acreditarRestoAFavor && !$venta->credito) {
+                // Si el operador eligió dejar el importe cobrado como saldo a favor del cliente (evitando duplicar el saldo a favor ya reintegrado)
+                $montoExtra = max(0, round((float) $venta->total - $saldoFavorUsado, 2));
+                $montoAAcreditar = round($montoAAcreditar + $montoExtra, 2);
+            }
+
+            $mensajeSaldoFavor = '';
+            if ($montoAAcreditar > 0 && $venta->id_cliente) {
+                $cliLock = Cliente::lockForUpdate()->find($venta->id_cliente);
+                if ($cliLock) {
+                    $saldoNuevo = round((float) ($cliLock->saldo_a_favor ?? 0) + $montoAAcreditar, 2);
+                    $cliLock->update(['saldo_a_favor' => $saldoNuevo]);
+                    $cliLock->novedades()->create([
+                        'user_id'        => auth()->id(),
+                        'usuario_nombre' => auth()->user()?->name ?? 'Operador',
+                        'mensaje'        => "ANULACIÓN FACTURA {$venta->comprobante}: Se acreditaron $" . number_format($montoAAcreditar, 2, ',', '.') . " en Saldo a Favor del cliente. Nuevo saldo a favor: $" . number_format($saldoNuevo, 2, ',', '.') . ". Motivo: {$request->motivo}",
+                        'origen_accion'  => 'saldo_a_favor',
+                    ]);
+                    $mensajeSaldoFavor = " Se acreditaron $" . number_format($montoAAcreditar, 2, ',', '.') . " en el Saldo a Favor del cliente.";
+                }
+            }
+
             // 3. Emisión de Nota de Crédito Fiscal según el canal emisor
             $mensajeFiscal = '';
             if ($venta->tipo_emision === 'arca_wsfe' && !empty($venta->cae) && $venta->puntoVenta) {
@@ -1371,11 +1502,321 @@ class VentaController extends Controller
             // 4. Marcar venta como anulada
             $venta->update([
                 'estado'        => 'anulada',
-                'observaciones' => trim(($venta->observaciones ? $venta->observaciones . " | " : "") . "ANULADA: " . $request->motivo . $mensajeFiscal),
+                'observaciones' => trim(($venta->observaciones ? $venta->observaciones . " | " : "") . "ANULADA: " . $request->motivo . $mensajeFiscal . $mensajeSaldoFavor),
             ]);
         });
 
         return back()->with('success', "Venta #{$venta->comprobante} anulada correctamente.");
+    }
+
+    /**
+     * Cambio / Devolución (parcial o total) de una factura emitida:
+     * - Emite Nota de Crédito electrónica en ARCA (con CbtesAsoc) si corresponde
+     * - Reingresa al stock únicamente los ítems y cantidades devueltas
+     * - Acredita el importe en el Saldo a Favor del cliente (o registra retiro de caja si es devolución en efectivo)
+     */
+    public function devolver(Request $request, Venta $venta)
+    {
+        if ($venta->estado === 'anulada' || $venta->isNotaCredito() || $venta->isPresupuesto()) {
+            return back()->with('error', 'No se puede registrar una devolución sobre este comprobante.');
+        }
+
+        $validated = $request->validate([
+            'motivo'                => 'required|string|min:3|max:255',
+            'destino_importe'       => 'required|in:saldo_a_favor,efectivo,sin_movimiento',
+            'id_cliente_acreditar'  => 'nullable|integer|exists:clientes,id',
+            'items'                 => 'required|array|min:1',
+            'items.*.item_id'       => 'required|integer',
+            'items.*.cantidad'      => 'required|numeric|min:0',
+        ], [
+            'motivo.required' => 'Debe indicar el motivo del cambio o devolución.',
+            'items.required'  => 'Debe seleccionar al menos un producto a devolver.',
+        ]);
+
+        $venta->load(['items.producto', 'sucursal', 'puntoVenta', 'cliente']);
+
+        // Calcular cantidades ya devueltas anteriormente para esta factura
+        $devolucionesPrevias = $venta->datos_fiscales['devoluciones'] ?? [];
+        $cantDevueltaPrevia = [];
+        foreach ($devolucionesPrevias as $dev) {
+            foreach ($dev['items'] ?? [] as $di) {
+                $iid = (int) ($di['item_id'] ?? 0);
+                $cantDevueltaPrevia[$iid] = ($cantDevueltaPrevia[$iid] ?? 0.0) + (float) ($di['cantidad'] ?? 0);
+            }
+        }
+
+        // Factor de descuento global (si la venta tuvo descuento manual adicional sobre subtotal)
+        $ratioNeto = 1.0;
+        if ((float) $venta->subtotal > 0 && (float) $venta->total > 0 && (float) $venta->total < (float) $venta->subtotal) {
+            $ratioNeto = (float) $venta->total / (float) $venta->subtotal;
+        }
+
+        $itemsMap = $venta->items->keyBy('id');
+        $itemsADevolver = [];
+        $totalDevolucion = 0.0;
+
+        foreach ($validated['items'] as $row) {
+            $itemId = (int) $row['item_id'];
+            $cant = round((float) $row['cantidad'], 2);
+            if ($cant <= 0) {
+                continue;
+            }
+
+            /** @var VentaItem|null $ventaItem */
+            $ventaItem = $itemsMap->get($itemId);
+            if (!$ventaItem) {
+                return back()->with('error', 'Uno de los ítems seleccionados no pertenece a esta factura.');
+            }
+
+            $yaDevuelta = (float) ($cantDevueltaPrevia[$itemId] ?? 0);
+            $disponible = round((float) $ventaItem->cantidad - $yaDevuelta, 2);
+            if ($cant > ($disponible + 0.001)) {
+                return back()->with('error', "La cantidad a devolver de '{$ventaItem->descripcion}' ({$cant}) supera el máximo disponible ({$disponible}).");
+            }
+
+            // Precio unitario neto del ítem (respetando descuento del renglón y descuento global proporcional)
+            $unitNeto = ((float) $ventaItem->cantidad > 0)
+                ? ((float) $ventaItem->subtotal / (float) $ventaItem->cantidad) * $ratioNeto
+                : (float) $ventaItem->precio_unitario * $ratioNeto;
+            $unitNeto = round($unitNeto, 2);
+            $subLinea = round($unitNeto * $cant, 2);
+
+            $itemsADevolver[] = [
+                'venta_item'      => $ventaItem,
+                'cantidad'        => $cant,
+                'precio_unitario' => $unitNeto,
+                'subtotal'        => $subLinea,
+            ];
+            $totalDevolucion += $subLinea;
+        }
+
+        $totalDevolucion = round($totalDevolucion, 2);
+        if (empty($itemsADevolver) || $totalDevolucion <= 0) {
+            return back()->with('error', 'Debe indicar una cantidad mayor a cero en al menos un producto a devolver.');
+        }
+
+        // No permitir superar el saldo neto aún no devuelto de la factura
+        $totalDevueltoPrevio = array_sum(array_map(fn($d) => (float) ($d['total'] ?? 0), $devolucionesPrevias));
+        $maxImporteRestante = max(0, round((float) $venta->total - $totalDevueltoPrevio, 2));
+        if ($totalDevolucion > ($maxImporteRestante + 0.05)) {
+            $totalDevolucion = $maxImporteRestante;
+        }
+
+        $destino = $validated['destino_importe'];
+        $idClienteDestino = $validated['id_cliente_acreditar'] ?: $venta->id_cliente;
+        if ($destino === 'saldo_a_favor' && !$idClienteDestino) {
+            return back()->with('error', 'Para acreditar el importe como Saldo a Favor debe seleccionar un cliente registrado.');
+        }
+
+        $cajaActiva = CajaSesion::activaParaSucursal($venta->id_sucursal);
+        if ($destino === 'efectivo' && !$cajaActiva) {
+            return back()->with('error', 'Para registrar una devolución en efectivo debe haber una caja abierta en la sucursal.');
+        }
+
+        $tipoNc = match ($venta->tipo_comprobante) {
+            'FACTURA_A' => 'NOTA_CREDITO_A',
+            'FACTURA_C' => 'NOTA_CREDITO_C',
+            default     => 'NOTA_CREDITO_B',
+        };
+
+        try {
+            $resultado = DB::transaction(function () use (
+                $venta,
+                $itemsADevolver,
+                $totalDevolucion,
+                $destino,
+                $idClienteDestino,
+                $cajaActiva,
+                $tipoNc,
+                $validated
+            ) {
+                $user = auth()->user();
+                $sucursal = $venta->sucursal;
+                $puntoVenta = $venta->puntoVenta ?: PuntoVenta::where('id_sucursal', $venta->id_sucursal)->where('activo', true)->first();
+                $pvNumero = $puntoVenta ? $puntoVenta->numero : ($venta->punto_venta ?: $venta->id_sucursal);
+                $numInterno = $sucursal ? $sucursal->siguienteNumeroComprobante() : (int) (Venta::max('numero_factura') + 1);
+                $comprobanteNc = sprintf('NC-%05d-%08d', $pvNumero, $numInterno);
+
+                $clienteDestino = $idClienteDestino ? Cliente::lockForUpdate()->find($idClienteDestino) : null;
+
+                // 1. Crear registro de comprobante Nota de Crédito en ventas
+                $nc = Venta::create([
+                    'id_sucursal'       => $venta->id_sucursal,
+                    'id_punto_venta'    => $puntoVenta?->id,
+                    'tipo_emision'      => $venta->tipo_emision,
+                    'id_usuario'        => $user?->id ?? 1,
+                    'id_cliente'        => $clienteDestino?->id ?? $venta->id_cliente,
+                    'id_caja_sesion'    => $cajaActiva?->id,
+                    'cliente_nombre'    => $clienteDestino?->nombre ?? $venta->cliente_nombre,
+                    'cliente_documento' => $clienteDestino?->dni ?? $venta->cliente_documento,
+                    'punto_venta'       => $pvNumero,
+                    'numero_factura'    => $numInterno,
+                    'comprobante'       => $comprobanteNc,
+                    'tipo_comprobante'  => $tipoNc,
+                    'fecha'             => now(),
+                    'medio_pago'        => $destino === 'saldo_a_favor' ? 'saldo_a_favor' : ($destino === 'efectivo' ? 'efectivo' : 'otros'),
+                    'pagos'             => [[
+                        'medio_pago' => $destino === 'saldo_a_favor' ? 'saldo_a_favor' : ($destino === 'efectivo' ? 'efectivo' : 'otros'),
+                        'nombre'     => $destino === 'saldo_a_favor' ? 'Acreditado en Saldo a Favor' : ($destino === 'efectivo' ? 'Devolución en Efectivo' : 'Nota de Crédito'),
+                        'monto'      => $totalDevolucion,
+                        'tipo_base'  => $destino === 'saldo_a_favor' ? 'saldo_favor' : ($destino === 'efectivo' ? 'efectivo' : 'otro'),
+                    ]],
+                    'subtotal'          => $totalDevolucion,
+                    'recargo'           => 0,
+                    'descuento'         => 0,
+                    'total'             => $totalDevolucion,
+                    'estado'            => 'completada',
+                    'observaciones'     => "Devolución/Cambio sobre Factura {$venta->comprobante}. Motivo: {$validated['motivo']}",
+                    'datos_fiscales'    => [
+                        'venta_origen_id'          => $venta->id,
+                        'venta_origen_comprobante' => $venta->comprobante,
+                        'destino_importe'          => $destino,
+                    ],
+                ]);
+
+                // 2. Emitir Nota de Crédito en ARCA si la factura original fue ARCA con CAE
+                if ($venta->tipo_emision === 'arca_wsfe' && !empty($venta->cae) && $puntoVenta) {
+                    $arcaService = app(ArcaWsfeService::class);
+                    $resNc = $arcaService->emitirNotaCredito($puntoVenta, $venta, $validated['motivo'], $totalDevolucion);
+
+                    $dfNc = $nc->datos_fiscales ?? [];
+                    $dfNc = array_merge($dfNc, $resNc);
+
+                    $nc->update([
+                        'numero_factura'  => $resNc['numero_factura'],
+                        'comprobante'     => sprintf('NC-%05d-%08d', $pvNumero, $resNc['numero_factura']),
+                        'cae'             => $resNc['cae'],
+                        'cae_vencimiento' => $resNc['cae_vencimiento'],
+                        'afip_qr'         => $resNc['afip_qr'],
+                        'datos_fiscales'  => $dfNc,
+                    ]);
+                }
+
+                // 3. Guardar ítems de la NC y reingresar al stock los productos devueltos
+                $resumenItems = [];
+                foreach ($itemsADevolver as $row) {
+                    /** @var VentaItem $origItem */
+                    $origItem = $row['venta_item'];
+
+                    VentaItem::create([
+                        'id_venta'             => $nc->id,
+                        'id_producto'          => $origItem->id_producto,
+                        'codigo_producto'      => $origItem->codigo_producto,
+                        'descripcion'          => $origItem->descripcion,
+                        'cantidad'             => $row['cantidad'],
+                        'precio_unitario'      => $row['precio_unitario'],
+                        'descuento_porcentaje' => 0,
+                        'descuento'            => 0,
+                        'subtotal'             => $row['subtotal'],
+                        'descuenta_stock'      => false,
+                    ]);
+
+                    if ($origItem->id_producto) {
+                        $producto = $origItem->producto;
+                        if ($producto && $producto->controla_stock) {
+                            $stockRow = ProductoStock::firstOrCreate(
+                                ['producto_id' => $producto->id, 'sucursal_id' => $venta->id_sucursal],
+                                ['stock' => 0, 'precio_venta' => $producto->precio_venta]
+                            );
+                            $stockAnt = (float) $stockRow->stock;
+                            $stockNue = round($stockAnt + $row['cantidad'], 2);
+                            $stockRow->update(['stock' => $stockNue]);
+
+                            ProductoMovimiento::create([
+                                'producto_id'      => $producto->id,
+                                'sucursal_id'      => $venta->id_sucursal,
+                                'tipo'             => 'devolucion',
+                                'cantidad'         => $row['cantidad'],
+                                'stock_anterior'   => $stockAnt,
+                                'stock_nuevo'      => $stockNue,
+                                'precio_costo'     => $producto->precio_costo ?? 0,
+                                'precio_venta'     => $row['precio_unitario'],
+                                'usuario_id'       => $user?->id,
+                                'comprobante'      => $nc->comprobante,
+                                'motivo'           => "Cambio/Devolución ({$nc->comprobante} sobre {$venta->comprobante}): {$validated['motivo']}",
+                                'referencia_type'  => Venta::class,
+                                'referencia_id'    => $nc->id,
+                            ]);
+                        }
+                    }
+
+                    $resumenItems[] = [
+                        'item_id'     => $origItem->id,
+                        'descripcion' => $origItem->descripcion,
+                        'cantidad'    => $row['cantidad'],
+                        'subtotal'    => $row['subtotal'],
+                    ];
+                }
+
+                // 4. Acreditar Saldo a Favor del cliente o registrar retiro en efectivo de Caja
+                if ($destino === 'saldo_a_favor' && $clienteDestino) {
+                    $saldoAnt = round((float) ($clienteDestino->saldo_a_favor ?? 0), 2);
+                    $saldoNue = round($saldoAnt + $totalDevolucion, 2);
+                    $clienteDestino->update(['saldo_a_favor' => $saldoNue]);
+
+                    $clienteDestino->novedades()->create([
+                        'user_id'        => $user?->id,
+                        'usuario_nombre' => $user?->name ?? 'Operador',
+                        'mensaje'        => "DEVOLUCIÓN / CAMBIO ({$nc->comprobante} sobre Factura {$venta->comprobante}): +$" . number_format($totalDevolucion, 2, ',', '.') . " acreditados como Saldo a Favor. Nuevo saldo a favor: $" . number_format($saldoNue, 2, ',', '.') . ". Motivo: {$validated['motivo']}",
+                        'origen_accion'  => 'saldo_a_favor',
+                    ]);
+                } elseif ($destino === 'efectivo' && $cajaActiva) {
+                    CajaMovimiento::create([
+                        'id_caja_sesion' => $cajaActiva->id,
+                        'id_usuario'     => $user?->id ?? 1,
+                        'tipo'           => 'retiro',
+                        'monto'          => $totalDevolucion,
+                        'motivo'         => "Devolución en efectivo por {$nc->comprobante} (Fact. {$venta->comprobante}): {$validated['motivo']}",
+                        'comprobante'    => $nc->comprobante,
+                    ]);
+                }
+
+                // 5. Registrar traza de devolución en la factura original
+                $datosOrig = $venta->datos_fiscales ?? [];
+                $datosOrig['devoluciones'] = $datosOrig['devoluciones'] ?? [];
+                $datosOrig['devoluciones'][] = [
+                    'nc_id'          => $nc->id,
+                    'nc_comprobante' => $nc->comprobante,
+                    'cae'            => $nc->cae,
+                    'fecha'          => now()->toDateTimeString(),
+                    'total'          => $totalDevolucion,
+                    'destino'        => $destino,
+                    'id_cliente'     => $clienteDestino?->id,
+                    'motivo'         => $validated['motivo'],
+                    'items'          => $resumenItems,
+                ];
+                $venta->update(['datos_fiscales' => $datosOrig]);
+
+                return [
+                    'nc'             => $nc,
+                    'clienteDestino' => $clienteDestino,
+                ];
+            });
+
+            /** @var Venta $nc */
+            $nc = $resultado['nc'];
+            $cliDest = $resultado['clienteDestino'];
+
+            $msg = "Nota de Crédito {$nc->comprobante} emitida por $ " . number_format($totalDevolucion, 2, ',', '.') . " y stock reingresado.";
+            if ($nc->cae) {
+                $msg .= " CAE ARCA: {$nc->cae}.";
+            }
+            if ($destino === 'saldo_a_favor' && $cliDest) {
+                $msg .= " Acreditado en el Saldo a Favor de {$cliDest->nombre}.";
+            } elseif ($destino === 'efectivo') {
+                $msg .= " Registrado como egreso de efectivo en Caja.";
+            }
+
+            return redirect()->route('ventas.show', $venta->id)
+                ->with('success', $msg)
+                ->with('nc_generada_id', $nc->id)
+                ->with('nc_generada_comprobante', $nc->comprobante)
+                ->with('nc_cliente_id', $cliDest?->id)
+                ->with('nc_monto_acreditado', $destino === 'saldo_a_favor' ? $totalDevolucion : 0);
+        } catch (\Throwable $e) {
+            Log::error("Error en devolución de venta #{$venta->id}: " . $e->getMessage());
+            return back()->with('error', 'No se pudo registrar la devolución: ' . $e->getMessage());
+        }
     }
 
     /**

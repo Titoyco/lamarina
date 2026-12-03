@@ -243,6 +243,10 @@ class CajaSesion extends Model implements Auditable
 
         if ($ventasActivas->isNotEmpty()) {
             foreach ($ventasActivas as $v) {
+                // Presupuestos, Remitos y Notas de Crédito no suman como ingreso de venta en caja
+                if ($v->isPresupuesto() || $v->isRemito() || $v->isNotaCredito()) {
+                    continue;
+                }
                 $pagosLista = $v->pagos ?? ($v->datos_fiscales['pagos'] ?? null);
                 // Si la venta tiene pagos múltiples o detallados en array JSON
                 if (!empty($pagosLista) && is_array($pagosLista) && count($pagosLista) > 0) {

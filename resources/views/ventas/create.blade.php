@@ -395,6 +395,9 @@
                                         <template x-if="infoCredito && infoCredito.estado_crediticio.deuda_acumulada > 0">
                                             <span>• Deuda: $<span x-text="formatDinero(infoCredito.estado_crediticio.deuda_acumulada)"></span></span>
                                         </template>
+                                        <template x-if="saldoAFavorCliente > 0">
+                                            <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-black font-mono">💰 Favor: $<span x-text="formatDinero(saldoAFavorCliente)"></span></span>
+                                        </template>
                                         <span class="text-indigo-600 dark:text-indigo-400 font-bold underline flex items-center gap-0.5">📋 Ver Legajo</span>
                                     </div>
                                 </div>
@@ -1063,6 +1066,14 @@
                                           :class="infoCredito.estado_crediticio.habilitado ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-rose-100 text-rose-800 border-rose-300'"
                                           x-text="infoCredito.estado_crediticio.habilitado ? ('✓ HABILITADO • Hasta ' + maxCuotasCliente + 'c') : '⚠ NO HABILITADO'"></span>
                                 </template>
+                                <template x-if="saldoAFavorCliente > 0">
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-black font-mono tabular-nums bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700"
+                                          x-text="'💰 Favor: $' + formatDinero(saldoAFavorCliente)"></span>
+                                </template>
+                                <button type="button" x-show="saldoAFavorCliente > 0 && !esNotaCredito" @click="aplicarSaldoAFavorEnModal()"
+                                        class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer">
+                                    Usar Saldo a Favor
+                                </button>
                                 <button type="button" @click="modalCobro = false; abrirModalCredito();"
                                         class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 hover:bg-indigo-200 text-indigo-700 border border-indigo-300 cursor-pointer">
                                     📋 Legajo
@@ -1110,6 +1121,9 @@
                                                 <span x-text="'DNI: ' + (cl.dni || '-')"></span>
                                                 <span class="text-emerald-700 font-bold" x-text="'Disp: $' + formatDinero(cl.limite_disponible)"></span>
                                                 <span class="text-indigo-700 font-bold" x-text="'Máx: ' + (cl.max_cuotas || 4) + ' cuotas'"></span>
+                                                <template x-if="(parseFloat(cl.saldo_a_favor) || 0) > 0">
+                                                    <span class="px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black" x-text="'💰 Favor: $' + formatDinero(cl.saldo_a_favor)"></span>
+                                                </template>
                                             </div>
                                         </div>
                                         <span class="text-[10px] font-bold text-emerald-700 shrink-0">Elegir ↵</span>
@@ -1295,6 +1309,25 @@
                     </div>
                 </template>
 
+                <!-- Alerta si el Saldo a Favor aplicado excede el disponible del cliente -->
+                <div x-show="excedeSaldoAFavor()"
+                     class="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-[11px] font-bold flex items-center justify-between gap-2">
+                    <span x-text="'⚠ El monto de Saldo a Favor ($ ' + formatDinero(montoSaldoAFavorAplicado()) + ') supera el saldo disponible del cliente ($ ' + formatDinero(saldoAFavorCliente) + ').'"></span>
+                    <button type="button" @click="aplicarSaldoAFavorEnModal()" class="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black shrink-0 cursor-pointer">
+                        Ajustar
+                    </button>
+                </div>
+
+                <!-- Opción para acreditar Nota de Crédito directa al Saldo a Favor del cliente -->
+                <template x-if="esNotaCredito && clienteSeleccionado">
+                    <label class="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 cursor-pointer text-xs">
+                        <input type="checkbox" x-model="acreditarSaldoFavorNc" class="rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500">
+                        <span class="font-bold text-emerald-900 dark:text-emerald-200">
+                            💰 Acreditar el importe de esta Nota de Crédito al <strong>Saldo a Favor</strong> de <span class="uppercase" x-text="clienteSeleccionado.nombre"></span>
+                        </span>
+                    </label>
+                </template>
+
                 <!-- Footer del Modal: Cancelar / Confirmar y Emitir -->
                 <div class="flex items-center justify-between pt-2.5 border-t border-slate-200 dark:border-slate-800">
                     <button type="button" @click="modalCobro = false" 
@@ -1303,8 +1336,8 @@
                     </button>
 
                     <button type="button" @click="enviarVenta()"
-                            :disabled="procesando || calcularSaldoRestante() > 0"
-                            :class="procesando || calcularSaldoRestante() > 0 ? 'bg-slate-300 dark:bg-slate-700 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg active:scale-98 cursor-pointer'"
+                            :disabled="procesando || calcularSaldoRestante() > 0 || excedeSaldoAFavor()"
+                            :class="procesando || calcularSaldoRestante() > 0 || excedeSaldoAFavor() ? 'bg-slate-300 dark:bg-slate-700 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg active:scale-98 cursor-pointer'"
                             class="py-2.5 px-6 rounded-xl font-black text-xs uppercase tracking-wide transition flex items-center gap-2">
                         <span x-text="procesando ? 'Procesando Emisión...' : (esPresupuesto ? 'Confirmar Presupuesto' : (esRemito ? 'Confirmar Remito' : (esNotaCredito ? 'Confirmar Nota Crédito' : 'Confirmar y Facturar (ENTER)')))"></span>
                         <span class="text-[10px] bg-black/20 text-white px-1.5 py-0.5 rounded font-mono">↵</span>
@@ -2068,15 +2101,33 @@
                         this.$nextTick(() => this.$refs.clienteModalCobroInput?.focus());
                         return;
                     }
+                    if ((mp.codigo === 'saldo_a_favor' || mp.tipo_base === 'saldo_favor') && !this.clienteSeleccionado) {
+                        this.mensajeClienteModalCobro = 'Seleccione un cliente arriba para aplicar su Saldo a Favor.';
+                        this.buscandoClienteEnModalCobro = true;
+                        this.$nextTick(() => this.$refs.clienteModalCobroInput?.focus());
+                        return;
+                    }
+                    if ((mp.codigo === 'saldo_a_favor' || mp.tipo_base === 'saldo_favor') && this.saldoAFavorCliente <= 0) {
+                        this.mensajeClienteModalCobro = 'El cliente seleccionado no posee Saldo a Favor disponible.';
+                        return;
+                    }
+                    this.mensajeClienteModalCobro = '';
                     this.pagos[idx].id_medio_pago = mp.id;
                     this.pagos[idx].medio_pago = mp.codigo;
                     this.pagos[idx].nombre = mp.nombre;
                     this.pagos[idx].tipo_base = mp.tipo_base;
                     this.pagos[idx].codigo_forma = this.mapearCodigoFormaHasar(mp.tipo_base);
+                    if (mp.codigo === 'saldo_a_favor' || mp.tipo_base === 'saldo_favor') {
+                        let otrosAplicados = (this.pagos || [])
+                            .filter((p, i) => i !== idx && (p.medio_pago === 'saldo_a_favor' || p.tipo_base === 'saldo_favor'))
+                            .reduce((s, p) => s + (parseFloat(p.monto) || 0), 0);
+                        let disp = Math.max(0, Math.round((this.saldoAFavorCliente - otrosAplicados) * 100) / 100);
+                        this.pagos[idx].monto = Math.min(disp, this.pagos[idx].monto || this.calcularTotal());
+                    }
                     if (mp.tipo_base === 'credito' && this.cuotasPlan > this.maxCuotasCliente) {
                         this.cuotasPlan = this.maxCuotasCliente;
                     }
-                    if (this.pagos.length === 1) {
+                    if (this.pagos.length === 1 && mp.codigo !== 'saldo_a_favor' && mp.tipo_base !== 'saldo_favor') {
                         this.medioPago = mp.codigo;
                         this.pagos[idx].monto = this.calcularTotal();
                     }
@@ -2095,6 +2146,21 @@
                         this.$nextTick(() => this.$refs.clienteModalCobroInput?.focus());
                         return;
                     }
+                    if (mp.codigo === 'saldo_a_favor' || mp.tipo_base === 'saldo_favor') {
+                        if (!this.clienteSeleccionado) {
+                            this.mensajeClienteModalCobro = 'Seleccione un cliente arriba para aplicar su Saldo a Favor.';
+                            this.buscandoClienteEnModalCobro = true;
+                            this.$nextTick(() => this.$refs.clienteModalCobroInput?.focus());
+                            return;
+                        }
+                        if (this.saldoAFavorCliente <= 0) {
+                            this.mensajeClienteModalCobro = 'El cliente seleccionado no posee Saldo a Favor disponible.';
+                            return;
+                        }
+                        this.aplicarSaldoAFavorEnModal();
+                        return;
+                    }
+                    this.mensajeClienteModalCobro = '';
                     this.medioPago = mp.codigo;
                     if (mp.tipo_base === 'credito' && this.cuotasPlan > this.maxCuotasCliente) {
                         this.cuotasPlan = this.maxCuotasCliente;
@@ -2116,6 +2182,66 @@
                     } else {
                         this.pagaCon = 0;
                     }
+                },
+                aplicarSaldoAFavorEnModal() {
+                    if (!this.clienteSeleccionado || this.saldoAFavorCliente <= 0) {
+                        this.mensajeClienteModalCobro = 'Seleccione un cliente con Saldo a Favor disponible.';
+                        return;
+                    }
+                    this.mensajeClienteModalCobro = '';
+                    let mpFavor = this.mediosPagoLista.find(m => m.codigo === 'saldo_a_favor' || m.tipo_base === 'saldo_favor');
+                    let mpResto = this.mediosPagoLista.find(m => m.codigo === (this.pagos[0]?.medio_pago !== 'saldo_a_favor' ? this.pagos[0]?.medio_pago : 'efectivo'))
+                        || this.mediosPagoLista.find(m => m.codigo === 'efectivo')
+                        || this.mediosPagoLista[0];
+
+                    let tot = this.calcularTotal();
+                    let usar = Math.min(this.saldoAFavorCliente, tot);
+                    usar = Math.round(usar * 100) / 100;
+                    let resto = Math.max(0, Math.round((tot - usar) * 100) / 100);
+
+                    let nuevasFilas = [
+                        {
+                            id_medio_pago: mpFavor?.id || null,
+                            medio_pago: mpFavor?.codigo || 'saldo_a_favor',
+                            nombre: mpFavor?.nombre || 'Saldo a Favor',
+                            tipo_base: mpFavor?.tipo_base || 'saldo_favor',
+                            monto: usar,
+                            cupon: '',
+                            codigo_forma: 'Otros'
+                        }
+                    ];
+
+                    if (resto > 0 && mpResto && mpResto.codigo !== 'saldo_a_favor') {
+                        nuevasFilas.push({
+                            id_medio_pago: mpResto.id,
+                            medio_pago: mpResto.codigo,
+                            nombre: mpResto.nombre,
+                            tipo_base: mpResto.tipo_base,
+                            monto: resto,
+                            cupon: '',
+                            codigo_forma: this.mapearCodigoFormaHasar(mpResto.tipo_base)
+                        });
+                        if (mpResto.tipo_base === 'efectivo') {
+                            this.pagaCon = resto;
+                        } else {
+                            this.pagaCon = 0;
+                        }
+                    } else {
+                        this.medioPago = mpFavor?.codigo || 'saldo_a_favor';
+                        this.pagaCon = 0;
+                    }
+
+                    this.pagos = nuevasFilas;
+                },
+                montoSaldoAFavorAplicado() {
+                    return Math.round((this.pagos || [])
+                        .filter(p => p.medio_pago === 'saldo_a_favor' || p.tipo_base === 'saldo_favor')
+                        .reduce((acc, p) => acc + (parseFloat(p.monto) || 0), 0) * 100) / 100;
+                },
+                excedeSaldoAFavor() {
+                    let aplicado = this.montoSaldoAFavorAplicado();
+                    if (aplicado <= 0) return false;
+                    return !this.clienteSeleccionado || aplicado > (this.saldoAFavorCliente + 0.01);
                 },
                 calcularTotalCubierto() {
                     return Math.round((this.pagos || []).reduce((acc, p) => acc + (parseFloat(p.monto) || 0), 0) * 100) / 100;
@@ -2291,6 +2417,14 @@
                 mensajeClienteModalCobro: '',
                 pendienteCreditoPersonal: false,
                 pendienteCreditoFilaIdx: null,
+                acreditarSaldoFavorNc: true,
+                get saldoAFavorCliente() {
+                    let sf = this.infoCredito?.cliente?.saldo_a_favor
+                        ?? this.clienteSeleccionado?.saldo_a_favor
+                        ?? 0;
+                    sf = parseFloat(sf);
+                    return isNaN(sf) || sf < 0 ? 0 : Math.round(sf * 100) / 100;
+                },
                 get maxCuotasCliente() {
                     let maxC = this.infoCredito?.estado_crediticio?.max_cuotas
                         ?? this.clienteSeleccionado?.max_cuotas
@@ -3794,6 +3928,7 @@
                         descuento: this.calcularDescuento(),
                         cuotas: this.tienePagoCreditoPersonal() ? parseInt(this.cuotasPlan || 1) : null,
                         autorizado_vendedor: this.tienePagoCreditoPersonal() ? (this.autorizadoPorVendedor ? true : false) : false,
+                        acreditar_saldo_favor: this.esNotaCredito ? (this.acreditarSaldoFavorNc ? true : false) : false,
                         observaciones: this.obtenerCuponesStr() ? ('[Ref: ' + this.obtenerCuponesStr() + ']') : null,
                         items: this.items.map(it => ({
                             id_producto: it.id_producto || null,

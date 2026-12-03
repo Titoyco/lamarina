@@ -82,11 +82,12 @@ class MedioPago extends Model implements Auditable
     public function getTipoBaseLabelAttribute(): string
     {
         return match ($this->tipo_base) {
-            'efectivo' => 'Efectivo Físico',
-            'tarjeta'  => 'Tarjeta (Débito/Crédito)',
-            'credito'  => 'Crédito Personal / Cta Cte',
-            'banco'    => 'Bancario / Transferencia / QR',
-            default    => 'Otro Medio',
+            'efectivo'    => 'Efectivo Físico',
+            'tarjeta'     => 'Tarjeta (Débito/Crédito)',
+            'credito'     => 'Crédito Personal / Cta Cte',
+            'banco'       => 'Bancario / Transferencia / QR',
+            'saldo_favor' => 'Saldo a Favor en Cuenta',
+            default       => 'Otro Medio',
         };
     }
 }

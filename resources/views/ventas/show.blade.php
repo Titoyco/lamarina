@@ -1,7 +1,95 @@
+@php
+    $devolucionesPrevias = $venta->datos_fiscales['devoluciones'] ?? [];
+    $cantDevueltaPorItem = [];
+    foreach ($devolucionesPrevias as $dev) {
+        foreach ($dev['items'] ?? [] as $di) {
+            $iid = (int) ($di['item_id'] ?? 0);
+            $cantDevueltaPorItem[$iid] = ($cantDevueltaPorItem[$iid] ?? 0.0) + (float) ($di['cantidad'] ?? 0);
+        }
+    }
+    $ratioNetoDev = ((float) $venta->subtotal > 0 && (float) $venta->total > 0 && (float) $venta->total < (float) $venta->subtotal)
+        ? ((float) $venta->total / (float) $venta->subtotal)
+        : 1.0;
+
+    $itemsDevolucionInit = [];
+    $tieneItemsDevolvibles = false;
+    foreach ($venta->items as $it) {
+        $yaDev = (float) ($cantDevueltaPorItem[$it->id] ?? 0);
+        $disp = max(0, round((float) $it->cantidad - $yaDev, 2));
+        if ($disp > 0) {
+            $tieneItemsDevolvibles = true;
+        }
+        $unitNeto = ((float) $it->cantidad > 0)
+            ? round(((float) $it->subtotal / (float) $it->cantidad) * $ratioNetoDev, 2)
+            : round((float) $it->precio_unitario * $ratioNetoDev, 2);
+        $itemsDevolucionInit[] = [
+            'item_id'         => $it->id,
+            'codigo'          => $it->codigo_producto ?? '-',
+            'descripcion'     => $it->descripcion,
+            'cant_original'   => (float) $it->cantidad,
+            'ya_devuelta'     => $yaDev,
+            'disponible'      => $disp,
+            'unit_neto'       => $unitNeto,
+            'seleccionado'    => false,
+            'cantidad'        => 0,
+        ];
+    }
+@endphp
+
 <x-app-layout>
     <div class="max-w-6xl mx-auto py-3 space-y-4" x-data="{
         modalAnular: false,
         motivoAnulacion: '',
+        modalDevolver: false,
+        devMotivo: '',
+        devDestino: '{{ $venta->id_cliente ? 'saldo_a_favor' : 'saldo_a_favor' }}',
+        devClienteId: {{ $venta->id_cliente ? (int) $venta->id_cliente : 'null' }},
+        devClienteNombre: @js($venta->cliente?->nombre ?? ''),
+        devClienteQuery: '',
+        devClienteSugerencias: [],
+        devItems: @js($itemsDevolucionInit),
+        toggleDevItem(item) {
+            if (item.disponible <= 0) return;
+            item.seleccionado = !item.seleccionado;
+            item.cantidad = item.seleccionado ? item.disponible : 0;
+        },
+        seleccionarTodosDev() {
+            this.devItems.forEach(it => {
+                if (it.disponible > 0) {
+                    it.seleccionado = true;
+                    it.cantidad = it.disponible;
+                }
+            });
+        },
+        limpiarTodosDev() {
+            this.devItems.forEach(it => {
+                it.seleccionado = false;
+                it.cantidad = 0;
+            });
+        },
+        get totalDevolucionCalc() {
+            return Math.round(this.devItems.reduce((acc, it) => {
+                let c = Math.max(0, Math.min(it.disponible, parseFloat(it.cantidad) || 0));
+                return acc + (c * it.unit_neto);
+            }, 0) * 100) / 100;
+        },
+        async buscarClienteDevolucion() {
+            let q = (this.devClienteQuery || '').trim();
+            if (q.length < 2) { this.devClienteSugerencias = []; return; }
+            try {
+                let res = await fetch(`{{ route('clientes.buscar') }}?q=${encodeURIComponent(q)}`);
+                let data = await res.json();
+                this.devClienteSugerencias = Array.isArray(data) ? data : [];
+            } catch (e) {
+                this.devClienteSugerencias = [];
+            }
+        },
+        elegirClienteDevolucion(cl) {
+            this.devClienteId = cl.id;
+            this.devClienteNombre = cl.nombre + (cl.dni ? ' (DNI ' + cl.dni + ')' : '');
+            this.devClienteQuery = '';
+            this.devClienteSugerencias = [];
+        },
         modalFacturarRemito: false,
         tipoFacturaRemito: 'FACTURA_B',
         async enviarAHasar() {
@@ -153,6 +241,13 @@
                     <span>📄 Imprimir A4</span>
                 </a>
 
+                @if($venta->estado === 'completada' && !$venta->isNotaCredito() && !$venta->isPresupuesto() && $tieneItemsDevolvibles)
+                    <button type="button" @click="modalDevolver = true"
+                            class="bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs py-2 px-3 rounded-lg shadow-sm transition uppercase flex items-center gap-1 cursor-pointer">
+                        <span>🔄 Cambio / Devolución (NC)</span>
+                    </button>
+                @endif
+
                 @if($venta->estado === 'completada' || $venta->estado === 'remito' || $venta->estado === 'presupuesto')
                     <button type="button" @click="modalAnular = true"
                             class="bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 font-bold text-xs py-2 px-3 rounded-lg transition uppercase flex items-center gap-1">
@@ -171,6 +266,73 @@
         @if(session('error'))
             <div class="p-3 bg-rose-50 dark:bg-rose-950/60 border-l-4 border-rose-500 rounded-r-lg text-rose-800 dark:text-rose-200 text-xs font-bold shadow-xs">
                 {{ session('error') }}
+            </div>
+        @endif
+
+        @if(session('nc_generada_id'))
+            <div class="p-3.5 bg-teal-50 dark:bg-teal-950/50 border border-teal-300 dark:border-teal-700 rounded-xl flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                <div class="text-xs text-teal-900 dark:text-teal-100">
+                    <span class="font-black uppercase block">✓ Nota de Crédito {{ session('nc_generada_comprobante') }} emitida</span>
+                    @if((float) session('nc_monto_acreditado') > 0)
+                        <span>Se acreditaron <strong class="font-mono">$ {{ number_format((float) session('nc_monto_acreditado'), 2, ',', '.') }}</strong> en el Saldo a Favor del cliente. Ya podés usar ese saldo como parte de pago en el facturador.</span>
+                    @else
+                        <span>El stock devuelto ya fue reingresado en la sucursal.</span>
+                    @endif
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <a href="{{ route('ventas.imprimir', ['venta' => session('nc_generada_id'), 'formato' => 'a4']) }}" target="_blank"
+                       class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs uppercase shadow-sm transition">
+                        🖨️ Imprimir Nota de Crédito
+                    </a>
+                    @if(session('nc_cliente_id'))
+                        <a href="{{ route('ventas.create', ['id_cliente' => session('nc_cliente_id')]) }}"
+                           class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase shadow-sm transition">
+                            🛒 Ir al POS a Facturar el Cambio
+                        </a>
+                    @endif
+                </div>
+            </div>
+        @endif
+
+        @if(count($devolucionesPrevias) > 0)
+            <div class="bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 rounded-xl p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-black uppercase text-teal-800 dark:text-teal-300 tracking-wide">
+                        🔄 Notas de Crédito / Devoluciones registradas sobre esta factura ({{ count($devolucionesPrevias) }})
+                    </span>
+                </div>
+                <div class="space-y-1.5">
+                    @foreach($devolucionesPrevias as $dev)
+                        <div class="bg-white dark:bg-slate-800 border border-teal-200/80 dark:border-teal-800 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div class="space-y-0.5">
+                                <div class="flex items-center gap-2">
+                                    <a href="{{ route('ventas.show', $dev['nc_id']) }}" class="font-mono font-black text-indigo-600 dark:text-indigo-400 hover:underline">
+                                        {{ $dev['nc_comprobante'] }}
+                                    </a>
+                                    @if(!empty($dev['cae']))
+                                        <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-mono font-bold">CAE: {{ $dev['cae'] }}</span>
+                                    @endif
+                                    <span class="text-[10px] text-slate-500">{{ $dev['fecha'] ?? '' }}</span>
+                                </div>
+                                <div class="text-[11px] text-slate-600 dark:text-slate-300">
+                                    {{ $dev['motivo'] ?? '' }}
+                                    @if(($dev['destino'] ?? '') === 'saldo_a_favor')
+                                        <span class="ml-1 font-bold text-emerald-700 dark:text-emerald-400">• Acreditado en Saldo a Favor</span>
+                                    @elseif(($dev['destino'] ?? '') === 'efectivo')
+                                        <span class="ml-1 font-bold text-amber-700 dark:text-amber-400">• Devuelto en Efectivo</span>
+                                    @endif
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span class="font-mono font-black text-teal-700 dark:text-teal-300">$ {{ number_format((float) ($dev['total'] ?? 0), 2, ',', '.') }}</span>
+                                <a href="{{ route('ventas.imprimir', ['venta' => $dev['nc_id'], 'formato' => 'a4']) }}" target="_blank"
+                                   class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold">
+                                    🖨️ A4
+                                </a>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
             </div>
         @endif
 
@@ -461,6 +623,15 @@
                                   class="w-full text-xs p-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:ring-rose-500 focus:border-rose-500"></textarea>
                     </div>
 
+                    @if($venta->id_cliente && !$venta->credito)
+                        <label class="flex items-start gap-2 p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 cursor-pointer text-xs">
+                            <input type="checkbox" name="acreditar_saldo_favor" value="1" class="mt-0.5 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500">
+                            <span class="text-emerald-900 dark:text-emerald-200 font-semibold">
+                                💰 Acreditar el importe abonado en el <strong>Saldo a Favor</strong> de {{ $venta->cliente?->nombre ?? $venta->cliente_nombre }} (para usar en una compra nueva).
+                            </span>
+                        </label>
+                    @endif
+
                     <div class="flex items-center justify-end gap-2 pt-2">
                         <button type="button" @click="modalAnular = false"
                                 class="bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-700 dark:text-slate-200 font-bold text-xs py-2 px-4 rounded-lg uppercase">
@@ -474,6 +645,169 @@
                 </form>
             </div>
         </div>
+
+        <!-- MODAL DE CAMBIO / DEVOLUCIÓN PARCIAL O TOTAL (NOTA DE CRÉDITO) -->
+        @if($venta->estado === 'completada' && !$venta->isNotaCredito() && !$venta->isPresupuesto() && $tieneItemsDevolvibles)
+        <div x-show="modalDevolver"
+             class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4"
+             x-cloak>
+            <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-3xl w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4"
+                 @click.away="modalDevolver = false">
+
+                <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
+                    <div>
+                        <h3 class="text-base font-black text-teal-700 dark:text-teal-300 uppercase flex items-center gap-2">
+                            <span>🔄 Cambio / Devolución — Factura #{{ $venta->comprobante }}</span>
+                        </h3>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            Emite Nota de Crédito vinculada{{ $venta->tipo_emision === 'arca_wsfe' && $venta->cae ? ' en ARCA (con CAE y Cbte Asociado)' : '' }}, reingresa solo los productos devueltos al stock y acredita el importe para el cambio.
+                        </p>
+                    </div>
+                    <button type="button" @click="modalDevolver = false" class="text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
+                </div>
+
+                <form action="{{ route('ventas.devolver', $venta->id) }}" method="POST" class="space-y-4">
+                    @csrf
+
+                    <!-- Tabla de productos a devolver -->
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] font-black uppercase text-slate-600 dark:text-slate-300">1. Seleccioná los productos y cantidades que devuelve el cliente:</span>
+                            <div class="flex items-center gap-2 text-[11px]">
+                                <button type="button" @click="seleccionarTodosDev()" class="text-teal-600 hover:underline font-bold cursor-pointer">Seleccionar todos</button>
+                                <span class="text-slate-300">|</span>
+                                <button type="button" @click="limpiarTodosDev()" class="text-slate-500 hover:underline font-bold cursor-pointer">Limpiar</button>
+                            </div>
+                        </div>
+
+                        <div class="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden max-h-60 overflow-y-auto">
+                            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700 text-xs">
+                                <thead class="bg-slate-50 dark:bg-slate-900/70 text-[10px] font-black uppercase text-slate-500">
+                                    <tr>
+                                        <th class="px-2.5 py-2 text-center w-10">Dev.</th>
+                                        <th class="px-2.5 py-2 text-left">Producto</th>
+                                        <th class="px-2.5 py-2 text-center">Disp.</th>
+                                        <th class="px-2.5 py-2 text-center w-24">Cant. a Dev.</th>
+                                        <th class="px-2.5 py-2 text-right">P. Unit.</th>
+                                        <th class="px-2.5 py-2 text-right">Subtotal NC</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 dark:divide-slate-700/60 bg-white dark:bg-slate-800">
+                                    <template x-for="(it, idx) in devItems" :key="'dev-' + it.item_id">
+                                        <tr :class="it.disponible <= 0 ? 'opacity-45 bg-slate-50 dark:bg-slate-900/40' : (it.cantidad > 0 ? 'bg-teal-50/50 dark:bg-teal-950/20' : '')">
+                                            <td class="px-2.5 py-2 text-center">
+                                                <input type="hidden" :name="'items[' + idx + '][item_id]'" :value="it.item_id">
+                                                <input type="checkbox"
+                                                       :checked="it.cantidad > 0"
+                                                       :disabled="it.disponible <= 0"
+                                                       @change="toggleDevItem(it)"
+                                                       class="rounded border-slate-300 text-teal-600 focus:ring-teal-500">
+                                            </td>
+                                            <td class="px-2.5 py-2">
+                                                <span class="font-bold text-slate-800 dark:text-white block" x-text="it.descripcion"></span>
+                                                <span class="text-[10px] font-mono text-slate-400" x-text="'Cód: ' + it.codigo + (it.ya_devuelta > 0 ? ' • Ya devuelto: ' + it.ya_devuelta : '')"></span>
+                                            </td>
+                                            <td class="px-2.5 py-2 text-center font-mono font-bold text-slate-600 dark:text-slate-300" x-text="it.disponible"></td>
+                                            <td class="px-2.5 py-2 text-center">
+                                                <input type="number" step="0.01" min="0" :max="it.disponible"
+                                                       :name="'items[' + idx + '][cantidad]'"
+                                                       x-model.number="it.cantidad"
+                                                       @input="it.seleccionado = (parseFloat(it.cantidad) || 0) > 0"
+                                                       :disabled="it.disponible <= 0"
+                                                       class="w-20 text-center text-xs font-mono font-bold py-1 px-1.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                                            </td>
+                                            <td class="px-2.5 py-2 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300"
+                                                x-text="'$ ' + Number(it.unit_neto).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></td>
+                                            <td class="px-2.5 py-2 text-right font-mono tabular-nums font-black text-teal-700 dark:text-teal-300"
+                                                x-text="'$ ' + Number((Math.max(0, Math.min(it.disponible, parseFloat(it.cantidad) || 0))) * it.unit_neto).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Resumen importe + Destino -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                            <label class="block text-[11px] font-black uppercase text-slate-700 dark:text-slate-200">
+                                2. ¿Qué hacer con el importe de la Nota de Crédito?
+                            </label>
+                            <select name="destino_importe" x-model="devDestino"
+                                    class="w-full text-xs font-bold py-2 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                                <option value="saldo_a_favor">💰 Acreditar en Saldo a Favor del Cliente (para usar en el cambio)</option>
+                                <option value="efectivo">💵 Devolver en Efectivo (egreso de Caja actual)</option>
+                                <option value="sin_movimiento">🧾 Solo Nota de Crédito + Stock (sin saldo ni efectivo)</option>
+                            </select>
+
+                            <!-- Cliente destino para acreditar Saldo a Favor -->
+                            <div x-show="devDestino === 'saldo_a_favor'" class="space-y-1.5 pt-1">
+                                <input type="hidden" name="id_cliente_acreditar" :value="devClienteId || ''">
+                                <div x-show="devClienteId" class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-xs">
+                                    <div>
+                                        <span class="text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300 block">Se acreditará a:</span>
+                                        <span class="font-black text-emerald-950 dark:text-emerald-100 uppercase" x-text="devClienteNombre"></span>
+                                    </div>
+                                    <button type="button" @click="devClienteId = null; devClienteNombre = '';" class="text-[10px] font-bold text-slate-500 hover:text-rose-600 cursor-pointer">
+                                        Cambiar
+                                    </button>
+                                </div>
+
+                                <div x-show="!devClienteId" class="relative">
+                                    <label class="block text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300 mb-1">
+                                        Esta factura era Consumidor Final — buscá el cliente donde acreditar el Saldo a Favor:
+                                    </label>
+                                    <input type="text" x-model="devClienteQuery" @input.debounce.250ms="buscarClienteDevolucion()"
+                                           placeholder="Buscar cliente por DNI, Nombre o Cuenta..."
+                                           class="w-full text-xs py-1.5 px-2.5 rounded-lg border-amber-400 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                                    <div x-show="devClienteSugerencias.length > 0"
+                                         class="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg shadow-xl z-50 max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                                        <template x-for="cl in devClienteSugerencias" :key="'devcl-' + cl.id">
+                                            <button type="button" @click="elegirClienteDevolucion(cl)"
+                                                    class="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs flex items-center justify-between cursor-pointer">
+                                                <span class="font-bold uppercase text-slate-800 dark:text-white" x-text="cl.nombre"></span>
+                                                <span class="font-mono text-[10px] text-slate-500" x-text="'DNI: ' + (cl.dni || '-')"></span>
+                                            </button>
+                                        </template>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 flex flex-col justify-between space-y-2">
+                            <div>
+                                <span class="text-[10px] font-black uppercase text-teal-700 dark:text-teal-300 block">Importe Total Nota de Crédito</span>
+                                <span class="text-2xl font-mono font-black tabular-nums text-teal-900 dark:text-teal-100"
+                                      x-text="'$ ' + Number(totalDevolucionCalc).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></span>
+                            </div>
+
+                            <div>
+                                <label class="block text-[10px] font-black uppercase text-slate-700 dark:text-slate-200 mb-1">
+                                    3. Motivo del cambio / devolución (Obligatorio):
+                                </label>
+                                <input type="text" name="motivo" x-model="devMotivo" required
+                                       placeholder="Ej: Cambio por talle / devolución de prenda..."
+                                       class="w-full text-xs py-1.5 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                        <button type="button" @click="modalDevolver = false"
+                                class="bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-700 dark:text-slate-200 font-bold text-xs py-2 px-4 rounded-lg uppercase cursor-pointer">
+                            Cancelar
+                        </button>
+                        <button type="submit"
+                                :disabled="totalDevolucionCalc <= 0 || (devDestino === 'saldo_a_favor' && !devClienteId)"
+                                :class="(totalDevolucionCalc <= 0 || (devDestino === 'saldo_a_favor' && !devClienteId)) ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-700 text-white shadow cursor-pointer'"
+                                class="font-black text-xs py-2 px-5 rounded-lg uppercase transition">
+                            ✓ Emitir Nota de Crédito y Reingresar Stock
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        @endif
 
         <!-- Modal Facturar Remito -->
         @if($venta->isRemito() && $venta->estado === 'remito')

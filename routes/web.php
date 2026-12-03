@@ -217,6 +217,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/ventas/{venta}/imprimir', [\App\Http\Controllers\VentaController::class, 'imprimir'])->name('ventas.imprimir');
     Route::get('/ventas/{venta}/hasar-payload', [\App\Http\Controllers\VentaController::class, 'hasarPayload'])->name('ventas.hasar-payload');
     Route::post('/ventas/{venta}/anular', [\App\Http\Controllers\VentaController::class, 'anular'])->name('ventas.anular');
+    Route::post('/ventas/{venta}/devolver', [\App\Http\Controllers\VentaController::class, 'devolver'])->name('ventas.devolver');
     Route::post('/ventas/{venta}/facturar-remito', [\App\Http\Controllers\VentaController::class, 'facturarRemito'])->name('ventas.facturar-remito');
 
     // --- FACTURACIÓN ELECTRÓNICA DIGITAL ARCA (WSAA + WSFEv1) ---

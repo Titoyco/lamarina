@@ -143,7 +143,7 @@ class ArcaWsfeService
     /**
      * Emite una factura digital (Factura B o A) ante ARCA WSFE.
      */
-    public function emitirFactura(PuntoVenta $pv, Venta $venta, int $tipoCbte = 6): array
+    public function emitirFactura(PuntoVenta $pv, Venta $venta, int $tipoCbte = 6, ?array $cbteAsoc = null): array
     {
         $auth = $this->obtenerTokenSign($pv);
 
@@ -259,6 +259,28 @@ class ArcaWsfeService
             'CondicionIVAReceptorId' => ($tipoCbte === 1 ? 1 : 5),
         ];
 
+        // Si es Nota de Crédito (3=NC A, 8=NC B, 13=NC C), ARCA exige CbtesAsoc o PeriodoAsoc
+        if (in_array($tipoCbte, [3, 8, 13], true)) {
+            if (!empty($cbteAsoc) && !empty($cbteAsoc['Nro'])) {
+                $regFe['CbtesAsoc'] = [
+                    'CbteAsoc' => [
+                        [
+                            'Tipo'    => (int) ($cbteAsoc['Tipo'] ?? ($tipoCbte === 3 ? 1 : ($tipoCbte === 13 ? 11 : 6))),
+                            'PtoVta'  => (int) ($cbteAsoc['PtoVta'] ?? $pv->numero),
+                            'Nro'     => (int) $cbteAsoc['Nro'],
+                            'Cuit'    => $auth['cuit'],
+                            'CbteFch' => $cbteAsoc['CbteFch'] ?? $fechaYmd,
+                        ],
+                    ],
+                ];
+            } else {
+                $regFe['PeriodoAsoc'] = [
+                    'FchDesde' => $fechaYmd,
+                    'FchHasta' => $fechaYmd,
+                ];
+            }
+        }
+
         // En operaciones gravadas con IVA > 0 se informa el desglose de alícuotas
         // En Ushuaia (Ley 19.640 - Exento) AFIP prohíbe enviar AlicIva
         if (!$esTdf && $iva > 0) {
@@ -336,12 +358,29 @@ class ArcaWsfeService
     }
 
     /**
-     * Emite una Nota de Crédito Electrónica vinculada a un comprobante original.
+     * Emite una Nota de Crédito Electrónica (total o parcial) vinculada a un comprobante original.
      */
-    public function emitirNotaCredito(PuntoVenta $pv, Venta $ventaOriginal, string $motivo = 'Anulación de Venta'): array
+    public function emitirNotaCredito(PuntoVenta $pv, Venta $ventaOriginal, string $motivo = 'Anulación de Venta', ?float $importeParcial = null): array
     {
-        $tipoCbteOriginal = ($ventaOriginal->tipo_comprobante === 'FACTURA_A') ? 1 : 6;
-        $tipoNotaCredito = ($tipoCbteOriginal === 1) ? 3 : 8; // 8 = Nota de Crédito B, 3 = Nota de Crédito A
+        $tipoCbteOriginal = match ($ventaOriginal->tipo_comprobante) {
+            'FACTURA_A' => 1,
+            'FACTURA_C' => 11,
+            default     => 6,
+        };
+        $tipoNotaCredito = match ($tipoCbteOriginal) {
+            1       => 3,  // Nota de Crédito A
+            11      => 13, // Nota de Crédito C
+            default => 8,  // Nota de Crédito B
+        };
+        $tipoNotaNombre = match ($tipoNotaCredito) {
+            3       => 'NOTA_CREDITO_A',
+            13      => 'NOTA_CREDITO_C',
+            default => 'NOTA_CREDITO_B',
+        };
+
+        $total = ($importeParcial !== null && $importeParcial > 0)
+            ? round((float) $importeParcial, 2)
+            : round((float) $ventaOriginal->total, 2);
 
         $esTdf = $ventaOriginal->sucursal ? $ventaOriginal->sucursal->isTdf() : false;
         $auth = $this->obtenerTokenSign($pv);
@@ -364,7 +403,7 @@ class ArcaWsfeService
                 'ptoVta'    => $pv->numero,
                 'tipoCmp'   => $tipoNotaCredito,
                 'nroCmp'    => $nroCbte,
-                'importe'   => (float) $ventaOriginal->total,
+                'importe'   => $total,
                 'fecha'     => date('Y-m-d'),
                 'tipoDoc'   => $docTipo,
                 'nroDoc'    => $docNro,
@@ -372,13 +411,13 @@ class ArcaWsfeService
             ]);
 
             return [
-                'cae'             => $cae,
-                'cae_vencimiento' => $vto,
-                'numero_factura'  => $nroCbte,
-                'tipo_comprobante'=> ($tipoNotaCredito === 8) ? 'NOTA_CREDITO_B' : 'NOTA_CREDITO_A',
-                'afip_qr'         => $qrData,
-                'simulado'        => true,
-                'es_tdf'          => $esTdf,
+                'cae'              => $cae,
+                'cae_vencimiento'  => $vto,
+                'numero_factura'   => $nroCbte,
+                'tipo_comprobante' => $tipoNotaNombre,
+                'afip_qr'          => $qrData,
+                'simulado'         => true,
+                'es_tdf'           => $esTdf,
             ];
         }
 
@@ -404,11 +443,10 @@ class ArcaWsfeService
             $nroCbte = (int) $ultimoResp->FECompUltimoAutorizadoResult->CbteNro + 1;
         }
 
-        $total = (float) $ventaOriginal->total;
-        if ($esTdf) {
-            $neto = 0.00;
+        if ($esTdf || $tipoNotaCredito === 13) {
+            $neto = ($tipoNotaCredito === 13) ? $total : 0.00;
             $iva = 0.00;
-            $opEx = $total;
+            $opEx = ($tipoNotaCredito === 13) ? 0.00 : $total;
         } else {
             $neto = round($total / 1.21, 2);
             $iva = round($total - $neto, 2);
@@ -422,8 +460,11 @@ class ArcaWsfeService
             $docTipo = (strlen((string) $docNro) === 11) ? 80 : 96;
         }
 
+        $pvOriginal = (int) ($ventaOriginal->punto_venta ?: $pv->numero);
+        $fechaOriginalYmd = $ventaOriginal->fecha ? $ventaOriginal->fecha->format('Ymd') : date('Ymd');
+
         $regFe = [
-            'Concepto'               => 1,
+            'Concepto'               => (int) ($config['concepto'] ?? 1),
             'DocTipo'                => $docTipo,
             'DocNro'                 => $docNro,
             'CbteDesde'              => $nroCbte,
@@ -441,15 +482,17 @@ class ArcaWsfeService
             'CbtesAsoc'              => [
                 'CbteAsoc' => [
                     [
-                        'Tipo'   => $tipoCbteOriginal,
-                        'PtoVta' => (int) $pv->numero,
-                        'Nro'    => (int) $ventaOriginal->numero_factura,
+                        'Tipo'    => $tipoCbteOriginal,
+                        'PtoVta'  => $pvOriginal,
+                        'Nro'     => (int) $ventaOriginal->numero_factura,
+                        'Cuit'    => $auth['cuit'],
+                        'CbteFch' => $fechaOriginalYmd,
                     ]
                 ]
             ],
         ];
 
-        if (!$esTdf && $iva > 0) {
+        if (!$esTdf && $tipoNotaCredito !== 13 && $iva > 0) {
             $regFe['Iva'] = [
                 'AlicIva' => [
                     [
@@ -500,7 +543,7 @@ class ArcaWsfeService
                     'cae'              => $cae,
                     'cae_vencimiento'  => $vto,
                     'numero_factura'   => $nroCbte,
-                    'tipo_comprobante' => ($tipoNotaCredito === 8) ? 'NOTA_CREDITO_B' : 'NOTA_CREDITO_A',
+                    'tipo_comprobante' => $tipoNotaNombre,
                     'afip_qr'          => $qrData,
                     'simulado'         => false,
                 ];
@@ -513,6 +556,12 @@ class ArcaWsfeService
                 }
                 throw new Exception($msg);
             }
+        }
+
+        if (isset($res->Errors->Err)) {
+            $errors = is_array($res->Errors->Err) ? $res->Errors->Err : [$res->Errors->Err];
+            $errMsgs = array_map(fn($e) => "({$e->Code}) {$e->Msg}", $errors);
+            throw new Exception("Error devuelto por ARCA en Nota de Crédito: " . implode(', ', $errMsgs));
         }
 
         throw new Exception("Error al emitir Nota de Crédito en ARCA.");

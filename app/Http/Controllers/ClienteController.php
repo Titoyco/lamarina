@@ -576,7 +576,7 @@ class ClienteController extends Controller
             ->orderByRaw('CASE WHEN dni = ? OR nro_cuenta = ? THEN 0 WHEN dni LIKE ? THEN 1 ELSE 2 END', [$term, $term, "{$term}%"])
             ->orderBy('nombre')
             ->limit(15)
-            ->get(['id', 'id_sucursal', 'nombre', 'dni', 'nro_cuenta', 'cuit', 'saldo', 'suspendido', 'limite', 'max_cuotas']);
+            ->get(['id', 'id_sucursal', 'nombre', 'dni', 'nro_cuenta', 'cuit', 'saldo', 'saldo_a_favor', 'suspendido', 'limite', 'max_cuotas']);
 
         $data = $clientes->map(function ($cl) {
             $estado = $cl->estadoCrediticio();
@@ -589,6 +589,7 @@ class ClienteController extends Controller
                 'cuit' => $cl->cuit,
                 'nro_cuenta' => $cl->nro_cuenta,
                 'saldo' => (float)$cl->saldo,
+                'saldo_a_favor' => (float)($cl->saldo_a_favor ?? 0),
                 'suspendido' => (bool)$cl->suspendido,
                 'limite' => (float)($cl->limite ?? 0),
                 'habilitado' => $estado['habilitado'],
