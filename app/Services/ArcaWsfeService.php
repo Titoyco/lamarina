@@ -7,13 +7,12 @@ use App\Models\Venta;
 use Exception;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
-use SoapClient;
 
 class ArcaWsfeService
 {
     // URLs de Web Services de ARCA / AFIP
-    protected const WSAA_HOMO = 'https://wsaahomo.afip.gov.ar/ws/services/LoginCms';
-    protected const WSAA_PROD = 'https://wsaa.afip.gov.ar/ws/services/LoginCms';
+    protected const WSAA_HOMO = 'https://wsaahomo.afip.gov.ar/ws/services/LoginCms?WSDL';
+    protected const WSAA_PROD = 'https://wsaa.afip.gov.ar/ws/services/LoginCms?WSDL';
 
     protected const WSFE_HOMO = 'https://wswhomo.afip.gov.ar/wsfev1/service.asmx?WSDL';
     protected const WSFE_PROD = 'https://servicios1.afip.gov.ar/wsfev1/service.asmx?WSDL';
@@ -49,7 +48,7 @@ class ArcaWsfeService
             File::makeDirectory($cacheDir, 0755, true);
         }
 
-        $cacheFile = "{$cacheDir}/token_{$cuit}_{$ambiente}.json";
+        $cacheFile = "{$cacheDir}/TA_{$cuit}_{$ambiente}_wsfe.json";
         if (File::exists($cacheFile)) {
             $cached = json_decode(File::get($cacheFile), true);
             if ($cached && isset($cached['expiration']) && strtotime($cached['expiration']) > (time() + 600)) {
@@ -103,22 +102,20 @@ class ArcaWsfeService
         @unlink($tempCms);
 
         // Extraer contenido base64 del archivo DER/CMS generado
-        $parts = explode("\n\n", $cmsContent, 2);
+        $parts = preg_split("/\r?\n\r?\n/", $cmsContent, 2);
         $cmsBase64 = isset($parts[1]) ? trim($parts[1]) : trim($cmsContent);
 
-        // Llamar a WSAA por SOAP
+        // Llamar a WSAA por SOAP (nativo o HTTP/cURL si ext-soap no está habilitada)
         $wsaaUrl = ($ambiente === 'produccion') ? self::WSAA_PROD : self::WSAA_HOMO;
-        $client = new SoapClient(null, [
-            'location'           => $wsaaUrl,
-            'uri'                => 'http://wsaa.view.sua.dvadac.desein.afip.gov',
-            'soap_version'       => SOAP_1_2,
-            'trace'              => 1,
-            'exceptions'         => 1,
-            'connection_timeout' => 15,
-        ]);
 
         try {
-            $responseXml = $client->loginCms(['in0' => $cmsBase64]);
+            $responseXml = ArcaSoapTransport::call(
+                $wsaaUrl,
+                'loginCms',
+                ['in0' => $cmsBase64],
+                ArcaSoapTransport::NS_WSAA,
+                ''
+            );
             $xml = simplexml_load_string($responseXml->loginCmsReturn);
             $token = (string) $xml->credentials->token;
             $sign = (string) $xml->credentials->sign;
@@ -196,13 +193,6 @@ class ArcaWsfeService
         $ambiente = $config['ambiente'] ?? 'homologacion';
         $wsdl = ($ambiente === 'produccion') ? self::WSFE_PROD : self::WSFE_HOMO;
 
-        $client = new SoapClient($wsdl, [
-            'soap_version'       => SOAP_1_2,
-            'trace'              => 1,
-            'exceptions'         => 1,
-            'connection_timeout' => 20,
-        ]);
-
         $authHeader = [
             'Token' => $auth['token'],
             'Sign'  => $auth['sign'],
@@ -210,7 +200,7 @@ class ArcaWsfeService
         ];
 
         // 1. Obtener el último comprobante autorizado
-        $ultimoResp = $client->FECompUltimoAutorizado([
+        $ultimoResp = ArcaSoapTransport::call($wsdl, 'FECompUltimoAutorizado', [
             'Auth'     => $authHeader,
             'PtoVta'   => (int) $pv->numero,
             'CbteTipo' => $tipoCbte,
@@ -252,20 +242,21 @@ class ArcaWsfeService
         $fechaYmd = date('Ymd');
 
         $regFe = [
-            'Concepto'   => $concepto,
-            'DocTipo'    => $docTipo,
-            'DocNro'     => $docNro,
-            'CbteDesde'  => $nroCbte,
-            'CbteHasta'  => $nroCbte,
-            'CbteFch'    => $fechaYmd,
-            'ImpTotal'   => $total,
-            'ImpTotConc' => 0.00,
-            'ImpNeto'    => $neto,
-            'ImpOpEx'    => $opEx,
-            'ImpTrib'    => 0.00,
-            'ImpIVA'     => $iva,
-            'MonId'      => 'PES',
-            'MonCotiz'   => 1,
+            'Concepto'               => $concepto,
+            'DocTipo'                => $docTipo,
+            'DocNro'                 => $docNro,
+            'CbteDesde'              => $nroCbte,
+            'CbteHasta'              => $nroCbte,
+            'CbteFch'                => $fechaYmd,
+            'ImpTotal'               => $total,
+            'ImpTotConc'             => 0.00,
+            'ImpNeto'                => $neto,
+            'ImpOpEx'                => $opEx,
+            'ImpTrib'                => 0.00,
+            'ImpIVA'                 => $iva,
+            'MonId'                  => 'PES',
+            'MonCotiz'               => 1,
+            'CondicionIVAReceptorId' => ($tipoCbte === 1 ? 1 : 5),
         ];
 
         // En operaciones gravadas con IVA > 0 se informa el desglose de alícuotas
@@ -296,7 +287,7 @@ class ArcaWsfeService
             ],
         ];
 
-        $solicitud = $client->FECAESolicitar($feReq);
+        $solicitud = ArcaSoapTransport::call($wsdl, 'FECAESolicitar', $feReq);
         $res = $solicitud->FECAESolicitarResult;
 
         if (isset($res->FeDetResp->FECAEDetResponse)) {
@@ -395,13 +386,6 @@ class ArcaWsfeService
         $ambiente = $config['ambiente'] ?? 'homologacion';
         $wsdl = ($ambiente === 'produccion') ? self::WSFE_PROD : self::WSFE_HOMO;
 
-        $client = new SoapClient($wsdl, [
-            'soap_version'       => SOAP_1_2,
-            'trace'              => 1,
-            'exceptions'         => 1,
-            'connection_timeout' => 20,
-        ]);
-
         $authHeader = [
             'Token' => $auth['token'],
             'Sign'  => $auth['sign'],
@@ -409,7 +393,7 @@ class ArcaWsfeService
         ];
 
         // Obtener último número de NC
-        $ultimoResp = $client->FECompUltimoAutorizado([
+        $ultimoResp = ArcaSoapTransport::call($wsdl, 'FECompUltimoAutorizado', [
             'Auth'     => $authHeader,
             'PtoVta'   => (int) $pv->numero,
             'CbteTipo' => $tipoNotaCredito,
@@ -439,21 +423,22 @@ class ArcaWsfeService
         }
 
         $regFe = [
-            'Concepto'   => 1,
-            'DocTipo'    => $docTipo,
-            'DocNro'     => $docNro,
-            'CbteDesde'  => $nroCbte,
-            'CbteHasta'  => $nroCbte,
-            'CbteFch'    => date('Ymd'),
-            'ImpTotal'   => $total,
-            'ImpTotConc' => 0.00,
-            'ImpNeto'    => $neto,
-            'ImpOpEx'    => $opEx,
-            'ImpTrib'    => 0.00,
-            'ImpIVA'     => $iva,
-            'MonId'      => 'PES',
-            'MonCotiz'   => 1,
-            'CbtesAsoc'  => [
+            'Concepto'               => 1,
+            'DocTipo'                => $docTipo,
+            'DocNro'                 => $docNro,
+            'CbteDesde'              => $nroCbte,
+            'CbteHasta'              => $nroCbte,
+            'CbteFch'                => date('Ymd'),
+            'ImpTotal'               => $total,
+            'ImpTotConc'             => 0.00,
+            'ImpNeto'                => $neto,
+            'ImpOpEx'                => $opEx,
+            'ImpTrib'                => 0.00,
+            'ImpIVA'                 => $iva,
+            'MonId'                  => 'PES',
+            'MonCotiz'               => 1,
+            'CondicionIVAReceptorId' => ($tipoNotaCredito === 3 ? 1 : 5),
+            'CbtesAsoc'              => [
                 'CbteAsoc' => [
                     [
                         'Tipo'   => $tipoCbteOriginal,
@@ -490,7 +475,7 @@ class ArcaWsfeService
             ],
         ];
 
-        $solicitud = $client->FECAESolicitar($feReq);
+        $solicitud = ArcaSoapTransport::call($wsdl, 'FECAESolicitar', $feReq);
         $res = $solicitud->FECAESolicitarResult;
 
         if (isset($res->FeDetResp->FECAEDetResponse)) {
@@ -552,14 +537,7 @@ class ArcaWsfeService
         $ambiente = $config['ambiente'] ?? 'homologacion';
         $wsdl = ($ambiente === 'produccion') ? self::WSFE_PROD : self::WSFE_HOMO;
 
-        $client = new SoapClient($wsdl, [
-            'soap_version'       => SOAP_1_2,
-            'trace'              => 1,
-            'exceptions'         => 1,
-            'connection_timeout' => 15,
-        ]);
-
-        $dummy = $client->FEDummy();
+        $dummy = ArcaSoapTransport::call($wsdl, 'FEDummy');
         $app = $dummy->FEDummyResult->AppServer ?? 'OK';
         $db = $dummy->FEDummyResult->DbServer ?? 'OK';
         $authStatus = $dummy->FEDummyResult->AuthServer ?? 'OK';
@@ -598,9 +576,11 @@ class ArcaWsfeService
     protected function resolverRutaArchivo(?string $path): ?string
     {
         if (!$path) return null;
-        if (File::exists($path)) return $path;
+        if (File::isFile($path)) return $path;
         $storagePath = storage_path('app/' . ltrim($path, '/\\'));
-        if (File::exists($storagePath)) return $storagePath;
+        if (File::isFile($storagePath)) return $storagePath;
+        $privatePath = storage_path('app/private/' . ltrim($path, '/\\'));
+        if (File::isFile($privatePath)) return $privatePath;
         return null;
     }
 }

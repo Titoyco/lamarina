@@ -149,7 +149,7 @@
                                 <div class="font-bold text-xs flex items-center gap-1.5">
                                     <span>{{ $pv->sucursal->nombre ?? 'Sin sucursal' }}</span>
                                     @if($pv->sucursal)
-                                        <span class="bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-mono px-1.5 py-0.2 rounded font-bold">
+                                        <span class="bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-mono px-1.5 py-0.5 rounded font-bold">
                                             {{ $pv->sucursal->codigo_sucursal }}
                                         </span>
                                     @endif
@@ -184,17 +184,17 @@
                                         <span>{{ $pv->configuracion['hasar_ip'] ?? '—' }}:{{ $pv->configuracion['hasar_puerto'] ?? 2000 }}</span>
                                     </div>
                                     <div class="text-[10px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                                        Puente Local: :{{ $pv->configuracion['puerto_local'] ?? 8585 }} | {{ $pv->configuracion['modelo'] ?? 'SMH/PT-250F' }}
+                                        Puente Local: :{{ $pv->configuracion['puerto_local'] ?? 8585 }} | {{ $pv->configuracion['modelo'] ?? 'SMH/PT-250F' }} | Impresión: <strong>{{ strtoupper($pv->formato_impresion) }}</strong>
                                     </div>
                                 @else
                                     <div class="text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                                         <span class="text-slate-500 font-normal">Ambiente:</span>
-                                        <span class="uppercase tracking-wider text-[10px] px-1.5 py-0.2 rounded font-mono font-bold {{ ($pv->configuracion['ambiente'] ?? 'produccion') === 'produccion' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700' : 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700' }}">
-                                            {{ $pv->configuracion['ambiente'] ?? 'produccion' }}
+                                        <span class="uppercase tracking-wider text-[10px] px-1.5 py-0.5 rounded font-mono font-bold {{ ($pv->configuracion['ambiente'] ?? 'homologacion') === 'produccion' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700' : 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700' }}">
+                                            {{ $pv->configuracion['ambiente'] ?? 'homologacion' }}
                                         </span>
                                     </div>
                                     <div class="text-[10px] text-slate-400">
-                                        Concepto: {{ ($pv->configuracion['concepto'] ?? 1) == 1 ? '1 - Productos' : (($pv->configuracion['concepto'] ?? 1) == 2 ? '2 - Servicios' : '3 - Prod. y Serv.') }}
+                                        Concepto: {{ ($pv->configuracion['concepto'] ?? 1) == 1 ? '1 - Productos' : (($pv->configuracion['concepto'] ?? 1) == 2 ? '2 - Servicios' : '3 - Prod. y Serv.') }} • Impresión: <strong class="text-slate-600 dark:text-slate-300 uppercase">{{ $pv->formato_impresion === 'a4' ? 'Hoja A4' : 'Ticket 80mm' }}</strong>
                                     </div>
                                 @endif
                             </td>
@@ -232,16 +232,19 @@
                                         </a>
                                     @endif
 
-                                    @if($pv->tipo_emision === 'arca_wsfe')
-                                        <button type="button"
-                                                @click="abrirModalPrueba({{ $pv->id }}, '{{ str_pad($pv->numero, 5, '0', STR_PAD_LEFT) }}', '{{ addslashes($pv->nombre) }}', '{{ $pv->configuracion['ambiente'] ?? 'homologacion' }}')"
-                                                title="Probar Emisión Homologación en ARCA WSFE"
-                                                class="bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-600 hover:text-white border border-indigo-300 dark:border-indigo-700 px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider transition-colors inline-flex items-center gap-1 shadow-sm cursor-pointer">
-                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
-                                            </svg>
-                                            <span>Probar Emisión</span>
-                                        </button>
+                                    @if($pv->tipo_emision === 'arca_wsfe' && ($pv->configuracion['ambiente'] ?? 'homologacion') === 'homologacion')
+                                        <form action="{{ route('sistema.puntos-venta.probar-arca', $pv) }}" method="POST" class="inline"
+                                              onsubmit="return confirm('¿Emitir Factura B de prueba ($1.210,00) en ARCA Homologación para el P.V. {{ str_pad($pv->numero, 5, '0', STR_PAD_LEFT) }}?');">
+                                            @csrf
+                                            <button type="submit"
+                                                    title="Emitir Factura B de prueba ($1.210,00) en ARCA Homologación y obtener CAE"
+                                                    class="bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-600 hover:text-white border border-indigo-300 dark:border-indigo-700 px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider transition-colors inline-flex items-center gap-1 shadow-sm cursor-pointer">
+                                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                                                </svg>
+                                                <span>Probar ARCA (CAE)</span>
+                                            </button>
+                                        </form>
                                     @endif
 
                                     <a href="{{ route('sistema.puntos-venta.edit', $pv) }}"
@@ -298,7 +301,7 @@
              class="fixed inset-0 z-50 overflow-y-auto" 
              x-cloak 
              style="display: none;">
-            <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity" @click="cerrarModal()"></div>
+            <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity" @click="cerrarModal()"></div>
             
             <div class="flex min-h-full items-center justify-center p-4">
                 <div class="relative bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4 transform transition-all text-slate-800 dark:text-slate-100">
@@ -346,7 +349,7 @@
                         </div>
                         <div class="flex items-center justify-between font-semibold text-slate-700 dark:text-slate-300 text-[11px]">
                             <span>Importe Total:</span>
-                            <span class="font-mono font-black text-emerald-700 dark:text-emerald-400">$ 121,00 ($100 Neto + $21 IVA 21%)</span>
+                            <span class="font-mono font-black text-emerald-700 dark:text-emerald-400">$ 1.210,00 ($1.000 Neto + $210 IVA 21%)</span>
                         </div>
                     </div>
 
@@ -367,17 +370,17 @@
                         </div>
 
                         <div class="grid grid-cols-2 gap-2 text-xs font-mono">
-                            <div class="bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800 shadow-2xs">
+                            <div class="bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800 shadow-sm">
                                 <span class="text-[9px] uppercase tracking-wider text-slate-500 font-bold block">N° Comprobante Autorizado</span>
                                 <span class="text-base font-black text-slate-900 dark:text-white" x-text="resultado.numero_formateado"></span>
                             </div>
-                            <div class="bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800 shadow-2xs">
+                            <div class="bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800 shadow-sm">
                                 <span class="text-[9px] uppercase tracking-wider text-slate-500 font-bold block">Vto. CAE</span>
                                 <span class="text-sm font-black text-slate-900 dark:text-white" x-text="resultado.cae_vencimiento"></span>
                             </div>
                         </div>
 
-                        <div class="bg-white dark:bg-slate-900 p-3 rounded-lg border border-emerald-200 dark:border-emerald-800 font-mono shadow-2xs">
+                        <div class="bg-white dark:bg-slate-900 p-3 rounded-lg border border-emerald-200 dark:border-emerald-800 font-mono shadow-sm">
                             <span class="text-[9px] uppercase tracking-wider text-slate-500 font-bold block">CAE (Código de Autorización Electrónica)</span>
                             <span class="text-lg font-black text-emerald-700 dark:text-emerald-400 tracking-wider block" x-text="resultado.cae"></span>
                         </div>
@@ -491,7 +494,8 @@
                                 concepto: 1,
                                 doc_tipo: 99,
                                 doc_nro: 0,
-                                total: 121.00,
+                                condicion_iva_receptor_id: 5,
+                                total: 1210.00,
                                 es_prueba: true,
                             })
                         });

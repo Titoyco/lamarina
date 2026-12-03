@@ -68,6 +68,7 @@ métodos inexistentes) y `php -l` sobre cada archivo modificado.
 | PUT | `/clientes/{cliente}` | `clientes.update` | `ClienteController@update` | `auth` |
 | DELETE | `/clientes/{cliente}` | `clientes.destroy` | `ClienteController@destroy` | `auth` |
 | GET | `/clientes/{cliente}/estado-cuenta` | `clientes.estado-cuenta` | `ClienteController@estadoCuenta` | `auth` |
+| POST | `/clientes/{cliente}/consultar-bcra` | `clientes.consultar-bcra` | `ClienteController@consultarBcra` | `auth` ✅ Consulta en vivo en API BCRA Central de Deudores v1.0 (`BcraService`: deuda actual, historial 24 meses, cheques rechazados y semáforo de morosidad > Sit. 1) |
 | ❌ ~~GET~~ | ~~`/clientes/{cliente}/creditos`~~ | ~~`clientes.creditos`~~ | **RUTA ELIMINADA** (`ClienteController@creditos` no existe → 500). Alternativa funcional: `clientes.show` | — |
 | ❌ ~~GET~~ | ~~`/clientes/{cliente}/movimientos`~~ | ~~`clientes.movimientos`~~ | **RUTA ELIMINADA** (`ClienteController@movimientos` no existe → 500). Alternativa: `clientes.estado-cuenta` | — |
 | GET | `/creditos` | `creditos.index` | `CreditoController@index` | `auth` |
@@ -662,7 +663,7 @@ por décadas, procesamiento de rendiciones y reversas ACE/R10/R02, imputación e
 | PUT | `/sistema/puntos-venta/{puntoVenta}` | `sistema.puntos-venta.update` | `PuntoVentaController@update` | `auth` | Actualización de datos maestros, certificados y parámetros técnicos |
 | DELETE | `/sistema/puntos-venta/{puntoVenta}` | `sistema.puntos-venta.destroy` | `PuntoVentaController@destroy` | `auth` | Eliminación de punto de venta |
 | GET | `/sistema/puntos-venta/{puntoVenta}/descargar-config` | `sistema.puntos-venta.descargar-config` | `PuntoVentaController@descargarConfig` | `auth` | Descarga de archivo `config.json` listo para el puente local Windows |
-| POST | `/sistema/puntos-venta/{puntoVenta}/probar-arca` | `sistema.puntos-venta.probar-arca` | `PuntoVentaController@probarArca` | `auth` | Prueba en vivo de autenticación WSAA y estado de servidores WSFE |
+| POST | `/sistema/puntos-venta/{puntoVenta}/probar-arca` | `sistema.puntos-venta.probar-arca` | `PuntoVentaController@probarHomologacion` | `auth` | Emisión de Factura B de prueba ($1.210,00) en ARCA Homologación vía `ArcaFacturacionService` con retorno de Número, CAE y vencimiento |
 | POST | `/sistema/puntos-venta/seleccionar-terminal` | `sistema.puntos-venta.seleccionar-terminal` | `PuntoVentaController@seleccionarTerminal` | `auth` | Persiste en sesión el punto de venta activo del navegador/terminal |
 | GET | `/sistema/puntos-venta/activos-sucursal` | `sistema.puntos-venta.activos-sucursal` | `PuntoVentaController@activosPorSucursal` | `auth` | Listado JSON de bocas activas de la sucursal para el selector de cabecera |
 
@@ -703,40 +704,45 @@ por décadas, procesamiento de rendiciones y reversas ACE/R10/R02, imputación e
   ```
 
 ### 11.3 Servicio de Facturación Electrónica Digital ARCA (`ArcaFacturacionService`)
-Implementa la comunicación oficial con ARCA (ex-AFIP) mediante los web services **WSAA** (autenticación y tokens) y **WSFEv1** (facturación electrónica nacional) utilizando la biblioteca oficial `afipsdk/afip.php`:
-- **Ambientes Soportados:** Homologación (testing) y Producción según `$puntoVenta->configuracion['ambiente']`.
+Implementa la comunicación directa oficial con ARCA (ex-AFIP) mediante los web services **WSAA** (firma PKCS#7 con OpenSSL y caché de Ticket de Acceso) y **WSFEv1** (facturación electrónica nacional) vía `ext-soap` nativo (sin depender de proxies externos):
+- **Ambientes Soportados:** Homologación (testing) y Producción según `$puntoVenta->configuracion['ambiente'] ?? 'homologacion'`.
 - **Almacenamiento Seguro de Credenciales:**
-  - Carpeta protegida: `storage/app/arca/` (certificados `.crt` y claves privadas `.key` ignorados en `.gitignore`).
-  - Carpeta de caché de tokens de autorización: `storage/app/arca/tokens/`.
-  - Variables de entorno (`.env`): `ARCA_CUIT`, `ARCA_CERT_HOMO`, `ARCA_KEY_HOMO`, `ARCA_CERT_PROD`, `ARCA_KEY_PROD`.
-- **Método `emitirComprobante(PuntoVenta $pv, array $datos)`:**
-  1. Consulta el último número de comprobante emitido ante ARCA con `GetLastVoucher($pv->numero, $cbteTipo)`.
-  2. Determina el siguiente número (`$nuevoNro = $ultimoCbte + 1`).
-  3. Prepara el payload `FECAESolicitar` con fecha actual (`Ymd`), conceptos (Productos/Servicios), receptor (CUIT `80`, DNI `96`, Consumidor Final `99`), neto gravado, desglose de alícuotas IVA 21% (`Id => 5`) y total.
-  4. Ejecuta `CreateVoucher($payload)` ante ARCA.
-  5. Retorna estructura unificada:
+  - Prioriza el certificado/clave subido en la configuración del `PuntoVenta` (`certificado_path` / `clave_privada_path`) y luego la carpeta protegida `storage/app/arca/` (certificados `.crt` y claves privadas `.key` ignorados en `.gitignore`).
+  - Carpeta de caché de tokens de autorización: `storage/app/arca/tokens/` (`TA_{cuit}_{ambiente}_wsfe.json`).
+  - Variables de entorno (`.env` y `.env.example`): `ARCA_CUIT=20114745244`, `ARCA_CERT_HOMO`, `ARCA_KEY_HOMO`, `ARCA_CERT_PROD`, `ARCA_KEY_PROD`.
+- **Método `emitirComprobante(PuntoVenta $puntoVenta, array $datos)`:**
+  1. Valida que `$puntoVenta->tipo_emision === 'arca_wsfe'` y `$puntoVenta->activo === true`.
+  2. Consulta el último número de comprobante emitido ante ARCA con `GetLastVoucher($puntoVenta->numero, $cbteTipo)` (`1` = Factura A, `6` = Factura B, `11` = Factura C).
+  3. Determina el siguiente número (`$nuevoNro = $ultimoCbte + 1`).
+  4. Prepara el payload `FECAESolicitar` con fecha actual (`Ymd`), conceptos (`1` Productos / `2` Servicios), receptor (CUIT `80`, DNI `96`, Consumidor Final `99`), `CondicionIVAReceptorId` (RG 5616: `5` Consumidor Final, `1` RI, `6` Monotributo), neto gravado, desglose de alícuotas IVA 21% (`Id => 5`) y total.
+  5. Ejecuta `CreateVoucher($payload)` ante ARCA.
+  6. Retorna estructura unificada:
      ```php
      [
          'exito'              => true,
-         'numero_comprobante' => 124,
+         'ambiente'           => 'homologacion',
          'punto_venta'        => 3,
+         'tipo_comprobante'   => 6,
+         'cbte_tipo'          => 6,
+         'numero_comprobante' => 124,
          'cae'                => '74421234567890',
          'cae_vencimiento'    => '2026-11-27',
-         'ambiente'           => 'homologacion',
-         'cbte_tipo'          => 6,
-         'total'              => 121.00,
-         'fecha'              => '2026-11-17'
+         'total'              => 1210.00,
+         'neto'               => 1000.00,
+         'iva'                => 210.00,
+         'fecha'              => '2026-12-02',
      ]
      ```
 
-### 11.4 Rutas de Facturación Digital (`FacturacionController`)
+### 11.4 Rutas de Facturación Digital (`FacturacionController` y `PuntoVentaController`)
 
 | Método | URI | Name | Controlador@Método | Middleware | Descripción |
 |---|---|---|---|---|---|
-| POST | `/facturacion/emitir-digital` | `facturacion.emitir-digital` | `FacturacionController@emitirDigital` | `auth` | Emisión y autorización de comprobante digital ante ARCA (WSAA + WSFEv1) con retorno de CAE |
+| POST | `/sistema/puntos-venta/{puntoVenta}/probar-arca` | `sistema.puntos-venta.probar-arca` | `PuntoVentaController@probarHomologacion` | `auth` | Emite Factura B de prueba ($1.210,00 = Neto $1.000 + IVA $210, DocTipo 99, DocNro 0, CondicionIVAReceptorId 5) en Homologación y redirige con `session('success')` (N°, CAE y vencimiento) o `session('error')` |
+| POST | `/facturacion/emitir-digital` | `facturacion.emitir-digital` | `FacturacionController@emitirDigital` | `auth` | Emisión y autorización de comprobante digital ante ARCA (WSAA + WSFEv1) con retorno JSON de CAE |
 | POST | `/facturacion/consultar-ultimo` | `facturacion.consultar-ultimo` | `FacturacionController@consultarUltimo` | `auth` | Consulta en tiempo real del último número emitido en ARCA para un punto de venta |
 
-- **Modal Operativo de Prueba:** En `sistema.puntos-venta.index`, los puntos de venta con `tipo_emision === 'arca_wsfe'` disponen del botón *"Probar Emisión"* que ejecuta una prueba controlada en Homologación por $121,00 a Consumidor Final y despliega en pantalla el número autorizado, el CAE de 14 dígitos y la fecha de vencimiento.
+- **Acción de Prueba en `/sistema/puntos-venta`:** En `sistema.puntos-venta.index`, los puntos de venta con `tipo_emision === 'arca_wsfe'` en ambiente `homologacion` disponen del botón compacto **"Probar ARCA (CAE)"** que ejecuta `POST sistema.puntos-venta.probar-arca`, emite la Factura B de prueba por $1.210,00 y notifica el número autorizado, CAE y vencimiento mediante el modal/toast global (`<x-notification-modal />`).
 ---
 
 ## 12. Módulo de Ventas, Facturación y Descuentos (`VentaController`)

@@ -1210,6 +1210,7 @@ class VentaController extends Controller
                 'es_exento_iva'           => $venta->esExentoIva(),
                 'total'                   => (float) $venta->total,
                 'tipo_emision'            => $venta->tipo_emision,
+                'formato_impresion'       => $pvConfig ? $pvConfig->formato_impresion : ($venta->tipo_emision === 'arca_wsfe' ? 'a4' : 'ticket'),
                 'cae'                     => $venta->cae,
                 'cae_vencimiento'         => $venta->cae_vencimiento ? $venta->cae_vencimiento->format('d/m/Y') : null,
                 'afip_qr'                 => $venta->afip_qr,
@@ -1256,13 +1257,18 @@ class VentaController extends Controller
     {
         $venta->load([
             'sucursal.provincia',
+            'puntoVenta',
             'usuario',
             'cliente',
             'credito.cuotas',
             'items'
         ]);
 
-        $formato = $request->get('formato', 'ticket'); // 'ticket', 'a4' o 'pagare'
+        $formatoDefault = $venta->puntoVenta
+            ? $venta->puntoVenta->formato_impresion
+            : ($venta->tipo_emision === 'arca_wsfe' ? 'a4' : 'ticket');
+
+        $formato = $request->get('formato', $formatoDefault); // 'ticket', 'a4' o 'pagare'
 
         if ($formato === 'pagare') {
             if ($venta->id_credito) {

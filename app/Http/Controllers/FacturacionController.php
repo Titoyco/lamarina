@@ -17,13 +17,14 @@ class FacturacionController extends Controller
     public function emitirDigital(Request $request, ArcaFacturacionService $arcaService): JsonResponse
     {
         $validated = $request->validate([
-            'id_punto_venta' => 'required|exists:puntos_venta,id',
-            'cbte_tipo'      => 'nullable',
-            'concepto'       => 'nullable|integer|in:1,2,3',
-            'doc_tipo'       => 'nullable|integer',
-            'doc_nro'        => 'nullable',
-            'total'          => 'nullable|numeric|min:0.01',
-            'es_prueba'      => 'nullable|boolean',
+            'id_punto_venta'            => 'required|exists:puntos_venta,id',
+            'cbte_tipo'                 => 'nullable',
+            'concepto'                  => 'nullable|integer|in:1,2,3',
+            'doc_tipo'                  => 'nullable|integer',
+            'doc_nro'                   => 'nullable',
+            'condicion_iva_receptor_id' => 'nullable|integer',
+            'total'                     => 'nullable|numeric|min:0.01',
+            'es_prueba'                 => 'nullable|boolean',
         ]);
 
         $pv = PuntoVenta::with('sucursal')->findOrFail($validated['id_punto_venta']);
@@ -35,16 +36,17 @@ class FacturacionController extends Controller
             ], 422);
         }
 
-        // Si es prueba de homologación y no se especificó monto, emitir por $121.00 ($100 Neto + $21 IVA)
-        $total = !empty($validated['total']) ? (float) $validated['total'] : 121.00;
+        // Si es prueba de homologación y no se especificó monto, emitir por $1.210,00 ($1.000 Neto + $210 IVA)
+        $total = !empty($validated['total']) ? (float) $validated['total'] : 1210.00;
         $cbteTipo = !empty($validated['cbte_tipo']) ? $validated['cbte_tipo'] : 6; // Factura B por defecto
 
         $datosEmision = [
-            'cbte_tipo' => $cbteTipo,
-            'concepto'  => $validated['concepto'] ?? 1, // Productos
-            'doc_tipo'  => $validated['doc_tipo'] ?? 99, // Consumidor Final
-            'doc_nro'   => $validated['doc_nro'] ?? 0,
-            'total'     => $total,
+            'cbte_tipo'                 => $cbteTipo,
+            'concepto'                  => $validated['concepto'] ?? 1, // Productos
+            'doc_tipo'                  => $validated['doc_tipo'] ?? 99, // Consumidor Final
+            'doc_nro'                   => $validated['doc_nro'] ?? 0,
+            'condicion_iva_receptor_id' => $validated['condicion_iva_receptor_id'] ?? 5, // Consumidor Final
+            'total'                     => $total,
         ];
 
         $resultado = $arcaService->emitirComprobante($pv, $datosEmision);

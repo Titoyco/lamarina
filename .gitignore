@@ -36,3 +36,4 @@ db.mdb
 /storage/app/arca/*.key
 /storage/app/arca/tokens/*
 !/storage/app/arca/tokens/.gitignore
+/storage/app/private/arca/

@@ -44,5 +44,19 @@ class PuntoVenta extends Model implements Auditable
     {
         return str_pad((string) $this->numero, 5, '0', STR_PAD_LEFT);
     }
+
+    /**
+     * Formato de impresión predeterminado del Punto de Venta ('a4' o 'ticket').
+     * Por defecto: 'a4' para ARCA WSFE y 'ticket' para Controlador Fiscal Hasar.
+     */
+    public function getFormatoImpresionAttribute(): string
+    {
+        $formato = $this->configuracion['formato_impresion'] ?? null;
+        if (in_array($formato, ['a4', 'ticket'], true)) {
+            return $formato;
+        }
+
+        return $this->tipo_emision === 'arca_wsfe' ? 'a4' : 'ticket';
+    }
 }
 

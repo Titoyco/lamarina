@@ -7,6 +7,7 @@ use App\Models\Sucursal;
 use App\Models\Localidad;
 use App\Models\Provincia;
 use App\Models\EstadoBanco;
+use App\Services\BcraService;
 use Illuminate\Http\Request;
 
 class ClienteController extends Controller
@@ -498,6 +499,61 @@ class ClienteController extends Controller
 
         return redirect()->route('clientes.show', $cliente->id)
             ->with('success', 'Novedad registrada en el legajo correctamente.');
+    }
+
+    /**
+     * Consulta en vivo el historial crediticio y morosidad del cliente en la Central de Deudores del BCRA (API v1.0).
+     */
+    public function consultarBcra(Request $request, Cliente $cliente, BcraService $bcraService)
+    {
+        $cuitInput = $request->filled('cuit') ? (string) $request->input('cuit') : (string) ($cliente->cuit ?? '');
+        $cuitLimpio = preg_replace('/[^0-9]/', '', trim($cuitInput));
+
+        if (strlen($cuitLimpio) !== 11) {
+            return response()->json([
+                'exito' => false,
+                'error' => 'El cliente no tiene un CUIT/CUIL de 11 dígitos registrado. Ingréselo en el campo superior para consultar en el BCRA.',
+            ], 422);
+        }
+
+        $resultado = $bcraService->consultar($cuitLimpio, $request->boolean('forzar'));
+
+        if (empty($resultado['exito'])) {
+            return response()->json($resultado, 422);
+        }
+
+        // Opcionalmente guardar CUIT en el legajo del cliente si se solicitó
+        $cuitGuardado = false;
+        if ($request->boolean('guardar_cuit') && $cliente->cuit !== $cuitLimpio) {
+            $cliente->update(['cuit' => $cuitLimpio]);
+            $cuitGuardado = true;
+        }
+
+        // Opcionalmente asentar un resumen formal en novedades del legajo
+        $novedadRegistrada = false;
+        if ($request->boolean('registrar_novedad')) {
+            $r = $resultado['resumen'];
+            $deudaStr = number_format((float) $r['total_deuda_actual'], 2, ',', '.');
+            $moraStr  = number_format((float) $r['total_deuda_en_mora'], 2, ',', '.');
+            $resumenNovedad = "[CONSULTA BCRA] CUIT {$resultado['cuit_formateado']} — {$r['etiqueta_riesgo']}. "
+                . "Sit. Actual: {$r['peor_situacion_actual']} ({$r['peor_situacion_actual_label']}) | "
+                . "Peor Sit. Histórica (24m): {$r['peor_situacion_historica']} ({$r['peor_situacion_historica_label']}) | "
+                . "Deuda Actual: \${$deudaStr} (En mora >Sit.1: \${$moraStr}) | "
+                . "Cheques rechazados: {$r['cheques_total_cantidad']} (Impagos: {$r['cheques_impagos_cantidad']}).";
+
+            $cliente->novedades()->create([
+                'user_id'        => auth()->id(),
+                'usuario_nombre' => auth()->user()?->name ?? 'Operador',
+                'mensaje'        => $resumenNovedad,
+                'origen_accion'  => 'consulta_bcra',
+            ]);
+            $novedadRegistrada = true;
+        }
+
+        $resultado['cuit_guardado'] = $cuitGuardado;
+        $resultado['novedad_registrada'] = $novedadRegistrada;
+
+        return response()->json($resultado);
     }
 
     /**

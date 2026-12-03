@@ -50,6 +50,7 @@ Route::middleware('auth')->group(function () {
         Route::put('/{cliente}', [ClienteController::class, 'update'])->name('clientes.update');
         Route::delete('/{cliente}', [ClienteController::class, 'destroy'])->name('clientes.destroy');
         Route::post('/{cliente}/novedades', [ClienteController::class, 'storeNovedad'])->name('clientes.novedades.store');
+        Route::post('/{cliente}/consultar-bcra', [ClienteController::class, 'consultarBcra'])->name('clientes.consultar-bcra');
         // ❌ DESHABILITADAS: ClienteController no implementa creditos() ni movimientos() (HTTP 500).
         // Reemplazadas funcionalmente por 'clientes.show' y 'clientes.estado-cuenta'.
         // Route::get('/{cliente}/creditos', [ClienteController::class, 'creditos'])->name('clientes.creditos');
@@ -133,7 +134,7 @@ Route::middleware('auth')->group(function () {
         // Puntos de Venta y Facturación Híbrida (Hasar 2G / ARCA WSFE)
         Route::get('/puntos-venta/activos-sucursal', [PuntoVentaController::class, 'activosPorSucursal'])->name('sistema.puntos-venta.activos-sucursal');
         Route::post('/puntos-venta/seleccionar-terminal', [PuntoVentaController::class, 'seleccionarTerminal'])->name('sistema.puntos-venta.seleccionar-terminal');
-        Route::post('/puntos-venta/{puntoVenta}/probar-arca', [PuntoVentaController::class, 'probarArca'])->name('sistema.puntos-venta.probar-arca');
+        Route::post('/puntos-venta/{puntoVenta}/probar-arca', [PuntoVentaController::class, 'probarHomologacion'])->name('sistema.puntos-venta.probar-arca');
         Route::get('/puntos-venta/{puntoVenta}/descargar-config', [PuntoVentaController::class, 'descargarConfig'])->name('sistema.puntos-venta.descargar-config');
         Route::resource('puntos-venta', PuntoVentaController::class)->parameters(['puntos-venta' => 'puntoVenta'])->names('sistema.puntos-venta');
     });

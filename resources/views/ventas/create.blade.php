@@ -3718,7 +3718,8 @@
                             id_credito: data.id_credito || null,
                             pagare_url: data.pagare_url || null
                         };
-                        this.documentoExitoTipo = (data.id_credito && data.pagare_url) ? 'pagare' : 'ticket';
+                        const formatoDefault = data.formato_impresion || (data.tipo_emision === 'arca_wsfe' ? 'a4' : 'ticket');
+                        this.documentoExitoTipo = (data.id_credito && data.pagare_url) ? 'pagare' : formatoDefault;
                         this.modalExito = true;
                         this.focusBtnImprimirExito();
                     } catch (e) {

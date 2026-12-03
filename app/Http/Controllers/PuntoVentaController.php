@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\PuntoVenta;
 use App\Models\Sucursal;
+use App\Services\ArcaFacturacionService;
 use App\Services\ArcaWsfeService;
 use Exception;
 use Illuminate\Http\Request;
@@ -88,9 +89,10 @@ class PuntoVentaController extends Controller
                 'max:99999',
                 Rule::unique('puntos_venta')->where(fn ($query) => $query->where('id_sucursal', $request->id_sucursal)),
             ],
-            'nombre'        => 'required|string|max:100',
-            'tipo_emision'  => 'required|in:fiscal_hasar,arca_wsfe',
-            'activo'        => 'nullable|boolean',
+            'nombre'            => 'required|string|max:100',
+            'tipo_emision'      => 'required|in:fiscal_hasar,arca_wsfe',
+            'formato_impresion' => 'nullable|in:a4,ticket',
+            'activo'            => 'nullable|boolean',
         ];
 
         if ($request->tipo_emision === 'fiscal_hasar') {
@@ -108,20 +110,27 @@ class PuntoVentaController extends Controller
 
         $request->validate($rules);
 
+        $formatoImpresion = $request->input(
+            'formato_impresion',
+            $request->tipo_emision === 'arca_wsfe' ? 'a4' : 'ticket'
+        );
+
         $configuracion = [];
         if ($request->tipo_emision === 'fiscal_hasar') {
             $configuracion = [
-                'puerto_local' => (int) $request->puerto_local,
-                'hasar_ip'     => $request->hasar_ip,
-                'hasar_puerto' => (int) $request->hasar_puerto,
-                'modelo'       => $request->input('modelo', 'SMH/PT-250F') ?: 'SMH/PT-250F',
+                'puerto_local'      => (int) $request->puerto_local,
+                'hasar_ip'          => $request->hasar_ip,
+                'hasar_puerto'      => (int) $request->hasar_puerto,
+                'modelo'            => $request->input('modelo', 'SMH/PT-250F') ?: 'SMH/PT-250F',
+                'formato_impresion' => $formatoImpresion,
             ];
         } elseif ($request->tipo_emision === 'arca_wsfe') {
             $cuitLimpio = preg_replace('/[^0-9]/', '', (string) $request->cuit);
             $configuracion = [
-                'ambiente' => $request->ambiente,
-                'cuit'     => $cuitLimpio,
-                'concepto' => (int) ($request->input('concepto', 1) ?: 1),
+                'ambiente'          => $request->ambiente,
+                'cuit'              => $cuitLimpio,
+                'concepto'          => (int) ($request->input('concepto', 1) ?: 1),
+                'formato_impresion' => $formatoImpresion,
             ];
 
             // Subir Certificado ARCA (.crt/.pem)
@@ -179,9 +188,10 @@ class PuntoVentaController extends Controller
                     ->where(fn ($query) => $query->where('id_sucursal', $request->id_sucursal))
                     ->ignore($puntoVenta->id),
             ],
-            'nombre'        => 'required|string|max:100',
-            'tipo_emision'  => 'required|in:fiscal_hasar,arca_wsfe',
-            'activo'        => 'nullable|boolean',
+            'nombre'            => 'required|string|max:100',
+            'tipo_emision'      => 'required|in:fiscal_hasar,arca_wsfe',
+            'formato_impresion' => 'nullable|in:a4,ticket',
+            'activo'            => 'nullable|boolean',
         ];
 
         if ($request->tipo_emision === 'fiscal_hasar') {
@@ -200,14 +210,19 @@ class PuntoVentaController extends Controller
         $request->validate($rules);
 
         $prevConfig = $puntoVenta->configuracion ?? [];
+        $formatoImpresion = $request->input(
+            'formato_impresion',
+            $prevConfig['formato_impresion'] ?? ($request->tipo_emision === 'arca_wsfe' ? 'a4' : 'ticket')
+        );
         $configuracion = [];
 
         if ($request->tipo_emision === 'fiscal_hasar') {
             $configuracion = [
-                'puerto_local' => (int) $request->puerto_local,
-                'hasar_ip'     => $request->hasar_ip,
-                'hasar_puerto' => (int) $request->hasar_puerto,
-                'modelo'       => $request->input('modelo', 'SMH/PT-250F') ?: 'SMH/PT-250F',
+                'puerto_local'      => (int) $request->puerto_local,
+                'hasar_ip'          => $request->hasar_ip,
+                'hasar_puerto'      => (int) $request->hasar_puerto,
+                'modelo'            => $request->input('modelo', 'SMH/PT-250F') ?: 'SMH/PT-250F',
+                'formato_impresion' => $formatoImpresion,
             ];
         } elseif ($request->tipo_emision === 'arca_wsfe') {
             $cuitLimpio = preg_replace('/[^0-9]/', '', (string) $request->cuit);
@@ -215,6 +230,7 @@ class PuntoVentaController extends Controller
                 'ambiente'           => $request->ambiente,
                 'cuit'               => $cuitLimpio,
                 'concepto'           => (int) ($request->input('concepto', 1) ?: 1),
+                'formato_impresion'  => $formatoImpresion,
                 'certificado_path'   => $prevConfig['certificado_path'] ?? null,
                 'clave_privada_path' => $prevConfig['clave_privada_path'] ?? null,
             ];
@@ -289,6 +305,87 @@ class PuntoVentaController extends Controller
     }
 
     /**
+     * Emite una Factura B de prueba en Homologación ante ARCA ($1.210,00 = Neto $1.000 + IVA $210)
+     * para verificar credenciales, certificados y obtención de CAE.
+     */
+    public function probarHomologacion(PuntoVenta $puntoVenta, ArcaFacturacionService $arcaService)
+    {
+        if ($puntoVenta->tipo_emision !== 'arca_wsfe') {
+            $msg = 'Este punto de venta no está configurado para Facturación Digital ARCA (arca_wsfe).';
+            if (request()->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return redirect()->route('sistema.puntos-venta.index')->with('error', $msg);
+        }
+
+        if ($puntoVenta->activo !== true) {
+            $msg = "El Punto de Venta {$puntoVenta->numero_formateado} está inactivo.";
+            if (request()->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return redirect()->route('sistema.puntos-venta.index')->with('error', $msg);
+        }
+
+        $ambiente = $puntoVenta->configuracion['ambiente'] ?? 'homologacion';
+        if ($ambiente !== 'homologacion') {
+            $msg = "La prueba de homologación solo está permitida en puntos de venta con ambiente 'homologacion' (ambiente actual: {$ambiente}).";
+            if (request()->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return redirect()->route('sistema.puntos-venta.index')->with('error', $msg);
+        }
+
+        try {
+            $resultado = $arcaService->emitirComprobante($puntoVenta, [
+                'cbte_tipo'                 => 6,       // Factura B
+                'concepto'                  => 1,       // Productos
+                'doc_tipo'                  => 99,      // Consumidor Final
+                'doc_nro'                   => 0,
+                'condicion_iva_receptor_id' => 5,       // Consumidor Final
+                'total'                     => 1210.00,
+                'imp_neto'                  => 1000.00,
+                'imp_iva'                   => 210.00,
+            ]);
+
+            if (!empty($resultado['exito'])) {
+                $nroFormateado = str_pad((string) $resultado['punto_venta'], 5, '0', STR_PAD_LEFT)
+                    . '-'
+                    . str_pad((string) $resultado['numero_comprobante'], 8, '0', STR_PAD_LEFT);
+
+                $msg = "Prueba ARCA Homologación exitosa — Factura B N° {$nroFormateado} | CAE: {$resultado['cae']} | Vto. CAE: {$resultado['cae_vencimiento']}";
+
+                if (request()->expectsJson()) {
+                    return response()->json([
+                        'success'            => true,
+                        'message'            => $msg,
+                        'numero_comprobante' => $resultado['numero_comprobante'],
+                        'numero_formateado'  => $nroFormateado,
+                        'cae'                => $resultado['cae'],
+                        'cae_vencimiento'    => $resultado['cae_vencimiento'],
+                        'ambiente'           => $resultado['ambiente'],
+                    ]);
+                }
+
+                return redirect()->route('sistema.puntos-venta.index')->with('success', $msg);
+            }
+
+            $errorMsg = 'Rechazo SOAP/ARCA al emitir prueba: ' . ($resultado['error'] ?? 'Error desconocido.');
+            if (request()->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $errorMsg], 400);
+            }
+
+            return redirect()->route('sistema.puntos-venta.index')->with('error', $errorMsg);
+        } catch (Exception $e) {
+            $errorMsg = 'Error SOAP/ARCA al emitir prueba: ' . $e->getMessage();
+            if (request()->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $errorMsg], 400);
+            }
+
+            return redirect()->route('sistema.puntos-venta.index')->with('error', $errorMsg);
+        }
+    }
+
+    /**
      * Prueba la conexión del Punto de Venta con los servidores de ARCA / AFIP.
      */
     public function probarArca(PuntoVenta $puntoVenta, ArcaWsfeService $arcaService)
@@ -338,6 +435,7 @@ class PuntoVentaController extends Controller
                 'numero_formateado'=> $pv->numero_formateado,
                 'nombre'           => $pv->nombre,
                 'tipo_emision'     => $pv->tipo_emision,
+                'formato_impresion'=> $pv->formato_impresion,
                 'sucursal'         => $pv->sucursal?->nombre,
             ],
         ]);
@@ -360,6 +458,7 @@ class PuntoVentaController extends Controller
                 'numero_formateado'=> $p->numero_formateado,
                 'nombre'           => $p->nombre,
                 'tipo_emision'     => $p->tipo_emision,
+                'formato_impresion'=> $p->formato_impresion,
                 'puerto_local'     => $p->configuracion['puerto_local'] ?? 8585,
             ]);
 

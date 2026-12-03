@@ -27,6 +27,7 @@
     <form action="{{ route('sistema.puntos-venta.update', $puntoVenta) }}" method="POST" enctype="multipart/form-data" autocomplete="off"
           x-data="{ 
               tipo: '{{ old('tipo_emision', $puntoVenta->tipo_emision) }}',
+              formatoImpresion: '{{ old('formato_impresion', $puntoVenta->formato_impresion) }}',
               probandoArca: false,
               mensajeArca: '',
               arcaOk: null,
@@ -109,7 +110,7 @@
 
                     <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-2 border-t border-slate-100 dark:border-slate-700/60">
                         <!-- Tipo de Emisión -->
-                        <div class="sm:col-span-7">
+                        <div class="sm:col-span-5">
                             <label for="tipo_emision" class="block text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-0.5">Tipo de Emisión / Tecnología *</label>
                             <select id="tipo_emision" name="tipo_emision" x-model="tipo" required
                                     class="w-full text-xs font-bold rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:ring-blue-500 py-1.5 px-2.5 shadow-sm">
@@ -119,12 +120,23 @@
                             <x-input-error :messages="$errors->get('tipo_emision')" class="mt-1"/>
                         </div>
 
+                        <!-- Formato de Impresión Predeterminado -->
+                        <div class="sm:col-span-4">
+                            <label for="formato_impresion" class="block text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-0.5">Formato Impresión Predeterminado *</label>
+                            <select id="formato_impresion" name="formato_impresion" x-model="formatoImpresion" required
+                                    class="w-full text-xs font-bold rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:ring-blue-500 py-1.5 px-2.5 shadow-sm">
+                                <option value="a4">Hoja A4 Comercial (Original + Duplicado)</option>
+                                <option value="ticket">Ticket Térmico 80mm</option>
+                            </select>
+                            <x-input-error :messages="$errors->get('formato_impresion')" class="mt-1"/>
+                        </div>
+
                         <!-- Estado Activo -->
-                        <div class="sm:col-span-5 flex items-center pt-4">
+                        <div class="sm:col-span-3 flex items-center pt-4">
                             <label class="relative flex items-center gap-2 cursor-pointer select-none">
                                 <input type="checkbox" name="activo" value="1" {{ old('activo', $puntoVenta->activo ? '1' : '0') == '1' ? 'checked' : '' }}
                                        class="rounded border-slate-300 dark:border-slate-600 text-blue-600 shadow-sm focus:ring-blue-500 h-4 w-4">
-                                <span class="text-xs font-bold text-slate-700 dark:text-slate-300">Punto de Venta Habilitado / Activo</span>
+                                <span class="text-xs font-bold text-slate-700 dark:text-slate-300">Habilitado / Activo</span>
                             </label>
                         </div>
                     </div>

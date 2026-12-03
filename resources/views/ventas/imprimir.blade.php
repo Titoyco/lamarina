@@ -6,24 +6,63 @@
     <title>Comprobante Factura {{ $venta->comprobante }} - La Marina</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
-        @media print {
-            .no-print { display: none !important; }
-            body { 
-                background: white !important; 
-                color: black !important;
-                margin: 0 !important;
-                padding: 0 !important;
-            }
-            .page-break { page-break-after: always; }
+        *, *::before, *::after {
+            box-sizing: border-box;
         }
         @page {
             @if($formato === 'ticket')
                 size: 80mm auto;
-                margin: 3mm;
+                margin: 0;
             @else
                 size: A4 portrait;
-                margin: 1cm;
+                margin: 0;
             @endif
+        }
+        .a4-sheet {
+            width: 100%;
+            max-width: {{ request('embed') ? '100%' : '210mm' }};
+            margin: 0 auto;
+        }
+        @media print {
+            .no-print { display: none !important; }
+            html, body {
+                width: 100% !important;
+                max-width: none !important;
+                min-width: 0 !important;
+                height: auto !important;
+                background: #ffffff !important;
+                color: #000000 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: visible !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            @if($formato === 'ticket')
+            .ticket-sheet {
+                width: 76mm !important;
+                max-width: 76mm !important;
+                margin: 0 auto !important;
+                padding: 3mm 2mm !important;
+                border: 0 !important;
+                box-shadow: none !important;
+            }
+            @else
+            .a4-sheet {
+                width: 100% !important;
+                max-width: none !important;
+                margin: 0 !important;
+                padding: 8mm 10mm !important;
+            }
+            .a4-ejemplar {
+                width: 100% !important;
+                max-width: none !important;
+                padding: 5mm 6mm !important;
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+            @endif
+            .page-break { page-break-after: always; }
         }
     </style>
 </head>
@@ -69,7 +108,7 @@
         <!-- ============================================================== -->
         <!-- FORMATO TICKET TÉRMICO (80mm)                                  -->
         <!-- ============================================================== -->
-        <div class="max-w-[340px] mx-auto bg-white p-4 font-mono text-[11px] leading-tight text-slate-900 border border-slate-300 print:border-0 shadow-sm print:shadow-none">
+        <div class="ticket-sheet max-w-[340px] mx-auto bg-white p-4 font-mono text-[11px] leading-tight text-slate-900 border border-slate-300 print:border-0 shadow-sm print:shadow-none">
             <!-- Encabezado de Empresa -->
             <div class="text-center space-y-0.5 pb-2">
                 <h1 class="text-sm font-black uppercase tracking-wider">{{ $venta->sucursal?->nombre_fantasia ?: 'LA MARINA' }}</h1>
@@ -264,15 +303,15 @@
 
     @else
         <!-- ============================================================== -->
-        <!-- FORMATO HOJA A4 COMERCIAL                                     -->
+        <!-- FORMATO HOJA A4 COMERCIAL (100% ANCHO IMPRIMIBLE SIN HEADERS)  -->
         <!-- ============================================================== -->
-        <div class="max-w-4xl mx-auto space-y-6 print:space-y-4">
+        <div class="a4-sheet space-y-5 print:space-y-3">
             @php
                 $ejemplares = ['ORIGINAL (Cliente)', 'DUPLICADO (Comercio)'];
             @endphp
 
             @foreach($ejemplares as $index => $ejemplar)
-                <div class="bg-white border-2 border-slate-300 rounded-lg p-5 shadow-sm print:border-slate-400 print:shadow-none {{ $index > 0 ? 'border-dashed pt-4' : '' }}">
+                <div class="a4-ejemplar w-full bg-white border-2 border-slate-300 rounded-lg p-5 shadow-sm print:border-slate-400 print:shadow-none {{ $index > 0 ? 'border-dashed pt-4' : '' }}">
                     
                     <!-- Encabezado de Factura A4 -->
                     <div class="flex justify-between items-start border-b-2 border-slate-800 pb-3">
@@ -337,7 +376,7 @@
                                 </span>
                             @endif
                             <p class="text-[10px] text-slate-600">Fecha: {{ $venta->fecha ? $venta->fecha->format('d/m/Y H:i') : '-' }} hs</p>
-                            <p class="text-[10px] text-slate-500">P.Venta: {{ str_pad($venta->punto_venta, 4, '0', STR_PAD_LEFT) }}</p>
+                            <p class="text-[10px] text-slate-500">P.Venta: {{ str_pad($venta->punto_venta, 5, '0', STR_PAD_LEFT) }}</p>
                         </div>
                     </div>
 
@@ -473,11 +512,11 @@
                     @endif
 
                     @if($venta->cae)
-                        <div class="mt-4 pt-3 border-t-2 border-slate-800 flex items-center justify-between">
+                        <div class="mt-3 pt-2.5 border-t-2 border-slate-800 flex items-center justify-between">
                             <div class="flex items-center gap-3">
                                 @if($venta->afip_qr)
                                     <img src="https://api.qrserver.com/v1/create-qr-code/?size=130x130&data={{ urlencode($venta->afip_qr) }}"
-                                         alt="QR ARCA" class="w-24 h-24 border border-slate-300 p-1 rounded">
+                                         alt="QR ARCA" class="w-20 h-20 border border-slate-300 p-1 rounded">
                                 @endif
                                 <div class="text-xs space-y-0.5">
                                     <div class="font-black text-slate-900 tracking-wider">ARCA / AFIP - Factura Electrónica</div>
