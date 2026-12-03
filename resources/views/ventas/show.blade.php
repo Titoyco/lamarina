@@ -142,115 +142,116 @@
         }
     }">
         
-        <!-- Header con Acciones -->
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-2 border-b border-slate-200 dark:border-slate-800">
-            <div class="flex items-center space-x-3">
-                <a href="{{ route('ventas.index') }}" title="Volver al Historial"
-                   class="bg-white dark:bg-slate-800 p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-xs">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                    </svg>
-                </a>
-                <div>
-                    <h1 class="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-2">
-                        <span>{{ $venta->tipo_comprobante_nombre }} #{{ $venta->comprobante }}</span>
-                        <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded
-                            @if($venta->isFacturaA()) bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200 border border-indigo-300
-                            @elseif($venta->isFacturaC()) bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200 border border-blue-300
-                            @elseif($venta->isRemito()) bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200 border border-amber-300
-                            @elseif($venta->isPresupuesto()) bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200 border border-purple-300
-                            @elseif($venta->isNotaCredito()) bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200 border border-rose-300
-                            @else bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-200
-                            @endif">
-                            {{ $venta->tipo_comprobante_nombre }}
-                        </span>
-                        @if($venta->esExentoIva())
-                            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 border border-teal-300 dark:bg-teal-950 dark:text-teal-300" title="Operación Exenta por Ley 19.640">
-                                🌴 Exento Ley 19.640
-                            </span>
-                        @endif
-                        @if($venta->estado === 'completada')
-                            <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300">
-                                Completada
-                            </span>
-                        @elseif($venta->estado === 'remito')
-                            <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300" title="Mercadería entregada sin comprobante fiscal. Debe facturarse posteriormente.">
-                                Remito Pendiente
-                            </span>
-                        @elseif($venta->estado === 'presupuesto')
-                            <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-300 dark:bg-purple-950 dark:text-purple-300" title="Cotización previa. No afecta stock ni es fiscal.">
-                                Presupuesto
-                            </span>
-                        @else
-                            <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 dark:bg-rose-950 dark:text-rose-300">
-                                Anulada
-                            </span>
-                        @endif
+        <!-- Header con Acciones (2 filas limpias: Título/Badges + Barra de Acciones) -->
+        <div class="bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 shadow-sm space-y-3">
+            <!-- Fila 1: Volver + Título + Badges de Estado/Fiscal en una línea limpia -->
+            <div class="flex flex-wrap items-start justify-between gap-2.5">
+                <div class="flex items-start gap-3 min-w-0">
+                    <a href="{{ route('ventas.index') }}" title="Volver al Historial"
+                       class="mt-0.5 bg-slate-50 dark:bg-slate-900 p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition shrink-0">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                        </svg>
+                    </a>
+                    <div class="min-w-0 space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h1 class="text-lg sm:text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight whitespace-nowrap">
+                                {{ $venta->tipo_comprobante_nombre }} <span class="font-mono">#{{ $venta->comprobante }}</span>
+                            </h1>
 
-                        @if($venta->cae)
-                            <span class="text-[10px] font-mono font-black uppercase px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-sky-300 dark:bg-sky-950 dark:text-sky-300">
-                                CAE: {{ $venta->cae }} (Vto: {{ $venta->cae_vencimiento?->format('d/m/Y') }})
-                            </span>
-                        @elseif($venta->tipo_emision === 'fiscal_hasar')
-                            <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300">
-                                🖨️ Hasar 2G
-                            </span>
-                        @endif
-                    </h1>
-                    <p class="text-xs text-slate-500 dark:text-slate-400">
-                        Emitida el {{ $venta->fecha ? $venta->fecha->format('d/m/Y \a \l\a\s H:i') : '-' }} hs • Terminal: {{ $venta->sucursal?->nombre }}
-                    </p>
+                            @if($venta->estado === 'completada')
+                                <span class="inline-flex items-center whitespace-nowrap text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300">
+                                    ✓ Completada
+                                </span>
+                            @elseif($venta->estado === 'remito')
+                                <span class="inline-flex items-center whitespace-nowrap text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300" title="Mercadería entregada sin comprobante fiscal. Debe facturarse posteriormente.">
+                                    Remito Pendiente
+                                </span>
+                            @elseif($venta->estado === 'presupuesto')
+                                <span class="inline-flex items-center whitespace-nowrap text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 border border-purple-300 dark:bg-purple-950 dark:text-purple-300" title="Cotización previa. No afecta stock ni es fiscal.">
+                                    Presupuesto
+                                </span>
+                            @else
+                                <span class="inline-flex items-center whitespace-nowrap text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 dark:bg-rose-950 dark:text-rose-300">
+                                    Anulada
+                                </span>
+                            @endif
+
+                            @if($venta->esExentoIva())
+                                <span class="inline-flex items-center whitespace-nowrap text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-teal-100 text-teal-800 border border-teal-300 dark:bg-teal-950 dark:text-teal-300" title="Operación Exenta por Ley 19.640">
+                                    🌴 Exento Ley 19.640
+                                </span>
+                            @endif
+
+                            @if($venta->cae)
+                                <span class="inline-flex items-center whitespace-nowrap text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 border border-sky-300 dark:bg-sky-950 dark:text-sky-300">
+                                    CAE: {{ $venta->cae }} • Vto: {{ $venta->cae_vencimiento?->format('d/m/Y') }}
+                                </span>
+                            @elseif($venta->tipo_emision === 'fiscal_hasar')
+                                <span class="inline-flex items-center whitespace-nowrap text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300">
+                                    🖨️ Hasar 2G
+                                </span>
+                            @endif
+                        </div>
+
+                        <p class="text-xs text-slate-500 dark:text-slate-400">
+                            Emitida el {{ $venta->fecha ? $venta->fecha->format('d/m/Y \a \l\a\s H:i') : '-' }} hs • Terminal: <strong class="text-slate-700 dark:text-slate-300">{{ $venta->sucursal?->nombre }}</strong>
+                        </p>
+                    </div>
                 </div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <!-- Fila 2: Barra de Acciones -->
+            <div class="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-700/80">
                 @if($venta->credito)
                     <a href="{{ route('creditos.pagare', $venta->credito->id) }}" target="_blank"
-                       class="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs py-2 px-3 rounded-lg shadow-sm transition flex items-center gap-1.5 uppercase">
+                       class="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap">
                         <span>📋 Pagaré de Crédito</span>
                     </a>
                 @endif
 
                 @if($venta->isPresupuesto())
                     <a href="{{ route('ventas.create', ['presupuesto_id' => $venta->id]) }}"
-                       class="bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs py-2 px-3 rounded-lg shadow-sm transition flex items-center gap-1.5 uppercase">
+                       class="bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap">
                         <span>🛒 Cargar en Facturador</span>
                     </a>
                 @endif
 
                 @if($venta->isRemito() && $venta->estado === 'remito')
                     <button type="button" @click="modalFacturarRemito = true"
-                            class="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs py-2 px-3 rounded-lg shadow-sm transition flex items-center gap-1.5 uppercase">
+                            class="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap cursor-pointer">
                         <span>🧾 Facturar Remito</span>
                     </button>
                 @endif
 
-                <button type="button" @click="enviarAHasar()"
-                        class="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs py-2 px-3 rounded-lg shadow-sm transition flex items-center gap-1.5 uppercase"
-                        title="Mandar impresión física a la controladora fiscal Hasar">
-                    <span>🖨️ Mandar a Hasar</span>
-                </button>
-
-                <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'ticket']) }}" target="_blank"
-                   class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 px-3 rounded-lg shadow-sm transition flex items-center gap-1.5 uppercase">
-                    <span>🖨️ Ticket (80mm)</span>
-                </a>
-
                 <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a4']) }}" target="_blank"
-                   class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2 px-3 rounded-lg shadow-sm transition flex items-center gap-1.5 uppercase">
+                   class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap">
                     <span>📄 Imprimir A4</span>
                 </a>
 
+                <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'ticket']) }}" target="_blank"
+                   class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap">
+                    <span>🖨️ Ticket (80mm)</span>
+                </a>
+
+                @if($venta->tipo_emision !== 'arca_wsfe')
+                    <button type="button" @click="enviarAHasar()"
+                            class="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap cursor-pointer"
+                            title="Mandar impresión física a la controladora fiscal Hasar">
+                        <span>🖨️ Mandar a Hasar</span>
+                    </button>
+                @endif
+
                 @if($venta->estado === 'completada' && !$venta->isNotaCredito() && !$venta->isPresupuesto() && $tieneItemsDevolvibles)
                     <button type="button" @click="modalDevolver = true"
-                            class="bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs py-2 px-3 rounded-lg shadow-sm transition uppercase flex items-center gap-1 cursor-pointer">
+                            class="bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap cursor-pointer">
                         <span>🔄 Cambio / Devolución (NC)</span>
                     </button>
                 @endif
 
                 @if($venta->estado === 'completada' || $venta->estado === 'remito' || $venta->estado === 'presupuesto')
                     <button type="button" @click="modalAnular = true"
-                            class="bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 font-bold text-xs py-2 px-3 rounded-lg transition uppercase flex items-center gap-1">
+                            class="sm:ml-auto bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 font-bold text-xs py-1.5 px-3 rounded-lg transition inline-flex items-center gap-1 uppercase whitespace-nowrap cursor-pointer">
                         <span>🚫 Anular</span>
                     </button>
                 @endif
@@ -270,8 +271,8 @@
         @endif
 
         @if(session('nc_generada_id'))
-            <div class="p-3.5 bg-teal-50 dark:bg-teal-950/50 border border-teal-300 dark:border-teal-700 rounded-xl flex flex-wrap items-center justify-between gap-3 shadow-sm">
-                <div class="text-xs text-teal-900 dark:text-teal-100">
+            <div class="p-3.5 bg-sky-50 dark:bg-sky-950/50 border border-sky-300 dark:border-sky-700 rounded-xl flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                <div class="text-xs text-sky-900 dark:text-sky-100">
                     <span class="font-black uppercase block">✓ Nota de Crédito {{ session('nc_generada_comprobante') }} emitida</span>
                     @if((float) session('nc_monto_acreditado') > 0)
                         <span>Se acreditaron <strong class="font-mono">$ {{ number_format((float) session('nc_monto_acreditado'), 2, ',', '.') }}</strong> en el Saldo a Favor del cliente. Ya podés usar ese saldo como parte de pago en el facturador.</span>
@@ -295,15 +296,15 @@
         @endif
 
         @if(count($devolucionesPrevias) > 0)
-            <div class="bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 rounded-xl p-3 space-y-2">
+            <div class="bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 rounded-xl p-3 space-y-2">
                 <div class="flex items-center justify-between">
-                    <span class="text-[11px] font-black uppercase text-teal-800 dark:text-teal-300 tracking-wide">
+                    <span class="text-[11px] font-black uppercase text-sky-800 dark:text-sky-300 tracking-wide">
                         🔄 Notas de Crédito / Devoluciones registradas sobre esta factura ({{ count($devolucionesPrevias) }})
                     </span>
                 </div>
                 <div class="space-y-1.5">
                     @foreach($devolucionesPrevias as $dev)
-                        <div class="bg-white dark:bg-slate-800 border border-teal-200/80 dark:border-teal-800 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div class="bg-white dark:bg-slate-800 border border-sky-200 dark:border-sky-800 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                             <div class="space-y-0.5">
                                 <div class="flex items-center gap-2">
                                     <a href="{{ route('ventas.show', $dev['nc_id']) }}" class="font-mono font-black text-indigo-600 dark:text-indigo-400 hover:underline">
@@ -324,7 +325,7 @@
                                 </div>
                             </div>
                             <div class="flex items-center gap-2">
-                                <span class="font-mono font-black text-teal-700 dark:text-teal-300">$ {{ number_format((float) ($dev['total'] ?? 0), 2, ',', '.') }}</span>
+                                <span class="font-mono font-black text-sky-700 dark:text-sky-300">$ {{ number_format((float) ($dev['total'] ?? 0), 2, ',', '.') }}</span>
                                 <a href="{{ route('ventas.imprimir', ['venta' => $dev['nc_id'], 'formato' => 'a4']) }}" target="_blank"
                                    class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold">
                                     🖨️ A4
@@ -656,7 +657,7 @@
 
                 <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
                     <div>
-                        <h3 class="text-base font-black text-teal-700 dark:text-teal-300 uppercase flex items-center gap-2">
+                        <h3 class="text-base font-black text-sky-700 dark:text-sky-300 uppercase flex items-center gap-2">
                             <span>🔄 Cambio / Devolución — Factura #{{ $venta->comprobante }}</span>
                         </h3>
                         <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -674,7 +675,7 @@
                         <div class="flex items-center justify-between">
                             <span class="text-[11px] font-black uppercase text-slate-600 dark:text-slate-300">1. Seleccioná los productos y cantidades que devuelve el cliente:</span>
                             <div class="flex items-center gap-2 text-[11px]">
-                                <button type="button" @click="seleccionarTodosDev()" class="text-teal-600 hover:underline font-bold cursor-pointer">Seleccionar todos</button>
+                                <button type="button" @click="seleccionarTodosDev()" class="text-sky-600 hover:underline font-bold cursor-pointer">Seleccionar todos</button>
                                 <span class="text-slate-300">|</span>
                                 <button type="button" @click="limpiarTodosDev()" class="text-slate-500 hover:underline font-bold cursor-pointer">Limpiar</button>
                             </div>
@@ -694,14 +695,14 @@
                                 </thead>
                                 <tbody class="divide-y divide-slate-100 dark:divide-slate-700/60 bg-white dark:bg-slate-800">
                                     <template x-for="(it, idx) in devItems" :key="'dev-' + it.item_id">
-                                        <tr :class="it.disponible <= 0 ? 'opacity-45 bg-slate-50 dark:bg-slate-900/40' : (it.cantidad > 0 ? 'bg-teal-50/50 dark:bg-teal-950/20' : '')">
+                                        <tr :class="it.disponible <= 0 ? 'opacity-45 bg-slate-50 dark:bg-slate-900/40' : (it.cantidad > 0 ? 'bg-sky-50 dark:bg-sky-950/30' : '')">
                                             <td class="px-2.5 py-2 text-center">
                                                 <input type="hidden" :name="'items[' + idx + '][item_id]'" :value="it.item_id">
                                                 <input type="checkbox"
                                                        :checked="it.cantidad > 0"
                                                        :disabled="it.disponible <= 0"
                                                        @change="toggleDevItem(it)"
-                                                       class="rounded border-slate-300 text-teal-600 focus:ring-teal-500">
+                                                       class="rounded border-slate-300 text-sky-600 focus:ring-sky-500">
                                             </td>
                                             <td class="px-2.5 py-2">
                                                 <span class="font-bold text-slate-800 dark:text-white block" x-text="it.descripcion"></span>
@@ -718,7 +719,7 @@
                                             </td>
                                             <td class="px-2.5 py-2 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300"
                                                 x-text="'$ ' + Number(it.unit_neto).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></td>
-                                            <td class="px-2.5 py-2 text-right font-mono tabular-nums font-black text-teal-700 dark:text-teal-300"
+                                            <td class="px-2.5 py-2 text-right font-mono tabular-nums font-black text-sky-700 dark:text-sky-300"
                                                 x-text="'$ ' + Number((Math.max(0, Math.min(it.disponible, parseFloat(it.cantidad) || 0))) * it.unit_neto).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></td>
                                         </tr>
                                     </template>
@@ -774,10 +775,10 @@
                             </div>
                         </div>
 
-                        <div class="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 flex flex-col justify-between space-y-2">
+                        <div class="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 flex flex-col justify-between space-y-2">
                             <div>
-                                <span class="text-[10px] font-black uppercase text-teal-700 dark:text-teal-300 block">Importe Total Nota de Crédito</span>
-                                <span class="text-2xl font-mono font-black tabular-nums text-teal-900 dark:text-teal-100"
+                                <span class="text-[10px] font-black uppercase text-sky-700 dark:text-sky-300 block">Importe Total Nota de Crédito</span>
+                                <span class="text-2xl font-mono font-black tabular-nums text-sky-900 dark:text-sky-100"
                                       x-text="'$ ' + Number(totalDevolucionCalc).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></span>
                             </div>
 
@@ -799,7 +800,7 @@
                         </button>
                         <button type="submit"
                                 :disabled="totalDevolucionCalc <= 0 || (devDestino === 'saldo_a_favor' && !devClienteId)"
-                                :class="(totalDevolucionCalc <= 0 || (devDestino === 'saldo_a_favor' && !devClienteId)) ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-700 text-white shadow cursor-pointer'"
+                                :class="(totalDevolucionCalc <= 0 || (devDestino === 'saldo_a_favor' && !devClienteId)) ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-sky-600 hover:bg-sky-700 text-white shadow cursor-pointer'"
                                 class="font-black text-xs py-2 px-5 rounded-lg uppercase transition">
                             ✓ Emitir Nota de Crédito y Reingresar Stock
                         </button>
