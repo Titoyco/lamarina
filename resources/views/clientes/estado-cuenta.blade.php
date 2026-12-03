@@ -1,4 +1,5 @@
 <x-app-layout>
+    <div x-data="refinanciacionModal()">
     <!-- Encabezado y Pestañas -->
     <div class="mb-3 flex flex-col md:flex-row md:items-center md:justify-between gap-3 border-b border-slate-200 pb-2">
         <div class="flex items-center space-x-3">
@@ -35,6 +36,18 @@
             </a>
         </div>
     </div>
+
+    @if(session('pagare_refinanciacion_url'))
+        <div class="mb-3 p-2.5 bg-emerald-50 border border-emerald-300 rounded-md flex flex-wrap items-center justify-between gap-2 shadow-sm">
+            <div class="text-xs font-bold text-emerald-900">
+                ✓ Refinanciación <span class="font-mono">{{ session('credito_refinanciacion_id') }}</span> registrada correctamente.
+            </div>
+            <a href="{{ session('pagare_refinanciacion_url') }}" target="_blank"
+               class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] py-1.5 px-3 rounded uppercase shadow-sm transition">
+                🖨️ Imprimir Pagaré de Refinanciación
+            </a>
+        </div>
+    @endif
 
     <!-- Cinta KPI Financiera: Resumen Unificado de Deuda y Cuotas a Pagar -->
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mb-4">
@@ -107,7 +120,9 @@
                 <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-700 px-3 py-1 rounded text-[10px] font-bold uppercase transition-all shadow-sm flex items-center space-x-1">
                     <span>💵 Emitir Recibo de Cobranza</span>
                 </button>
-                <button type="button" class="bg-amber-100 hover:bg-amber-500 hover:text-white text-amber-900 border border-amber-300 px-3 py-1 rounded text-[10px] font-bold uppercase transition-all shadow-sm">
+                <button type="button" @click="abrirModalRefinanciacion()"
+                        @if($creditosAbiertos->isEmpty()) disabled @endif
+                        class="bg-amber-100 hover:bg-amber-500 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed text-amber-900 border border-amber-300 px-3 py-1 rounded text-[10px] font-bold uppercase transition-all shadow-sm cursor-pointer">
                     🔄 Refinanciar Sel.
                 </button>
 
@@ -165,7 +180,10 @@
                     @endphp
                     <tr class="hover:bg-blue-50/40 transition-colors">
                         <td class="py-1.5 px-2 text-center border-r border-slate-200/60">
-                            <input type="checkbox" name="creditos_ids[]" value="{{ $credito->id }}" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500 h-3 w-3">
+                            <input type="checkbox" name="creditos_ids[]" value="{{ $credito->id }}"
+                                   data-identificador="{{ $credito->full_identificador }}"
+                                   data-saldo="{{ number_format((float) $saldoCredito, 2, '.', '') }}"
+                                   class="chk-credito-activo rounded border-slate-300 text-blue-600 focus:ring-blue-500 h-3 w-3">
                         </td>
                         <td class="py-1.5 px-3 border-r border-slate-200/60">
                             <a href="{{ route('creditos.show', $credito) }}" class="font-mono font-bold text-blue-700 hover:text-blue-500 hover:underline transition-colors text-[11px]">
@@ -199,10 +217,10 @@
                         
                         <td class="py-1 px-2 text-center space-x-1">
                             <a href="{{ route('recibos.create', ['cliente_id' => $cliente->id]) }}" 
-                               class="inline-flex items-center bg-emerald-50 border border-emerald-200 hover:bg-emerald-600 hover:text-white text-emerald-800 px-2 py-0.5 rounded text-[10px] font-bold transition-all uppercase shadow-xs">
+                               class="inline-flex items-center bg-emerald-50 border border-emerald-200 hover:bg-emerald-600 hover:text-white text-emerald-800 px-2 py-0.5 rounded text-[10px] font-bold transition-all uppercase shadow-sm">
                                 💵 Cobrar
                             </a>
-                            <a href="{{ route('creditos.show', $credito) }}" class="inline-flex items-center bg-slate-100 border border-slate-200 hover:bg-blue-600 hover:text-white text-slate-700 px-2 py-0.5 rounded text-[10px] font-bold transition-all uppercase shadow-xs">
+                            <a href="{{ route('creditos.show', $credito) }}" class="inline-flex items-center bg-slate-100 border border-slate-200 hover:bg-blue-600 hover:text-white text-slate-700 px-2 py-0.5 rounded text-[10px] font-bold transition-all uppercase shadow-sm">
                                 Detalle →
                             </a>
                         </td>
@@ -230,7 +248,7 @@
             </div>
             <div>
                 <a href="{{ route('recibos.create', ['cliente_id' => $cliente->id]) }}" 
-                   class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] py-1 px-2.5 rounded uppercase transition-all shadow-xs">
+                   class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] py-1 px-2.5 rounded uppercase transition-all shadow-sm">
                     + Emitir Nuevo Recibo
                 </a>
             </div>
@@ -361,4 +379,179 @@
             </div>
         </div>
     @endif
+
+    <!-- =================================================================== -->
+    <!-- MODAL: REFINANCIACIÓN LIBRE (VALOR Y CUOTAS 1 A 20 SIN REGLAS FIJAS) -->
+    <!-- =================================================================== -->
+    <div x-show="modalAbierto"
+         @keydown.window.escape="cerrarModal()"
+         class="fixed inset-0 z-50 overflow-y-auto"
+         x-cloak
+         style="display: none;">
+        <div class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm transition-opacity" @click="cerrarModal()"></div>
+
+        <div class="flex min-h-full items-center justify-center p-3 sm:p-4">
+            <div class="relative bg-white rounded-xl max-w-2xl w-full shadow-2xl border border-slate-300 overflow-hidden">
+                <div class="bg-amber-600 text-white px-4 py-3 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-sm font-black uppercase tracking-wider">🔄 Refinanciación Libre de Deuda</h3>
+                        <p class="text-[11px] text-amber-100 uppercase font-semibold">{{ $cliente->nombre }} • DNI {{ $cliente->dni }}</p>
+                    </div>
+                    <button type="button" @click="cerrarModal()" class="text-amber-100 hover:text-white font-bold text-base px-1 cursor-pointer">✕</button>
+                </div>
+
+                <form action="{{ route('creditos.refinanciar') }}" method="POST" class="p-4 space-y-3">
+                    @csrf
+                    <input type="hidden" name="id_cliente" value="{{ $cliente->id }}">
+                    @if(request()->boolean('embed'))
+                        <input type="hidden" name="embed" value="1">
+                    @endif
+                    <template x-for="cr in seleccionados" :key="'h-' + cr.id">
+                        <input type="hidden" name="creditos_ids[]" :value="cr.id">
+                    </template>
+
+                    <!-- Créditos incluidos -->
+                    <div class="bg-slate-50 border border-slate-200 rounded-md p-2.5 space-y-1.5">
+                        <div class="flex items-center justify-between text-[10px] font-bold uppercase text-slate-600">
+                            <span>Créditos seleccionados a cancelar y unificar (<span x-text="seleccionados.length"></span>)</span>
+                            <span class="font-mono text-slate-900">Deuda actual: $ <span x-text="formatDinero(deudaSeleccionada)"></span></span>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                            <template x-for="cr in seleccionados" :key="'chip-' + cr.id">
+                                <span class="inline-flex items-center gap-1 bg-white border border-slate-300 rounded px-2 py-0.5 text-[10px] font-mono">
+                                    <strong class="text-blue-700" x-text="cr.identificador"></strong>
+                                    <span class="text-slate-600" x-text="'$' + formatDinero(cr.saldo)"></span>
+                                </span>
+                            </template>
+                        </div>
+                    </div>
+
+                    <!-- Condiciones Libres: Valor Total a Cobrar + Cantidad de Cuotas (1 a 20) -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="ref_valor_a_cobrar" class="block text-[9px] font-bold text-slate-600 uppercase mb-0.5">
+                                Valor Total a Cobrar ($) — Libre *
+                            </label>
+                            <div class="relative">
+                                <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center text-xs font-black text-slate-400">$</span>
+                                <input id="ref_valor_a_cobrar" type="number" step="0.01" min="1" lang="en-US" required
+                                       name="valor_a_cobrar" x-model.number="valorACobrar"
+                                       class="w-full text-sm font-mono font-black py-1.5 pl-6 pr-2 rounded border-slate-300 focus:border-amber-500 focus:ring-amber-500 shadow-sm tabular-nums">
+                            </div>
+                            <p class="text-[9px] mt-1 font-semibold"
+                               :class="diferenciaDeuda < 0 ? 'text-emerald-700' : (diferenciaDeuda > 0 ? 'text-amber-700' : 'text-slate-400')">
+                                <template x-if="diferenciaDeuda < 0">
+                                    <span x-text="'Descuento / Quita aplicada: -$ ' + formatDinero(Math.abs(diferenciaDeuda))"></span>
+                                </template>
+                                <template x-if="diferenciaDeuda > 0">
+                                    <span x-text="'Recargo / Ajuste acordado: +$ ' + formatDinero(diferenciaDeuda)"></span>
+                                </template>
+                                <template x-if="diferenciaDeuda === 0">
+                                    <span>Igual a la deuda actual (puede editarlo libremente para aplicar descuentos).</span>
+                                </template>
+                            </p>
+                        </div>
+
+                        <div>
+                            <label for="ref_cantidad_cuotas" class="block text-[9px] font-bold text-slate-600 uppercase mb-0.5">
+                                Cantidad de Cuotas (1 a 20) — Libre *
+                            </label>
+                            <input id="ref_cantidad_cuotas" type="number" step="1" min="1" max="20" required
+                                   name="cantidad_cuotas" x-model.number="cantidadCuotas"
+                                   class="w-full text-sm font-mono font-black py-1.5 px-2.5 rounded border-slate-300 focus:border-amber-500 focus:ring-amber-500 shadow-sm tabular-nums">
+                            <div class="flex flex-wrap gap-1 mt-1.5">
+                                <template x-for="q in [3, 6, 9, 12, 15, 18, 20]" :key="q">
+                                    <button type="button" @click="cantidadCuotas = q"
+                                            :class="cantidadCuotas == q ? 'bg-amber-600 text-white border-amber-600' : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-amber-100'"
+                                            class="px-1.5 py-0.5 rounded border text-[9px] font-mono font-bold cursor-pointer"
+                                            x-text="q + 'c'"></button>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Resumen del Plan Resultante -->
+                    <div class="bg-blue-950 text-white rounded-md p-3 flex items-center justify-between border border-blue-900">
+                        <div>
+                            <span class="text-[9px] font-bold uppercase text-blue-300 block">Nuevo Plan de Refinanciación (Tipo R)</span>
+                            <span class="text-xs text-blue-100">Sin interés automático adicional • Sin tope de cuotas del legajo</span>
+                        </div>
+                        <div class="text-right font-mono tabular-nums">
+                            <span class="text-[10px] text-amber-300 font-bold block" x-text="(cantidadCuotas || 1) + ' cuota(s) mensual(es) de'"></span>
+                            <span class="text-lg font-black text-white" x-text="'$ ' + formatDinero(valorCuotaCalculado)"></span>
+                        </div>
+                    </div>
+
+                    <!-- Observaciones -->
+                    <div>
+                        <label for="ref_obs" class="block text-[9px] font-bold text-slate-600 uppercase mb-0.5">Observaciones / Acuerdo (Opcional)</label>
+                        <input id="ref_obs" type="text" name="observaciones" maxlength="500"
+                               placeholder="Ej: Acuerdo con quita de intereses por mora y plan especial..."
+                               class="w-full text-xs py-1.5 px-2.5 rounded border-slate-300 focus:border-amber-500 focus:ring-amber-500 shadow-sm">
+                    </div>
+
+                    <!-- Footer -->
+                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                        <button type="button" @click="cerrarModal()"
+                                class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-[11px] py-1.5 px-4 rounded uppercase cursor-pointer">
+                            Cancelar
+                        </button>
+                        <button type="submit"
+                                :disabled="seleccionados.length === 0 || !valorACobrar || valorACobrar <= 0 || !cantidadCuotas || cantidadCuotas < 1 || cantidadCuotas > 20"
+                                class="bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white font-bold text-[11px] py-1.5 px-5 rounded uppercase shadow-sm transition cursor-pointer">
+                            ✓ Confirmar Refinanciación
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    </div>
+
+    <script>
+        function refinanciacionModal() {
+            return {
+                modalAbierto: false,
+                seleccionados: [],
+                valorACobrar: 0,
+                cantidadCuotas: 6,
+
+                get deudaSeleccionada() {
+                    return Math.round(this.seleccionados.reduce((acc, c) => acc + (parseFloat(c.saldo) || 0), 0) * 100) / 100;
+                },
+                get diferenciaDeuda() {
+                    return Math.round(((parseFloat(this.valorACobrar) || 0) - this.deudaSeleccionada) * 100) / 100;
+                },
+                get valorCuotaCalculado() {
+                    const n = Math.max(1, Math.min(20, parseInt(this.cantidadCuotas, 10) || 1));
+                    const tot = Math.max(0, parseFloat(this.valorACobrar) || 0);
+                    return Math.round((tot / n) * 100) / 100;
+                },
+                abrirModalRefinanciacion() {
+                    const checks = Array.from(document.querySelectorAll('.chk-credito-activo'));
+                    let marcados = checks.filter(c => c.checked);
+                    if (marcados.length === 0) {
+                        marcados = checks;
+                    }
+                    if (marcados.length === 0) {
+                        return;
+                    }
+                    this.seleccionados = marcados.map(c => ({
+                        id: c.value,
+                        identificador: c.dataset.identificador || ('#' + c.value),
+                        saldo: parseFloat(c.dataset.saldo || '0') || 0,
+                    }));
+                    this.valorACobrar = this.deudaSeleccionada;
+                    this.cantidadCuotas = 6;
+                    this.modalAbierto = true;
+                },
+                cerrarModal() {
+                    this.modalAbierto = false;
+                },
+                formatDinero(val) {
+                    return Number(val || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                },
+            };
+        }
+    </script>
 </x-app-layout>

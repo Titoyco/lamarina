@@ -10,6 +10,7 @@ use App\Models\Presentacion;
 use App\Models\SucursalIndice;
 use App\Models\Cliente;
 use App\Models\ClienteAutorizado;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -565,44 +566,54 @@ class CreditoController extends Controller
             ]);
         }
 
-        // b) Cliente HABILITADO: el titular no puede estar suspendido para operar.
-        if (! empty($cliente->suspendido)) {
+        $esRefinanciacion = $request->tipo_credito === 'R';
+
+        // b) Cliente HABILITADO: el titular no puede estar suspendido para operar (salvo refinanciación).
+        if (! $esRefinanciacion && ! empty($cliente->suspendido)) {
             throw ValidationException::withMessages([
                 'id_cliente' => 'El cliente se encuentra suspendido para operar créditos',
             ]);
         }
 
         // c) LÍMITE DE CUOTAS: el tope es del legajo del cliente (clientes.max_cuotas).
-        //    La autorización (cliente_autorizados) sólo aporta `limite_aut`, no un tope de cuotas.
-        $maxCuotas = $cliente->max_cuotas;
-        if ($maxCuotas !== null && (int) $request->cantidad_cuotas > (int) $maxCuotas) {
-            throw ValidationException::withMessages([
-                'cantidad_cuotas' => "La cantidad de cuotas ({$request->cantidad_cuotas}) supera el máximo permitido para el cliente ({$maxCuotas}).",
-            ]);
+        //    En refinanciaciones (tipo R) el plan es libre hasta 20 cuotas.
+        if ($esRefinanciacion) {
+            if ((int) $request->cantidad_cuotas > 20) {
+                throw ValidationException::withMessages([
+                    'cantidad_cuotas' => 'La refinanciación permite hasta un máximo de 20 cuotas.',
+                ]);
+            }
+        } else {
+            $maxCuotas = $cliente->max_cuotas;
+            if ($maxCuotas !== null && (int) $request->cantidad_cuotas > (int) $maxCuotas) {
+                throw ValidationException::withMessages([
+                    'cantidad_cuotas' => "La cantidad de cuotas ({$request->cantidad_cuotas}) supera el máximo permitido para el cliente ({$maxCuotas}).",
+                ]);
+            }
         }
 
-        // d) LÍMITE CREDITICIO DISPONIBLE: deuda exigible (saldo_actual de cuotas impagas
-        //    en créditos abiertos) + importe solicitado no debe superar el límite efectivo
-        //    (cliente.limite_efectivo, que contempla `limite_aut` de la autorización).
-        $deudaAcumulada = (float) Cuota::whereHas('credito', function ($q) use ($cliente) {
-            $q->where('id_cliente', $cliente->id)
-              ->whereNull('fecha_cancelacion');
-        })->where('saldo_actual', '>', 0)->sum('saldo_actual');
+        // d) LÍMITE CREDITICIO DISPONIBLE (no aplica bloqueo en refinanciación libre)
+        if (! $esRefinanciacion) {
+            $deudaAcumulada = (float) Cuota::whereHas('credito', function ($q) use ($cliente) {
+                $q->where('id_cliente', $cliente->id)
+                  ->whereNull('fecha_cancelacion');
+            })->where('saldo_actual', '>', 0)->sum('saldo_actual');
 
-        $limiteEfectivo = (float) ($cliente->limite_efectivo ?? $cliente->limite ?? 0);
-        $disponible = max(0, $limiteEfectivo - $deudaAcumulada);
+            $limiteEfectivo = (float) ($cliente->limite_efectivo ?? $cliente->limite ?? 0);
+            $disponible = max(0, $limiteEfectivo - $deudaAcumulada);
 
-        if (($deudaAcumulada + (float) $request->importe_original) > $limiteEfectivo) {
-            throw ValidationException::withMessages([
-                'importe_original' => 'El importe solicitado supera el límite crediticio del cliente. '
-                    . 'Límite: $' . number_format($limiteEfectivo, 2)
-                    . ' | Deuda exigible: $' . number_format($deudaAcumulada, 2)
-                    . ' | Disponible actual: $' . number_format($disponible, 2) . '.',
-            ]);
+            if (($deudaAcumulada + (float) $request->importe_original) > $limiteEfectivo) {
+                throw ValidationException::withMessages([
+                    'importe_original' => 'El importe solicitado supera el límite crediticio del cliente. '
+                        . 'Límite: $' . number_format($limiteEfectivo, 2)
+                        . ' | Deuda exigible: $' . number_format($deudaAcumulada, 2)
+                        . ' | Disponible actual: $' . number_format($disponible, 2) . '.',
+                ]);
+            }
         }
 
         // Ejecutamos una transacción de base de datos para asegurar consistencia absoluta
-        DB::transaction(function () use ($request, $presentacion) {
+        DB::transaction(function () use ($request, $presentacion, $esRefinanciacion) {
             
             // 1. Obtener y actualizar el correlativo único de la sucursal
             $indice = SucursalIndice::firstOrCreate(
@@ -616,16 +627,22 @@ class CreditoController extends Controller
             // 2. Correlativo numérico puro para el campo 'credito' (ej: "125")
             $codigoCredito = (string) $nuevoNumeroIndice;
 
-            // 3. La presentación (lote) ya fue resuelta y validada como ABIERTA antes de la transacción.
-            // Cálculo de cuota de referencia con interés escalonado por cuota (mismo criterio que el POS).
-            // Tasa real: `presentaciones.interes_credito` (la columna `tasa_cuotas` NO existe).
-            $calc = VentaController::calcularFinanciacion(
-                (float) $request->importe_original,
-                VentaController::normalizarFactorInteres($presentacion),
-                (int) $request->cantidad_cuotas,
-                (bool) ($presentacion->primera_cuota_sin_interes ?? true)
-            );
-            $valorCuotaRef = $calc['valor_cuota'];
+            // 3. Cálculo de cuota: libre sin interés forzado en Refinanciación (R),
+            //    o interés escalonado del lote en créditos normales (C/D).
+            $cantCuotas = (int) $request->cantidad_cuotas;
+            $importeTotal = round((float) $request->importe_original, 2);
+
+            if ($esRefinanciacion) {
+                $valorCuotaRef = round($importeTotal / $cantCuotas, 2);
+            } else {
+                $calc = VentaController::calcularFinanciacion(
+                    $importeTotal,
+                    VentaController::normalizarFactorInteres($presentacion),
+                    $cantCuotas,
+                    (bool) ($presentacion->primera_cuota_sin_interes ?? true)
+                );
+                $valorCuotaRef = $calc['valor_cuota'];
+            }
 
             // 4. Crear la cabecera del Crédito
             $credito = Credito::create([
@@ -635,22 +652,25 @@ class CreditoController extends Controller
                 'id_presentacion' => $request->id_presentacion,
                 'credito' => $codigoCredito,
                 'tipo_credito' => $request->tipo_credito,
-                'importe_original' => $request->importe_original,
-                'cantidad_cuotas' => $request->cantidad_cuotas,
+                'importe_original' => $importeTotal,
+                'cantidad_cuotas' => $cantCuotas,
                 'valor_cuota_ref' => $valorCuotaRef,
                 'fecha_credito' => now()->toDateString(),
             ]);
 
             // 5. Crear la cascada de Cuotas asociadas
-            for ($i = 1; $i <= $request->cantidad_cuotas; $i++) {
+            for ($i = 1; $i <= $cantCuotas; $i++) {
+                $montoCuota = ($esRefinanciacion && $i === $cantCuotas)
+                    ? round($importeTotal - ($valorCuotaRef * ($cantCuotas - 1)), 2)
+                    : $valorCuotaRef;
+
                 Cuota::create([
                     'id_credito' => $credito->id,
                     'num_cuota' => $i,
-                    'valor_base' => $valorCuotaRef,
+                    'valor_base' => $montoCuota,
                     'intereses' => 0,
                     'entrego' => 0,
-                    'saldo_actual' => $valorCuotaRef,
-                    // Las fechas de vencimiento y envío bancario las definiremos con tus respuestas
+                    'saldo_actual' => $montoCuota,
                     'fecha_ultimo_envio' => null,
                     'estado_bancario' => null,
                 ]);
@@ -659,6 +679,150 @@ class CreditoController extends Controller
 
         return redirect()->route('creditos.index')
                         ->with('success', 'Crédito y cuotas generados exitosamente.');
+    }
+
+    /**
+     * Refinanciación libre de uno o más créditos abiertos de un cliente:
+     * - Valor total a cobrar libre (permite quitas/descuentos o acuerdos personalizados).
+     * - Cantidad de cuotas libre de 1 a 20 cuotas (sin tope de max_cuotas ni bloqueo por límite/mora).
+     * - Cancela los créditos seleccionados y genera un nuevo crédito tipo 'R' con su plan de cuotas.
+     */
+    public function refinanciar(Request $request)
+    {
+        $validated = $request->validate([
+            'id_cliente'      => 'required|exists:clientes,id',
+            'creditos_ids'    => 'required|array|min:1',
+            'creditos_ids.*'  => 'integer|exists:creditos,id',
+            'valor_a_cobrar'  => 'required|numeric|min:1',
+            'cantidad_cuotas' => 'required|integer|min:1|max:20',
+            'observaciones'   => 'nullable|string|max:500',
+        ], [
+            'creditos_ids.required' => 'Debe seleccionar al menos un crédito activo para refinanciar.',
+            'valor_a_cobrar.min'    => 'El valor total a cobrar debe ser mayor a $0.',
+            'cantidad_cuotas.max'   => 'La refinanciación permite hasta un máximo de 20 cuotas.',
+        ]);
+
+        $cliente = Cliente::findOrFail($validated['id_cliente']);
+        $sucursalId = session('sucursal_activa_id') ?? Auth::user()?->id_sucursal ?? $cliente->id_sucursal ?? 1;
+        $presentacion = Presentacion::activaParaSucursal($sucursalId);
+
+        if (! $presentacion || $presentacion->fecha_fin !== null) {
+            return back()->with('error', 'No hay una presentación (lote) abierta para la sucursal actual.');
+        }
+
+        $creditosOrigen = Credito::with('cuotas')
+            ->where('id_cliente', $cliente->id)
+            ->whereIn('id', $validated['creditos_ids'])
+            ->whereNull('fecha_cancelacion')
+            ->get();
+
+        if ($creditosOrigen->isEmpty()) {
+            return back()->with('error', 'Los créditos seleccionados ya se encuentran cancelados o no pertenecen al cliente.');
+        }
+
+        $valorACobrar = round((float) $validated['valor_a_cobrar'], 2);
+        $cantCuotas   = (int) $validated['cantidad_cuotas'];
+        $valorCuota   = round($valorACobrar / $cantCuotas, 2);
+        $obs          = trim((string) ($validated['observaciones'] ?? ''));
+
+        $nuevoCredito = DB::transaction(function () use ($cliente, $sucursalId, $presentacion, $creditosOrigen, $valorACobrar, $cantCuotas, $valorCuota, $obs) {
+            $ahora = now();
+
+            // 1. Correlativo tipo 'R' (Refinanciación)
+            $indice = SucursalIndice::firstOrCreate(
+                ['id_sucursal' => $sucursalId, 'tipo_credito' => 'R'],
+                ['ultimo_indice' => 0]
+            );
+            $indice->increment('ultimo_indice');
+            $codigoCredito = (string) $indice->ultimo_indice;
+
+            // 2. Crear nuevo Crédito de Refinanciación ('R') con valor y cuotas libres
+            $creditoNuevo = Credito::create([
+                'id_cliente'       => $cliente->id,
+                'id_sucursal'      => $sucursalId,
+                'id_autorizado'    => null,
+                'id_presentacion'  => $presentacion->id,
+                'credito'          => $codigoCredito,
+                'tipo_credito'     => 'R',
+                'importe_original' => $valorACobrar,
+                'cantidad_cuotas'  => $cantCuotas,
+                'valor_cuota_ref'  => $valorCuota,
+                'fecha_credito'    => $ahora->toDateString(),
+            ]);
+
+            $creditoNuevo->load('sucursal');
+            $identNuevo = $creditoNuevo->full_identificador;
+
+            // 3. Crear cuotas libres (ajustando última cuota por centavos de redondeo)
+            for ($i = 1; $i <= $cantCuotas; $i++) {
+                $montoCuota = ($i === $cantCuotas)
+                    ? round($valorACobrar - ($valorCuota * ($cantCuotas - 1)), 2)
+                    : $valorCuota;
+
+                Cuota::create([
+                    'id_credito'         => $creditoNuevo->id,
+                    'num_cuota'          => $i,
+                    'valor_base'         => $montoCuota,
+                    'intereses'          => 0,
+                    'entrego'            => 0,
+                    'saldo_actual'       => $montoCuota,
+                    'fecha_ultimo_envio' => null,
+                    'estado_bancario'    => null,
+                ]);
+            }
+
+            // 4. Cancelar los créditos seleccionados y saldar sus cuotas pendientes por refinanciación
+            $deudaAnterior = 0.0;
+            $idsCancelados = [];
+
+            foreach ($creditosOrigen as $cr) {
+                $idsCancelados[] = $cr->full_identificador;
+                foreach ($cr->cuotas as $cuota) {
+                    if ((float) $cuota->saldo_actual > 0) {
+                        $deudaAnterior += (float) $cuota->saldo_actual;
+                        $cuota->update([
+                            'saldo_actual'   => 0,
+                            'fecha_cobro'    => $ahora->toDateString(),
+                            'medio_pago'     => 'refinanciacion',
+                            'obs_devolucion' => "Refinanciado en {$identNuevo}",
+                        ]);
+                    }
+                }
+                $cr->update(['fecha_cancelacion' => $ahora->toDateString()]);
+            }
+
+            // 5. Registrar novedad formal en el legajo del cliente
+            $diferencia = round($valorACobrar - $deudaAnterior, 2);
+            $ajusteStr = $diferencia < 0
+                ? ' (Quita/Descuento: -$' . number_format(abs($diferencia), 2, ',', '.') . ')'
+                : ($diferencia > 0 ? ' (Ajuste/Recargo: +$' . number_format($diferencia, 2, ',', '.') . ')' : '');
+
+            $mensaje = "[REFINANCIACIÓN {$identNuevo}] Créditos unificados: " . implode(', ', $idsCancelados)
+                . " | Deuda anterior: $" . number_format($deudaAnterior, 2, ',', '.')
+                . " → Nuevo plan acordado: $" . number_format($valorACobrar, 2, ',', '.') . $ajusteStr
+                . " en {$cantCuotas} cuota(s) de $" . number_format($valorCuota, 2, ',', '.') . '.'
+                . ($obs !== '' ? " Obs: {$obs}" : '');
+
+            $cliente->novedades()->create([
+                'user_id'        => Auth::id(),
+                'usuario_nombre' => Auth::user()?->name ?? 'Operador',
+                'mensaje'        => $mensaje,
+                'origen_accion'  => 'refinanciacion',
+            ]);
+
+            return $creditoNuevo;
+        });
+
+        $params = ['cliente' => $cliente->id];
+        if ($request->boolean('embed')) {
+            $params['embed'] = 1;
+        }
+
+        return redirect()
+            ->route('clientes.estado-cuenta', $params)
+            ->with('success', "Refinanciación #{$nuevoCredito->full_identificador} generada exitosamente: {$cantCuotas} cuota(s) de $ " . number_format($valorCuota, 2, ',', '.') . ' (Total: $ ' . number_format($valorACobrar, 2, ',', '.') . ').')
+            ->with('pagare_refinanciacion_url', route('creditos.pagare', $nuevoCredito->id))
+            ->with('credito_refinanciacion_id', $nuevoCredito->full_identificador);
     }
 
     public function imprimirPagare(Credito $credito)

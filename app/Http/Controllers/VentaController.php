@@ -477,10 +477,11 @@ class VentaController extends Controller
         $tasaInteres = self::normalizarPorcentajeInteres($presentacion);
         $factorInteres = self::normalizarFactorInteres($presentacion);
 
-        // Cuotas (1 a 4 pagos) con interés escalonado según la configuración del lote
+        // Cuotas dinámicas (1 hasta max_cuotas del cliente, tope 12) con interés escalonado según la configuración del lote
         $primeraSinInteres = (bool) ($presentacion?->primera_cuota_sin_interes ?? true);
+        $maxCuotasCliente = max(1, min(12, (int) ($estado['max_cuotas'] ?? 4)));
         $cuotas = [];
-        for ($i = 1; $i <= 4; $i++) {
+        for ($i = 1; $i <= $maxCuotasCliente; $i++) {
             $calc = self::calcularFinanciacion($monto, $factorInteres, $i, $primeraSinInteres);
             $cuotas[$i] = [
                 'cantidad'           => $i,
@@ -488,7 +489,7 @@ class VentaController extends Controller
                 'total_financiado'   => $calc['total'],
                 'recargo'            => $calc['recargo'],
                 'porcentaje_interes' => round($tasaInteres * ($primeraSinInteres ? $i - 1 : $i), 2),
-                'habilitada'         => $i <= $estado['max_cuotas'],
+                'habilitada'         => $i <= $maxCuotasCliente,
             ];
         }
 
@@ -657,7 +658,7 @@ class VentaController extends Controller
                 'numero_cupon'            => 'nullable|string|max:100',
                 'cupon'                   => 'nullable|string|max:100',
                 'descuento'               => 'nullable|numeric|min:0',
-                'cuotas'                  => 'nullable|integer|min:1|max:4',
+                'cuotas'                  => 'nullable|integer|min:1|max:12',
                 'autorizado_vendedor'     => 'nullable|boolean',
                 'observaciones'           => 'nullable|string|max:1000',
                 'items'                   => 'required|array|min:1',

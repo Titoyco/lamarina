@@ -92,13 +92,17 @@
                                     </span>
                                 </div>
 
+                                @php
+                                    $maxCuotasHabilitadas = max(1, min(12, (int) ($cliente->max_cuotas ?? 4)));
+                                @endphp
                                 <div>
-                                    <label class="block text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-0.5">Cuotas Seleccionadas</label>
+                                    <label class="block text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-0.5">
+                                        Cuotas Seleccionadas (Habilitado: 1 a {{ $maxCuotasHabilitadas }})
+                                    </label>
                                     <select name="cuotas" x-model="cuotasSeleccionadas" class="w-full text-xs font-bold rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:ring-blue-500 py-1.5 px-2 shadow-sm">
-                                        <option value="1">1 Cuota</option>
-                                        <option value="2">2 Cuotas</option>
-                                        <option value="3">3 Cuotas</option>
-                                        <option value="4">4 Cuotas</option>
+                                        @for($cOpt = 1; $cOpt <= $maxCuotasHabilitadas; $cOpt++)
+                                            <option value="{{ $cOpt }}">{{ $cOpt }} {{ $cOpt === 1 ? 'Cuota' : 'Cuotas' }}</option>
+                                        @endfor
                                     </select>
                                 </div>
                             </div>
@@ -106,9 +110,9 @@
                             <!-- Panel Simulación y Submit -->
                             <div class="bg-slate-800 dark:bg-slate-950 text-white rounded-md p-3 flex flex-col justify-between shadow-sm border border-slate-700">
                                 <div>
-                                    <span class="text-[9px] font-bold text-blue-300 uppercase tracking-wider block mb-2">Simulador de Cuotas</span>
-                                    <div class="space-y-1">
-                                        <template x-for="i in 4" :key="i">
+                                    <span class="text-[9px] font-bold text-blue-300 uppercase tracking-wider block mb-2">Simulador de Cuotas (1 a {{ $maxCuotasHabilitadas }})</span>
+                                    <div class="space-y-1 max-h-48 overflow-y-auto pr-0.5">
+                                        <template x-for="i in {{ $maxCuotasHabilitadas }}" :key="i">
                                             <div class="flex justify-between items-center p-1.5 rounded border transition-all" 
                                                  :class="cuotasSeleccionadas == i ? 'bg-blue-600 border-blue-400' : 'bg-slate-700/50 dark:bg-slate-800/60 border-transparent'">
                                                 <span class="text-[10px] font-bold text-slate-200" x-text="i + (i==1 ? ' cuota de:' : ' cuotas de:')"></span>

@@ -908,19 +908,19 @@
                                               x-text="'$ ' + formatDinero(calcularTotal())"></span>
                                     </div>
 
-                                    <!-- Selector de Cuotas en el Modal -->
-                                    <div class="flex items-center gap-1.5">
-                                        <span class="text-xs font-bold text-slate-600 dark:text-slate-300">Plan (Teclas 1-4):</span>
-                                        <div class="flex items-center gap-1">
-                                            @for($i = 1; $i <= 4; $i++)
-                                                <button type="button" @click="seleccionarCuotaPlan({{ $i }})"
+                                    <!-- Selector de Cuotas Dinámico según max_cuotas del Cliente -->
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="text-xs font-bold text-slate-600 dark:text-slate-300" x-text="'Plan (Hasta ' + maxCuotasCliente + (maxCuotasCliente === 1 ? ' pago' : ' cuotas') + '):'"></span>
+                                        <div class="flex flex-wrap items-center gap-1">
+                                            <template x-for="n in cuotasDisponiblesCliente" :key="'cred-plan-' + n">
+                                                <button type="button" @click="seleccionarCuotaPlan(n)"
                                                         class="px-2.5 py-1 text-xs font-bold rounded-lg border transition cursor-pointer"
-                                                        :class="cuotasPlan === {{ $i }} 
-                                                            ? 'bg-indigo-600 text-white border-indigo-600 font-black shadow-xs' 
-                                                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100'">
-                                                    {{ $i }} {{ $i === 1 ? 'Pago' : 'Pagos' }}
+                                                        :class="cuotasPlan === n 
+                                                            ? 'bg-indigo-600 text-white border-indigo-600 font-black shadow-sm' 
+                                                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100'"
+                                                        x-text="n + (n === 1 ? ' Pago' : ' Pagos')">
                                                 </button>
-                                            @endfor
+                                            </template>
                                         </div>
                                     </div>
                                 </div>
@@ -1031,7 +1031,7 @@
                 <!-- Encabezado del Modal -->
                 <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2.5">
                     <div class="flex items-center gap-2">
-                        <span class="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-black text-sm shadow-xs">
+                        <span class="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-black text-sm shadow-sm">
                             💳
                         </span>
                         <div>
@@ -1046,6 +1046,78 @@
                         </div>
                     </div>
                     <button type="button" @click="modalCobro = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg p-1 cursor-pointer">✕</button>
+                </div>
+
+                <!-- Selector Rápido de Cliente dentro del Modal de Cobro (evita cancelar si no se eligió antes) -->
+                <div class="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-[10px] font-black uppercase text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                            <span>👤 Cliente / Cuenta:</span>
+                        </span>
+                        <template x-if="clienteSeleccionado && !buscandoClienteEnModalCobro">
+                            <div class="flex flex-wrap items-center gap-1.5 text-[11px] flex-1 justify-end">
+                                <span class="font-black text-slate-900 dark:text-white uppercase" x-text="clienteSeleccionado.nombre"></span>
+                                <span class="font-mono text-[10px] text-slate-500" x-text="'DNI: ' + (clienteSeleccionado.dni || '-')"></span>
+                                <template x-if="infoCredito && infoCredito.estado_crediticio">
+                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase border"
+                                          :class="infoCredito.estado_crediticio.habilitado ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-rose-100 text-rose-800 border-rose-300'"
+                                          x-text="infoCredito.estado_crediticio.habilitado ? ('✓ HABILITADO • Hasta ' + maxCuotasCliente + 'c') : '⚠ NO HABILITADO'"></span>
+                                </template>
+                                <button type="button" @click="modalCobro = false; abrirModalCredito();"
+                                        class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 hover:bg-indigo-200 text-indigo-700 border border-indigo-300 cursor-pointer">
+                                    📋 Legajo
+                                </button>
+                                <button type="button" @click="abrirBuscadorClienteEnModalCobro()"
+                                        class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-white hover:bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 cursor-pointer">
+                                    Cambiar
+                                </button>
+                            </div>
+                        </template>
+                    </div>
+
+                    <template x-if="!clienteSeleccionado || buscandoClienteEnModalCobro">
+                        <div class="relative">
+                            <div class="flex items-center gap-1.5">
+                                <input type="text"
+                                       x-ref="clienteModalCobroInput"
+                                       x-model="clienteModalQuery"
+                                       @input.debounce.250ms="buscarClientesModalCobro()"
+                                       @keydown.enter.prevent="confirmarClienteModalCobroEnter()"
+                                       placeholder="Buscar cliente por DNI, Nombre o N° Cuenta sin salir del cobro..."
+                                       class="w-full text-xs py-1 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500">
+                                <button type="button" x-show="clienteSeleccionado" @click="buscandoClienteEnModalCobro = false; sugerenciasClientesModalCobro = [];"
+                                        class="px-2 py-1 text-[10px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer">
+                                    Cancelar
+                                </button>
+                            </div>
+
+                            <div x-show="mensajeClienteModalCobro" class="mt-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-300 rounded px-2 py-1" x-text="mensajeClienteModalCobro"></div>
+
+                            <div x-show="sugerenciasClientesModalCobro.length > 0"
+                                 @click.away="sugerenciasClientesModalCobro = []"
+                                 class="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg shadow-xl z-50 max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                                <template x-for="cl in sugerenciasClientesModalCobro" :key="'mc-' + cl.id">
+                                    <button type="button" @click="seleccionarClienteDesdeModalCobro(cl)"
+                                            class="w-full text-left px-2.5 py-1.5 hover:bg-indigo-50 dark:hover:bg-slate-800 transition flex items-center justify-between gap-2 text-xs cursor-pointer">
+                                        <div>
+                                            <div class="flex items-center gap-1.5">
+                                                <span class="font-bold text-slate-900 dark:text-white uppercase" x-text="cl.nombre"></span>
+                                                <span class="px-1 py-0.5 rounded text-[9px] font-black uppercase border"
+                                                      :class="cl.habilitado ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-rose-100 text-rose-800 border-rose-300'"
+                                                      x-text="cl.habilitado ? '✓ HABILITADO' : '⚠ NO HABILITADO'"></span>
+                                            </div>
+                                            <div class="text-[10px] text-slate-500 font-mono flex items-center gap-2">
+                                                <span x-text="'DNI: ' + (cl.dni || '-')"></span>
+                                                <span class="text-emerald-700 font-bold" x-text="'Disp: $' + formatDinero(cl.limite_disponible)"></span>
+                                                <span class="text-indigo-700 font-bold" x-text="'Máx: ' + (cl.max_cuotas || 4) + ' cuotas'"></span>
+                                            </div>
+                                        </div>
+                                        <span class="text-[10px] font-bold text-emerald-700 shrink-0">Elegir ↵</span>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </template>
                 </div>
 
                 <!-- Visor Métrico de Cobro (3 Tarjetas Compactas) -->
@@ -1200,18 +1272,20 @@
                     </div>
                 </template>
 
-                <!-- Panel Condicional si hay Pago a Crédito Personal: Selector de Cuotas -->
+                <!-- Panel Condicional si hay Pago a Crédito Personal: Selector Dinámico de Cuotas (1 hasta max_cuotas del cliente) -->
                 <template x-if="tienePagoCreditoPersonal()">
                     <div class="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 space-y-2">
                         <div class="flex items-center justify-between text-xs">
-                            <span class="font-black text-indigo-950 dark:text-indigo-200 uppercase text-[10px]">📋 Plan de Cuotas a Crédito Personal:</span>
+                            <span class="font-black text-indigo-950 dark:text-indigo-200 uppercase text-[10px]"
+                                  x-text="'📋 Plan de Cuotas a Crédito Personal (Habilitado: 1 a ' + maxCuotasCliente + (maxCuotasCliente === 1 ? ' pago' : ' cuotas') + '):'"></span>
                             <span class="text-[10px] font-bold text-indigo-700 dark:text-indigo-300" x-text="'Interés lote: ' + tasaInteres + '%'"></span>
                         </div>
 
-                        <div class="grid grid-cols-4 gap-1.5">
-                            <template x-for="n in [1, 2, 3, 4]" :key="n">
+                        <div class="grid gap-1.5"
+                             :class="cuotasDisponiblesCliente.length === 1 ? 'grid-cols-1' : (cuotasDisponiblesCliente.length === 2 ? 'grid-cols-2' : (cuotasDisponiblesCliente.length === 3 ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-4'))">
+                            <template x-for="n in cuotasDisponiblesCliente" :key="'cobro-c-' + n">
                                 <button type="button" @click="seleccionarCuotaPlan(n)"
-                                        :class="cuotasPlan === n ? 'bg-indigo-600 text-white font-black shadow-xs' : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'"
+                                        :class="cuotasPlan === n ? 'bg-indigo-600 text-white font-black shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-indigo-50'"
                                         class="py-1.5 px-2 rounded-lg text-center transition cursor-pointer">
                                     <span class="text-xs font-bold block" x-text="n + (n === 1 ? ' Pago' : ' Cuotas')"></span>
                                     <span class="text-[10px] font-mono block opacity-90" x-text="'$' + formatDinero(calcularValorCuota(n))"></span>
@@ -1987,7 +2061,11 @@
                     let mp = this.mediosPagoLista.find(m => m.codigo === codigo);
                     if (!mp) return;
                     if (mp.tipo_base === 'credito' && !this.clienteSeleccionado) {
-                        alert('Para abonar con Crédito Personal debe seleccionar un cliente registrado.');
+                        this.pendienteCreditoPersonal = true;
+                        this.pendienteCreditoFilaIdx = idx;
+                        this.mensajeClienteModalCobro = 'Seleccione un cliente arriba para habilitar Crédito Personal.';
+                        this.buscandoClienteEnModalCobro = true;
+                        this.$nextTick(() => this.$refs.clienteModalCobroInput?.focus());
                         return;
                     }
                     this.pagos[idx].id_medio_pago = mp.id;
@@ -1995,6 +2073,9 @@
                     this.pagos[idx].nombre = mp.nombre;
                     this.pagos[idx].tipo_base = mp.tipo_base;
                     this.pagos[idx].codigo_forma = this.mapearCodigoFormaHasar(mp.tipo_base);
+                    if (mp.tipo_base === 'credito' && this.cuotasPlan > this.maxCuotasCliente) {
+                        this.cuotasPlan = this.maxCuotasCliente;
+                    }
                     if (this.pagos.length === 1) {
                         this.medioPago = mp.codigo;
                         this.pagos[idx].monto = this.calcularTotal();
@@ -2007,11 +2088,17 @@
                     let mp = this.mediosPagoLista.find(m => m.codigo === codigo);
                     if (!mp) return;
                     if (mp.tipo_base === 'credito' && !this.clienteSeleccionado) {
-                        alert('Para abonar con Crédito Personal debe seleccionar un cliente registrado.');
-                        this.focusCliente();
+                        this.pendienteCreditoPersonal = true;
+                        this.pendienteCreditoFilaIdx = null;
+                        this.mensajeClienteModalCobro = 'Seleccione un cliente arriba para abonar con Crédito Personal (no hace falta cancelar).';
+                        this.buscandoClienteEnModalCobro = true;
+                        this.$nextTick(() => this.$refs.clienteModalCobroInput?.focus());
                         return;
                     }
                     this.medioPago = mp.codigo;
+                    if (mp.tipo_base === 'credito' && this.cuotasPlan > this.maxCuotasCliente) {
+                        this.cuotasPlan = this.maxCuotasCliente;
+                    }
                     let tot = this.calcularTotal();
                     this.pagos = [
                         {
@@ -2198,6 +2285,27 @@
                 primeraSinInteres: {{ ($presentacion?->primera_cuota_sin_interes ?? true) ? 'true' : 'false' }},
                 montoGenerico: '',
                 infoCredito: null,
+                clienteModalQuery: '',
+                sugerenciasClientesModalCobro: [],
+                buscandoClienteEnModalCobro: false,
+                mensajeClienteModalCobro: '',
+                pendienteCreditoPersonal: false,
+                pendienteCreditoFilaIdx: null,
+                get maxCuotasCliente() {
+                    let maxC = this.infoCredito?.estado_crediticio?.max_cuotas
+                        ?? this.clienteSeleccionado?.max_cuotas
+                        ?? 4;
+                    maxC = parseInt(maxC, 10);
+                    if (isNaN(maxC) || maxC < 1) return 1;
+                    return Math.min(12, maxC);
+                },
+                get cuotasDisponiblesCliente() {
+                    let arr = [];
+                    for (let i = 1; i <= this.maxCuotasCliente; i++) {
+                        arr.push(i);
+                    }
+                    return arr;
+                },
                 modalCredito: false,
                 modalCobro: false,
                 modalExito: false,
@@ -2596,8 +2704,8 @@
                     let tag = document.activeElement?.tagName || '';
                     let enInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) && document.activeElement?.type !== 'checkbox';
 
-                    // 3. Selección rápida de cuotas 1..4 cuando está en modal de crédito o con crédito autorizado (sin estar escribiendo en un input)
-                    if (!enInput && ['1', '2', '3', '4'].includes(e.key)) {
+                    // 3. Selección rápida de cuotas 1..9 (respetando max_cuotas del cliente) cuando está en modal de crédito o con crédito autorizado (sin estar escribiendo en un input)
+                    if (!enInput && ['1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(e.key)) {
                         if (this.modalCredito || (this.esCredito && this.clienteSeleccionado && !this.modalExito && !this.modalCobro)) {
                             e.preventDefault();
                             this.seleccionarCuotaPlan(parseInt(e.key, 10));
@@ -3188,6 +3296,7 @@
                 deseleccionarCliente() {
                     this.clienteSeleccionado = null;
                     this.infoCredito = null;
+                    this.cuotasPlan = 1;
                     this.creditoAutorizado = false;
                     this.autorizadoPorVendedor = false;
                     if (!this.esTrelew && this.esCredito) {
@@ -3197,7 +3306,7 @@
                 },
 
                 seleccionarCuotaPlan(n) {
-                    if (this.infoCredito && this.infoCredito.estado_crediticio && n > this.infoCredito.estado_crediticio.max_cuotas) {
+                    if (n < 1 || n > this.maxCuotasCliente) {
                         return;
                     }
                     this.cuotasPlan = n;
@@ -3216,8 +3325,75 @@
 
                     if (this.modalCredito) {
                         this.focusBtnAutorizarCredito();
-                    } else if (this.creditoAutorizado) {
+                    } else if (this.creditoAutorizado && !this.modalCobro) {
                         this.focusBtnFacturar();
+                    }
+                },
+
+                abrirBuscadorClienteEnModalCobro() {
+                    this.buscandoClienteEnModalCobro = true;
+                    this.clienteModalQuery = '';
+                    this.sugerenciasClientesModalCobro = [];
+                    this.mensajeClienteModalCobro = '';
+                    this.$nextTick(() => this.$refs.clienteModalCobroInput?.focus());
+                },
+
+                async buscarClientesModalCobro() {
+                    let q = (this.clienteModalQuery || '').trim();
+                    if (q.length < 2) {
+                        this.sugerenciasClientesModalCobro = [];
+                        return [];
+                    }
+                    try {
+                        let res = await fetch(`{{ route('clientes.buscar') }}?q=${encodeURIComponent(q)}`);
+                        let data = await res.json();
+                        this.sugerenciasClientesModalCobro = Array.isArray(data) ? data : [];
+                        return this.sugerenciasClientesModalCobro;
+                    } catch (e) {
+                        console.error('Error buscando cliente en modal cobro:', e);
+                        return [];
+                    }
+                },
+
+                async confirmarClienteModalCobroEnter() {
+                    if (this.sugerenciasClientesModalCobro.length > 0) {
+                        await this.seleccionarClienteDesdeModalCobro(this.sugerenciasClientesModalCobro[0]);
+                        return;
+                    }
+                    let lista = await this.buscarClientesModalCobro();
+                    if (lista.length > 0) {
+                        await this.seleccionarClienteDesdeModalCobro(lista[0]);
+                    } else if ((this.clienteModalQuery || '').trim().length >= 2) {
+                        this.mensajeClienteModalCobro = `No se encontró ningún cliente con "${this.clienteModalQuery.trim()}".`;
+                    }
+                },
+
+                async seleccionarClienteDesdeModalCobro(cli) {
+                    this.clienteSeleccionado = cli;
+                    this.clienteModalQuery = '';
+                    this.sugerenciasClientesModalCobro = [];
+                    this.buscandoClienteEnModalCobro = false;
+                    this.mensajeClienteModalCobro = '';
+                    this.creditoAutorizado = false;
+                    this.autorizadoPorVendedor = false;
+
+                    await this.consultarInfoCredito(cli.id);
+
+                    if (this.cuotasPlan > this.maxCuotasCliente) {
+                        this.cuotasPlan = this.maxCuotasCliente;
+                    }
+
+                    if (this.pendienteCreditoPersonal) {
+                        const filaIdx = this.pendienteCreditoFilaIdx;
+                        this.pendienteCreditoPersonal = false;
+                        this.pendienteCreditoFilaIdx = null;
+                        if (filaIdx !== null && this.pagos[filaIdx]) {
+                            this.cambiarMedioPagoFila(filaIdx, 'credito_personal');
+                        } else {
+                            this.establecerPagoUnico('credito_personal');
+                        }
+                    } else if (this.tienePagoCreditoPersonal()) {
+                        this.seleccionarCuotaPlan(Math.min(this.cuotasPlan, this.maxCuotasCliente));
                     }
                 },
 
@@ -3366,6 +3542,12 @@
                             this.clienteSeleccionado.nro_cuenta = data.cliente.nro_cuenta;
                             this.clienteSeleccionado.limite = data.cliente.limite;
                             this.clienteSeleccionado.limite_efectivo = data.cliente.limite_efectivo;
+                            if (data.estado_crediticio && data.estado_crediticio.max_cuotas) {
+                                this.clienteSeleccionado.max_cuotas = data.estado_crediticio.max_cuotas;
+                                if (this.cuotasPlan > this.maxCuotasCliente) {
+                                    this.cuotasPlan = this.maxCuotasCliente;
+                                }
+                            }
                         }
                     } catch (e) {
                         console.error('Error consultando crédito:', e);
@@ -3408,6 +3590,11 @@
                         this.pagaCon = 0;
                     }
 
+                    this.buscandoClienteEnModalCobro = false;
+                    this.mensajeClienteModalCobro = '';
+                    this.sugerenciasClientesModalCobro = [];
+                    this.pendienteCreditoPersonal = false;
+                    this.pendienteCreditoFilaIdx = null;
                     this.modalCobro = true;
                 },
 
@@ -3561,6 +3748,11 @@
                 cambiarMedioYFacturar(nuevoMedio) {
                     this.medioPago = nuevoMedio;
                     this.modalCredito = false;
+                    this.buscandoClienteEnModalCobro = false;
+                    this.mensajeClienteModalCobro = '';
+                    this.sugerenciasClientesModalCobro = [];
+                    this.pendienteCreditoPersonal = false;
+                    this.pendienteCreditoFilaIdx = null;
                     this.modalCobro = true;
                     this.pagaCon = this.calcularTotal();
                 },
@@ -3738,6 +3930,12 @@
                     this.clienteQuery = '';
                     this.sugerenciasClientes = [];
                     this.indiceSugerenciaCliente = 0;
+                    this.clienteModalQuery = '';
+                    this.sugerenciasClientesModalCobro = [];
+                    this.buscandoClienteEnModalCobro = false;
+                    this.mensajeClienteModalCobro = '';
+                    this.pendienteCreditoPersonal = false;
+                    this.pendienteCreditoFilaIdx = null;
                     this.infoCredito = null;
                     this.medioPago = this.esTrelew ? 'credito_personal' : 'efectivo';
                     this.referenciaPago = '';

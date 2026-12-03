@@ -63,6 +63,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [CreditoController::class, 'index'])->name('creditos.index');
         Route::get('/nuevo', [CreditoController::class, 'create'])->name('creditos.create');
         Route::post('/', [CreditoController::class, 'store'])->name('creditos.store');
+        Route::post('/refinanciar', [CreditoController::class, 'refinanciar'])->name('creditos.refinanciar');
 
         // ⚠️ RUTAS CON PARÁMETRO {credito} DESPUÉS
         Route::get('/{credito}', [CreditoController::class, 'show'])->name('creditos.show');
