@@ -1,0 +1,473 @@
+<?php
+
+namespace App\Console\Commands;
+
+use COM;
+use Exception;
+use Illuminate\Console\Command;
+
+class ExportSanMartinMdbCommand extends Command
+{
+    protected $signature = 'app:export-san-martin-mdb
+                            {--path= : Ruta al archivo db.mdb (por defecto base_path/db.mdb)}
+                            {--password=namuncura230874 : Clave de acceso de la base Access db.mdb}
+                            {--output= : Ruta de salida del archivo .json.gz (por defecto storage/app/san_martin_sync.json.gz)}';
+
+    protected $description = 'Exporta catálogo de productos, stock de San Martín, clientes y créditos personales desde Access db.mdb a un paquete portable .json.gz para aplicar en local o Donweb';
+
+    protected ?COM $conn = null;
+
+    public function handle(): int
+    {
+        ini_set('memory_limit', '1024M');
+        set_time_limit(0);
+
+        $startTime = microtime(true);
+        $dbPath = $this->option('path') ?: base_path('db.mdb');
+        $password = (string) ($this->option('password') ?? '');
+        $outputPath = $this->option('output') ?: storage_path('app/san_martin_sync.json.gz');
+
+        if (!file_exists($dbPath)) {
+            $this->error("No se encontró el archivo Access en: {$dbPath}");
+            return 1;
+        }
+
+        if (!class_exists('COM')) {
+            $this->error('La extensión PHP COM/ADODB (Windows) es necesaria para leer archivos .mdb directamente.');
+            return 1;
+        }
+
+        $this->info('==================================================================');
+        $this->info('  EXPORTADOR SAN MARTÍN (USHUAIA) DESDE ACCESS DB.MDB');
+        $this->info("  Origen : {$dbPath}");
+        $this->info("  Salida : {$outputPath}");
+        $this->info('==================================================================');
+
+        try {
+            $this->connectMdb($dbPath, $password);
+
+            $categorias = $this->exportCategorias();
+            $subcategorias = $this->exportSubcategorias();
+            $productos = $this->exportProductos();
+            $clientes = $this->exportClientes();
+            [$lotesTdf, $creditos] = $this->exportCreditosYLotes();
+
+            $payload = [
+                'meta' => [
+                    'generated_at'    => now()->toIso8601String(),
+                    'source_file'     => basename($dbPath),
+                    'source_mtime'    => date('Y-m-d H:i:s', filemtime($dbPath)),
+                    'sucursal_codigo' => 'US',
+                    'sucursal_nombre' => 'Ushuaia - San Martín',
+                    'counts'          => [
+                        'categorias'    => count($categorias),
+                        'subcategorias' => count($subcategorias),
+                        'productos'     => count($productos),
+                        'clientes'      => count($clientes),
+                        'lotes_tdf'     => count($lotesTdf),
+                        'creditos'      => count($creditos),
+                    ],
+                ],
+                'categorias'    => $categorias,
+                'subcategorias' => $subcategorias,
+                'productos'     => $productos,
+                'clientes'      => $clientes,
+                'lotes_tdf'     => $lotesTdf,
+                'creditos'      => $creditos,
+            ];
+
+            $dir = dirname($outputPath);
+            if (!is_dir($dir)) {
+                mkdir($dir, 0755, true);
+            }
+
+            $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            if ($json === false) {
+                throw new Exception('Error al codificar JSON: ' . json_last_error_msg());
+            }
+
+            $gz = gzencode($json, 6);
+            if ($gz === false) {
+                throw new Exception('Error al comprimir el archivo con gzip.');
+            }
+
+            file_put_contents($outputPath, $gz);
+            $sizeMb = round(strlen($gz) / 1048576, 2);
+            $elapsed = round(microtime(true) - $startTime, 2);
+
+            $this->newLine();
+            $this->info("✓ Paquete exportado exitosamente en {$elapsed}s ({$sizeMb} MB): {$outputPath}");
+            $this->table(
+                ['Entidad', 'Registros'],
+                [
+                    ['Categorías', count($categorias)],
+                    ['Subcategorías', count($subcategorias)],
+                    ['Productos + Stock San Martín', count($productos)],
+                    ['Clientes', count($clientes)],
+                    ['Lotes TDF', count($lotesTdf)],
+                    ['Créditos Personales', count($creditos)],
+                ]
+            );
+
+            return 0;
+        } catch (\Throwable $e) {
+            $this->error('Error exportando db.mdb: ' . $e->getMessage());
+            return 1;
+        } finally {
+            $this->disconnectMdb();
+        }
+    }
+
+    protected function connectMdb(string $dbPath, string $password): void
+    {
+        $pwdClause = $password !== '' ? "Jet OLEDB:Database Password={$password};" : '';
+        $providers = [
+            "Provider=Microsoft.ACE.OLEDB.12.0;Data Source={$dbPath};{$pwdClause}Persist Security Info=False;",
+            "Provider=Microsoft.ACE.OLEDB.16.0;Data Source={$dbPath};{$pwdClause}Persist Security Info=False;",
+            "Provider=Microsoft.Jet.OLEDB.4.0;Data Source={$dbPath};{$pwdClause}Persist Security Info=False;",
+        ];
+
+        $lastErr = '';
+        foreach ($providers as $connStr) {
+            try {
+                $c = new COM('ADODB.Connection');
+                $c->Open($connStr);
+                $this->conn = $c;
+                $this->info('✓ Conexión ADODB establecida.');
+                return;
+            } catch (\Throwable $e) {
+                $lastErr = $e->getMessage();
+            }
+        }
+
+        throw new Exception("No se pudo abrir Access db.mdb: {$lastErr}");
+    }
+
+    protected function disconnectMdb(): void
+    {
+        if ($this->conn) {
+            try {
+                $this->conn->Close();
+            } catch (\Throwable $e) {
+            }
+            $this->conn = null;
+        }
+    }
+
+    protected function exportCategorias(): array
+    {
+        $this->info('1/5 Leyendo categorías...');
+        $out = [];
+        $rs = $this->conn->Execute('SELECT idcategoria, Categoria FROM [PRODUCTOS_CATEGORIA]');
+        while (!$rs->EOF) {
+            $id = (int) $rs->Fields('idcategoria')->Value;
+            $nombre = $this->cleanUtf8($rs->Fields('Categoria')->Value);
+            if ($id > 0 && $nombre !== '') {
+                $out[] = ['id' => $id, 'nombre' => $nombre];
+            }
+            $rs->MoveNext();
+        }
+        $rs->Close();
+        return $out;
+    }
+
+    protected function exportSubcategorias(): array
+    {
+        $this->info('2/5 Leyendo subcategorías...');
+        $out = [];
+        $rs = $this->conn->Execute('SELECT idSubcategoria, SubCategoria FROM [PRODUCTOS_SUBCATEGORIA]');
+        while (!$rs->EOF) {
+            $id = (int) $rs->Fields('idSubcategoria')->Value;
+            $nombre = $this->cleanUtf8($rs->Fields('SubCategoria')->Value);
+            if ($id > 0 && $nombre !== '') {
+                $out[] = ['id' => $id, 'nombre' => $nombre];
+            }
+            $rs->MoveNext();
+        }
+        $rs->Close();
+        return $out;
+    }
+
+    protected function exportProductos(): array
+    {
+        $this->info('3/5 Leyendo productos, precios y stock de San Martín...');
+        $rs = $this->conn->Execute('SELECT * FROM [PRODUCTOS]');
+        $byCode = [];
+        $specialCodes = ['1', '2', '100'];
+
+        while (!$rs->EOF) {
+            $codigo = $this->cleanUtf8($rs->Fields('IdProducto')->Value);
+            if ($codigo === '') {
+                $rs->MoveNext();
+                continue;
+            }
+
+            $descripcion = $this->cleanUtf8($rs->Fields('Producto')->Value);
+            if ($descripcion === '') {
+                $descripcion = "PRODUCTO {$codigo}";
+            }
+
+            $upperDesc = strtoupper($descripcion);
+            $isSpecial = in_array($codigo, $specialCodes, true)
+                || in_array($upperDesc, ['VARIOS', 'GASTOS DE FINANCIACION', 'ENTREGA DE SENA', 'ENTREGA DE SEÑA', 'SEÑA', 'SENA'], true);
+
+            $catId = (int) ($rs->Fields('Categoria')->Value ?? 0);
+            $subId = (int) ($rs->Fields('Subcategoria')->Value ?? 0);
+            $provId = (int) ($rs->Fields('proveedor')->Value ?? 0);
+            $costo = $isSpecial ? 0.0 : max(0.0, round((float) ($rs->Fields('Costo')->Value ?? 0), 2));
+            $precio = $isSpecial ? 0.0 : max(0.0, round((float) ($rs->Fields('lista1')->Value ?? 0), 2));
+            $rawStock = round((float) ($rs->Fields('Stock')->Value ?? 0), 2);
+            $stockSanMartin = $isSpecial ? 0.0 : max(0.0, $rawStock);
+            $obs = $this->cleanUtf8($rs->Fields('Obs')->Value ?? '');
+            $verStock = trim((string) ($rs->Fields('verstock')->Value ?? '1'));
+            $controlaStock = $isSpecial ? 0 : (($verStock === '1' || $verStock === '') ? 1 : 0);
+
+            $byCode[$codigo] = [
+                'codigo'              => $codigo,
+                'codigo_barra'        => $codigo,
+                'descripcion'         => $descripcion,
+                'categoria_id'        => $catId > 0 ? $catId : null,
+                'subcategoria_id'     => $subId > 0 ? $subId : null,
+                'proveedor_id'        => $provId > 0 ? $provId : null,
+                'precio_costo'        => $costo,
+                'precio_venta'        => $precio,
+                'stock_san_martin'    => $stockSanMartin,
+                'observaciones'       => $obs !== '' ? $obs : null,
+                'controla_stock'      => $controlaStock,
+                'fecha_alta'          => $this->parseDate($rs->Fields('alta')->Value),
+                'fecha_ultima_venta'  => $this->parseDate($rs->Fields('venta')->Value),
+                'fecha_ultima_compra' => $this->parseDate($rs->Fields('compra')->Value),
+                'fecha_modificacion'  => $this->parseDate($rs->Fields('MODIFICACION')->Value),
+            ];
+
+            $rs->MoveNext();
+        }
+        $rs->Close();
+
+        return array_values($byCode);
+    }
+
+    protected function exportClientes(): array
+    {
+        $this->info('4/5 Leyendo clientes (PERSONAS + CREDITOS_PERSONAS)...');
+        $sql = "SELECT
+                    p.IDPERSONA, p.LEGAJO, p.RSOCIAL, p.Calle, p.localidad, p.CP, p.Provincia,
+                    p.Telefonos, p.telefono2, p.Cuit, p.Email, p.Limite, p.Saldo,
+                    p.comentario, p.moroso, p.SUSPENDIDO_CTACTE,
+                    cp.ADICIONAL, cp.DNIADICIONAL, cp.SUC, cp.[NRO CTA] AS NRO_CTA,
+                    cp.JUBILADO, cp.TRABAJO, cp.SUSPENDIDO AS CP_SUSPENDIDO, cp.CBU
+                FROM PERSONAS p
+                LEFT JOIN CREDITOS_PERSONAS cp ON p.IDPERSONA = cp.IDPERSONA
+                ORDER BY p.IDPERSONA ASC";
+
+        $rs = $this->conn->Execute($sql);
+        $byPersona = [];
+
+        while (!$rs->EOF) {
+            $idPersona = (int) $rs->Fields('IDPERSONA')->Value;
+            $rawNombre = $this->cleanUtf8($rs->Fields('RSOCIAL')->Value);
+            $nombre = $rawNombre !== '' ? $rawNombre : "CLIENTE USHUAIA #{$idPersona}";
+
+            $rawCuit = $this->cleanUtf8($rs->Fields('Cuit')->Value);
+            $digitsOnly = preg_replace('/[^0-9]/', '', $rawCuit);
+            if ($digitsOnly !== '') {
+                if (strlen($digitsOnly) === 11 && in_array(substr($digitsOnly, 0, 2), ['20', '23', '24', '27', '30', '33', '34'], true)) {
+                    $dni = substr($digitsOnly, 2, 8);
+                } else {
+                    $dni = $digitsOnly;
+                }
+            } else {
+                $dni = (string) $idPersona;
+            }
+
+            // Limitar DNI numérico a rango válido (evita desbordamientos si vino texto largo)
+            if (strlen($dni) > 11) {
+                $dni = substr($dni, 0, 11);
+            }
+
+            $legajo = $this->cleanUtf8($rs->Fields('LEGAJO')->Value ?? '');
+            $comentario = $this->cleanUtf8($rs->Fields('comentario')->Value ?? '');
+            $obs = "MDB IDPERSONA: {$idPersona}";
+            if ($legajo !== '') {
+                $obs .= " | Legajo: {$legajo}";
+            }
+            if ($comentario !== '') {
+                $obs .= " | {$comentario}";
+            }
+
+            $esSuspendido = (
+                (string) ($rs->Fields('SUSPENDIDO_CTACTE')->Value ?? '') === '1'
+                || (string) ($rs->Fields('moroso')->Value ?? '') === '1'
+                || (string) ($rs->Fields('CP_SUSPENDIDO')->Value ?? '') === '1'
+            );
+
+            $rawCbu = preg_replace('/[^0-9]/', '', (string) ($rs->Fields('CBU')->Value ?? ''));
+            $cbu = strlen($rawCbu) === 22 ? $rawCbu : null;
+
+            $adicional = $this->cleanUtf8($rs->Fields('ADICIONAL')->Value ?? '');
+            $dniAdicional = preg_replace('/[^0-9]/', '', (string) ($rs->Fields('DNIADICIONAL')->Value ?? ''));
+
+            $byPersona[$idPersona] = [
+                'id_persona'    => $idPersona,
+                'dni'           => $dni,
+                'cuit'          => strlen($digitsOnly) === 11 ? $rawCuit : null,
+                'nombre'        => $nombre,
+                'direccion'     => $this->cleanUtf8($rs->Fields('Calle')->Value),
+                'localidad'     => strtoupper($this->cleanUtf8($rs->Fields('localidad')->Value)),
+                'tel1'          => $this->cleanUtf8($rs->Fields('Telefonos')->Value),
+                'tel2'          => $this->cleanUtf8($rs->Fields('telefono2')->Value),
+                'email'         => $this->cleanUtf8($rs->Fields('Email')->Value),
+                'limite'        => round((float) ($rs->Fields('Limite')->Value ?? 0), 2),
+                'saldo'         => round((float) ($rs->Fields('Saldo')->Value ?? 0), 2),
+                'nro_cuenta'    => $this->cleanUtf8($rs->Fields('NRO_CTA')->Value ?? ''),
+                'trabajo'       => $this->cleanUtf8($rs->Fields('TRABAJO')->Value ?? ''),
+                'cbu'           => $cbu,
+                'suspendido'    => $esSuspendido ? 1 : 0,
+                'obs'           => $obs,
+                'adicional'     => ($adicional !== '' && $adicional !== '0') ? $adicional : null,
+                'dni_adicional' => $dniAdicional !== '' ? $dniAdicional : null,
+            ];
+
+            $rs->MoveNext();
+        }
+        $rs->Close();
+
+        return array_values($byPersona);
+    }
+
+    protected function exportCreditosYLotes(): array
+    {
+        $this->info('5/5 Leyendo lotes TDF y créditos personales (MOVIMIENTO_CREDITOS + MOVIMIENTO)...');
+
+        // 1. Calcular lotes mensuales históricos de TDF desde MOVIMIENTO_CREDITOS.FECHA
+        $rsF = $this->conn->Execute('SELECT FECHA, COUNT(*) AS cant FROM [MOVIMIENTO_CREDITOS] WHERE TOTAL > 0 AND CUOTA > 0 AND FECHA IS NOT NULL GROUP BY FECHA');
+        $monthlyLotes = [];
+        while (!$rsF->EOF) {
+            $parsed = $this->parseDate($rsF->Fields('FECHA')->Value);
+            if ($parsed) {
+                $ym = substr($parsed, 0, 7);
+                if ($ym < '2009-02') {
+                    $ym = '2009-02';
+                }
+                if (!isset($monthlyLotes[$ym]) || $parsed > $monthlyLotes[$ym]) {
+                    $monthlyLotes[$ym] = $parsed;
+                }
+            }
+            $rsF->MoveNext();
+        }
+        $rsF->Close();
+        ksort($monthlyLotes);
+
+        $lotesTdf = [];
+        $numeroLote = 1;
+        $totalLotes = count($monthlyLotes);
+        $prevCierre = null;
+
+        foreach ($monthlyLotes as $ym => $maxFecha) {
+            $dtCierre = new \DateTime($maxFecha);
+            $dtCierre->modify('-7 days');
+
+            if ($prevCierre === null) {
+                $dtInicio = clone $dtCierre;
+                $dtInicio->modify('-1 month +1 day');
+            } else {
+                $dtInicio = clone $prevCierre;
+                $dtInicio->modify('+1 day');
+            }
+            $prevCierre = clone $dtCierre;
+
+            $esUltimo = ($numeroLote === $totalLotes);
+            $lotesTdf[] = [
+                'ym'           => $ym,
+                'numero'       => $numeroLote,
+                'fecha_inicio' => $dtInicio->format('Y-m-d'),
+                'fecha_fin'    => $esUltimo ? null : $dtCierre->format('Y-m-d'),
+            ];
+            $numeroLote++;
+        }
+
+        // 2. Leer todos los créditos personales válidos
+        $sql = "SELECT
+                    mc.ID_OPERACION, mc.TOTAL, mc.CUOTA, mc.RESTA, mc.FECHA AS FECHA_VENC,
+                    m.idcliente, m.fecha AS FECHA_MOV
+                FROM MOVIMIENTO_CREDITOS mc
+                INNER JOIN MOVIMIENTO m ON mc.ID_OPERACION = m.id_operacion
+                WHERE mc.TOTAL > 0 AND mc.CUOTA > 0
+                ORDER BY mc.ID_OPERACION ASC";
+
+        $rs = $this->conn->Execute($sql);
+        $creditos = [];
+
+        while (!$rs->EOF) {
+            $idOperacion = trim((string) $rs->Fields('ID_OPERACION')->Value);
+            $idPersona = (int) $rs->Fields('idcliente')->Value;
+            $cantCuotas = (int) $rs->Fields('CUOTA')->Value;
+            $valorCuota = round((float) $rs->Fields('TOTAL')->Value, 2);
+            $cuotasResta = max(0, (int) $rs->Fields('RESTA')->Value);
+
+            $parsedFechaVenc = $this->parseDate($rs->Fields('FECHA_VENC')->Value);
+            $fechaCredito = $this->parseDate($rs->Fields('FECHA_MOV')->Value)
+                ?: $parsedFechaVenc
+                ?: now()->toDateString();
+
+            $ym = $parsedFechaVenc ? substr($parsedFechaVenc, 0, 7) : '2009-02';
+            if ($ym < '2009-02') {
+                $ym = '2009-02';
+            }
+
+            $creditos[] = [
+                'op'   => $idOperacion,
+                'pers' => $idPersona,
+                'imp'  => round($valorCuota * $cantCuotas, 2),
+                'c'    => $cantCuotas,
+                'vc'   => $valorCuota,
+                'r'    => $cuotasResta,
+                'fc'   => $fechaCredito,
+                'fv'   => $parsedFechaVenc,
+                'ym'   => $ym,
+            ];
+
+            $rs->MoveNext();
+        }
+        $rs->Close();
+
+        return [$lotesTdf, $creditos];
+    }
+
+    protected function parseDate(mixed $rawDate): ?string
+    {
+        if (empty($rawDate)) {
+            return null;
+        }
+        if (is_object($rawDate)) {
+            $rawDate = (string) $rawDate;
+        }
+        $rawDate = trim((string) $rawDate);
+        if ($rawDate === '' || $rawDate === 'NULL' || str_starts_with($rawDate, '0000')) {
+            return null;
+        }
+
+        try {
+            if (preg_match('/^(\d{1,2})\/(\d{1,2})\/(\d{4})/', $rawDate, $m)) {
+                return sprintf('%04d-%02d-%02d', (int) $m[3], (int) $m[2], (int) $m[1]);
+            }
+            return (new \DateTime($rawDate))->format('Y-m-d');
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    protected function cleanUtf8(mixed $val): string
+    {
+        if ($val === null) {
+            return '';
+        }
+        $val = (string) $val;
+        if (!mb_check_encoding($val, 'UTF-8')) {
+            $val = mb_convert_encoding($val, 'UTF-8', 'Windows-1252');
+        }
+        $val = str_replace(["\xB4", '´', '`'], "'", $val);
+        $val = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $val);
+        return trim(preg_replace('/\s+/u', ' ', $val));
+    }
+}
