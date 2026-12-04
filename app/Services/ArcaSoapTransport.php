@@ -25,6 +25,11 @@ class ArcaSoapTransport
 
     /**
      * Ejecuta una operación SOAP en WSAA o WSFEv1 de ARCA.
+     *
+     * Incluye `DEFAULT@SECLEVEL=1` (requerido por OpenSSL 3 en Ubuntu 22.04+ para
+     * conectarse a `servicios1.afip.gov.ar`, que usa claves DH de 1024 bits) y
+     * fallback automático a transporte HTTP/cURL directo sin WSDL si `SoapClient`
+     * falla al descargar el WSDL externo.
      */
     public static function call(
         string $wsdlUrl,
@@ -35,22 +40,51 @@ class ArcaSoapTransport
         bool $forceHttp = false
     ): object {
         if (!$forceHttp && extension_loaded('soap')) {
-            $client = new SoapClient($wsdlUrl, [
-                'soap_version'       => SOAP_1_2,
-                'trace'              => 1,
-                'exceptions'         => true,
-                'cache_wsdl'         => WSDL_CACHE_NONE,
-                'connection_timeout' => 20,
-            ]);
+            try {
+                $context = stream_context_create([
+                    'ssl' => [
+                        'ciphers'           => 'DEFAULT@SECLEVEL=1',
+                        'verify_peer'       => false,
+                        'verify_peer_name'  => false,
+                        'allow_self_signed' => true,
+                    ],
+                    'http' => [
+                        'timeout'    => 25,
+                        'user_agent' => 'LaMarina-ARCA-Client/1.0',
+                    ],
+                ]);
 
-            $res = empty($params)
-                ? $client->{$operation}()
-                : $client->{$operation}($params);
+                $client = new SoapClient($wsdlUrl, [
+                    'soap_version'       => SOAP_1_2,
+                    'trace'              => 1,
+                    'exceptions'         => true,
+                    'cache_wsdl'         => WSDL_CACHE_DISK,
+                    'connection_timeout' => 25,
+                    'stream_context'     => $context,
+                ]);
 
-            return is_object($res) ? $res : (object) $res;
+                $res = empty($params)
+                    ? $client->{$operation}()
+                    : $client->{$operation}($params);
+
+                return is_object($res) ? $res : (object) $res;
+            } catch (Throwable $e) {
+                $msg = $e->getMessage();
+                $esErrorTransporteWsdl = str_contains($msg, 'Parsing WSDL')
+                    || str_contains($msg, "Couldn't load from")
+                    || str_contains($msg, 'failed to load external entity')
+                    || str_contains($msg, 'Could not connect to host')
+                    || str_contains($msg, 'dh key too small')
+                    || str_contains($msg, 'Error Fetching http headers');
+
+                if (!$esErrorTransporteWsdl) {
+                    throw $e;
+                }
+                // Si falló la descarga del WSDL o el handshake SSL de libxml, continuar por HTTP/cURL directo (sin WSDL)
+            }
         }
 
-        // Fallback puro HTTP/cURL (sin ext-soap)
+        // Transporte directo HTTP/cURL (sin depender de descargar ?WSDL)
         $endpoint = preg_replace('/\?wsdl$/i', '', $wsdlUrl);
         $action = $soapAction !== null
             ? $soapAction
@@ -73,20 +107,34 @@ class ArcaSoapTransport
             'Content-Type' => 'text/xml; charset=utf-8',
         ];
 
+        $curlOptions = [];
+        if (defined('CURLOPT_SSL_CIPHER_LIST')) {
+            $curlOptions[CURLOPT_SSL_CIPHER_LIST] = 'DEFAULT@SECLEVEL=1';
+        }
+        $httpOptions = !empty($curlOptions) ? ['curl' => $curlOptions] : [];
+
         try {
-            $response = Http::timeout(20)
+            $response = Http::timeout(25)
+                ->withOptions($httpOptions)
                 ->withHeaders($headers)
                 ->withBody($envelope, 'text/xml; charset=utf-8')
                 ->post($endpoint);
         } catch (Throwable $e) {
-            if (str_contains($e->getMessage(), 'cURL error 60') || str_contains($e->getMessage(), 'SSL certificate')) {
+            $errMsg = $e->getMessage();
+            if (
+                str_contains($errMsg, 'cURL error 60')
+                || str_contains($errMsg, 'cURL error 35')
+                || str_contains($errMsg, 'SSL')
+                || str_contains($errMsg, 'dh key too small')
+            ) {
                 $response = Http::withoutVerifying()
-                    ->timeout(20)
+                    ->timeout(25)
+                    ->withOptions($httpOptions)
                     ->withHeaders($headers)
                     ->withBody($envelope, 'text/xml; charset=utf-8')
                     ->post($endpoint);
             } else {
-                throw new Exception("Error de red conectando con ARCA ({$operation}): " . $e->getMessage(), 0, $e);
+                throw new Exception("Error de red conectando con ARCA ({$operation}): " . $errMsg, 0, $e);
             }
         }
 
