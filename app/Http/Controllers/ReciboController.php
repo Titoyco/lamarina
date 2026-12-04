@@ -400,18 +400,24 @@ class ReciboController extends Controller
     public function show(Recibo $recibo)
     {
         $recibo->load(['cliente.localidad.provincia', 'sucursal.provincia', 'user', 'userAnulacion', 'detalles.credito', 'detalles.cuota']);
+        $resumenCuotas = $recibo->cliente
+            ? $recibo->cliente->calcularResumenCuotas((int) ($recibo->id_sucursal ?: $recibo->cliente->id_sucursal ?: 1))
+            : null;
 
-        return view('recibos.show', compact('recibo'));
+        return view('recibos.show', compact('recibo', 'resumenCuotas'));
     }
 
     /**
-     * Vista de impresión limpia (Comprobante Original / Duplicado).
+     * Vista de impresión limpia (Comprobante Original / Duplicado) con resumen de deuda restante igual al Pagaré.
      */
     public function imprimir(Recibo $recibo)
     {
         $recibo->load(['cliente.localidad.provincia', 'sucursal.provincia', 'user', 'detalles.credito', 'detalles.cuota']);
+        $resumenCuotas = $recibo->cliente
+            ? $recibo->cliente->calcularResumenCuotas((int) ($recibo->id_sucursal ?: $recibo->cliente->id_sucursal ?: 1))
+            : null;
 
-        return view('recibos.imprimir', compact('recibo'));
+        return view('recibos.imprimir', compact('recibo', 'resumenCuotas'));
     }
 
     /**

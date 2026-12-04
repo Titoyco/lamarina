@@ -884,9 +884,6 @@ class VentaController extends Controller
 
         $descuentoMedio = 0;
         if (!$esCreditoPersonal && $medioPagoModel) {
-            if ($medioPagoModel->recargo_porcentaje > 0) {
-                $recargoFinanciacion = round($subtotal * ((float)$medioPagoModel->recargo_porcentaje / 100), 2);
-            }
             if ($medioPagoModel->descuento_porcentaje > 0) {
                 $descuentoMedio = round($subtotal * ((float)$medioPagoModel->descuento_porcentaje / 100), 2);
             }
@@ -895,7 +892,9 @@ class VentaController extends Controller
         $descuentoManual = max(0, round((float) ($request->input('descuento', 0)), 2));
         $descuentoTotal = min($subtotal, round($descuentoMedio + $descuentoManual, 2));
 
-        $totalFinal = max(0, round($subtotal + $recargoFinanciacion - $descuentoTotal, 2));
+        // Regla de negocio: SIEMPRE se factura únicamente el importe de los productos (neto de descuentos).
+        // El interés de financiación del crédito personal se cobra aparte (en las cuotas/banco y figura en el Pagaré), NO se factura.
+        $totalFinal = max(0, round($subtotal - $descuentoTotal, 2));
 
         // Si la venta fue 100% Saldo a Favor con monto <= 0 en pagosLista, ajustar monto antes de la transacción
         if (count($pagosLista) === 1 && $pagosLista[0]['monto'] <= 0) {

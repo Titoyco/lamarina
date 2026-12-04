@@ -1306,6 +1306,17 @@
                                 </button>
                             </template>
                         </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-indigo-200/80 dark:border-indigo-800/80 text-[10px] text-indigo-900 dark:text-indigo-200">
+                            <span>
+                                Total Pagaré (<span x-text="cuotasPlan"></span>c):
+                                <strong class="font-mono" x-text="'$ ' + formatDinero(calcularTotalFinanciado(cuotasPlan))"></strong>
+                                <template x-if="calcularInteresFinanciacion(cuotasPlan) > 0">
+                                    <span class="text-indigo-600 dark:text-indigo-300" x-text="' (Interés banco: $' + formatDinero(calcularInteresFinanciacion(cuotasPlan)) + ' — no se factura)'"></span>
+                                </template>
+                            </span>
+                            <span class="font-bold text-emerald-700 dark:text-emerald-400" x-text="'Se factura solo productos: $' + formatDinero(calcularTotal())"></span>
+                        </div>
                     </div>
                 </template>
 
@@ -3005,16 +3016,30 @@
                     return Math.round(this.tasaInteres * tramos * 100) / 100;
                 },
 
+                calcularCapitalFinanciado() {
+                    let totalProductos = this.calcularTotal();
+                    let otrosPagos = (this.pagos || [])
+                        .filter(p => p.tipo_base !== 'credito' && p.medio_pago !== 'credito_personal')
+                        .reduce((sum, p) => sum + (parseFloat(p.monto) || 0), 0);
+                    if (this.tienePagoCreditoPersonal() && otrosPagos > 0) {
+                        return Math.max(0, Math.round((totalProductos - otrosPagos) * 100) / 100);
+                    }
+                    return totalProductos;
+                },
+
+                calcularInteresFinanciacion(cuotas = null) {
+                    let cap = this.calcularCapitalFinanciado();
+                    let pct = this.porcentajeInteresCuotas(cuotas ?? this.cuotasPlan);
+                    return Math.round(cap * (pct / 100) * 100) / 100;
+                },
+
+                calcularTotalFinanciado(cuotas = null) {
+                    let cap = this.calcularCapitalFinanciado();
+                    return Math.round((cap + this.calcularInteresFinanciacion(cuotas)) * 100) / 100;
+                },
+
                 calcularRecargo(cuotas = null) {
-                    let sub = this.calcularSubtotal();
-                    if (this.esCredito) {
-                        let pct = this.porcentajeInteresCuotas(cuotas ?? this.cuotasPlan);
-                        return Math.round(sub * (pct / 100) * 100) / 100;
-                    }
-                    let mp = this.medioPagoActual;
-                    if (mp && Number(mp.recargo_porcentaje) > 0) {
-                        return Math.round(sub * (Number(mp.recargo_porcentaje) / 100) * 100) / 100;
-                    }
+                    // Regla fiscal: el interés de financiación NO se suma al total de la factura.
                     return 0;
                 },
 
@@ -3042,14 +3067,15 @@
                     return Math.min(sub, Math.round(totalDesc * 100) / 100);
                 },
 
+                // Total real a FACTURAR = solo productos menos descuentos (SIN interés de financiación)
                 calcularTotal(cuotas = null) {
-                    return Math.max(0, Math.round((this.calcularSubtotal() + this.calcularRecargo(cuotas) - this.calcularDescuento()) * 100) / 100);
+                    return Math.max(0, Math.round((this.calcularSubtotal() - this.calcularDescuento()) * 100) / 100);
                 },
 
-                // valor_cuota = subtotal * (1 + tasa * tramos) / cuotas
+                // valor_cuota = capital_financiado * (1 + tasa * tramos) / cuotas (para Pagaré y Cuotas)
                 calcularValorCuota(cuotas) {
                     if (!cuotas || cuotas < 1) cuotas = 1;
-                    let totalFinanciado = this.calcularTotal(cuotas);
+                    let totalFinanciado = this.calcularTotalFinanciado(cuotas);
                     return Math.round((totalFinanciado / cuotas) * 100) / 100;
                 },
 
@@ -3445,15 +3471,15 @@
                     }
                     this.cuotasPlan = n;
 
-                    // Sincronizar automáticamente el monto cubierto por crédito personal con el total financiado
-                    let totFinanciado = this.calcularTotal(n);
+                    // Sincronizar el monto cubierto por crédito personal con el total a facturar (solo productos, sin interés)
+                    let totFacturar = this.calcularTotal();
                     let pCred = (this.pagos || []).find(p => p.tipo_base === 'credito' || p.medio_pago === 'credito_personal');
                     if (pCred) {
                         if (this.pagos.length === 1) {
-                            pCred.monto = totFinanciado;
+                            pCred.monto = totFacturar;
                         } else {
                             let otros = this.pagos.filter(p => p !== pCred).reduce((sum, p) => sum + (parseFloat(p.monto) || 0), 0);
-                            pCred.monto = Math.max(0, Math.round((totFinanciado - otros) * 100) / 100);
+                            pCred.monto = Math.max(0, Math.round((totFacturar - otros) * 100) / 100);
                         }
                     }
 

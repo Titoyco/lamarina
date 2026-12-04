@@ -413,13 +413,6 @@
                         </div>
                     @endif
 
-                    @if((float)$venta->recargo > 0)
-                        <div class="flex items-center justify-between text-xs text-indigo-600">
-                            <span>Recargo Financiación:</span>
-                            <span class="font-mono tabular-nums font-bold">$ {{ number_format((float)$venta->recargo, 2, ',', '.') }}</span>
-                        </div>
-                    @endif
-
                     @if($venta->esExentoIva())
                         <div class="flex items-center justify-between text-xs text-teal-700 dark:text-teal-400">
                             <span>Tratamiento Fiscal:</span>
@@ -437,11 +430,17 @@
                     @endif
 
                     <div class="flex items-center justify-between text-base font-black pt-1.5 border-t border-slate-200 dark:border-slate-700 mt-1">
-                        <span class="text-slate-900 dark:text-white uppercase">Total:</span>
+                        <span class="text-slate-900 dark:text-white uppercase">Total Facturado:</span>
                         <span class="font-mono tabular-nums text-emerald-700 dark:text-emerald-400 text-lg">
                             $ {{ number_format((float)$venta->total, 2, ',', '.') }}
                         </span>
                     </div>
+                    @if((float)$venta->recargo > 0)
+                        <div class="flex items-center justify-between text-[11px] text-indigo-700 dark:text-indigo-300 pt-1">
+                            <span>Interés Financiación (Pagaré / no facturado):</span>
+                            <span class="font-mono tabular-nums font-bold">$ {{ number_format((float)$venta->recargo, 2, ',', '.') }}</span>
+                        </div>
+                    @endif
                 </div>
             </div>
 

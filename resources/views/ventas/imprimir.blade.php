@@ -222,12 +222,6 @@
                         <span>-${{ number_format((float)$venta->descuento, 2, ',', '.') }}</span>
                     </div>
                 @endif
-                @if((float)$venta->recargo > 0)
-                    <div class="flex justify-between text-slate-700">
-                        <span>Recargo Financiación:</span>
-                        <span>${{ number_format((float)$venta->recargo, 2, ',', '.') }}</span>
-                    </div>
-                @endif
                 @if($venta->esExentoIva())
                     <div class="flex justify-between text-[10px] text-teal-800 font-bold">
                         <span>IVA (0% - Ley 19.640):</span>
@@ -476,12 +470,6 @@
                                 <div class="flex justify-between text-emerald-700 font-bold">
                                     <span>Descuento / Bonificación:</span>
                                     <span>-${{ number_format((float)$venta->descuento, 2, ',', '.') }}</span>
-                                </div>
-                            @endif
-                            @if((float)$venta->recargo > 0)
-                                <div class="flex justify-between text-indigo-700">
-                                    <span>Recargo:</span>
-                                    <span>${{ number_format((float)$venta->recargo, 2, ',', '.') }}</span>
                                 </div>
                             @endif
                             <div class="flex justify-between text-base font-black border-t border-slate-800 pt-1 text-slate-900">
