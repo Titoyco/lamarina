@@ -220,14 +220,24 @@
             </div>
         </div>
 
-        <!-- Indicador de Ámbito Activo / Filtro por Cliente (Limpio sin duplicar totales) -->
-        @if(request('cliente_id') && isset($creditos->first()->cliente))
-            <div class="bg-blue-50 dark:bg-blue-950/50 border-b border-blue-200 dark:border-blue-800 px-3 py-1.5 flex justify-between items-center no-print">
-                <span class="text-[10px] text-blue-800 dark:text-blue-300 font-bold uppercase tracking-wider">Filtrando por cliente: {{ $creditos->first()->cliente->nombre }}</span>
-                <a href="{{ route('creditos.index') }}" class="text-[10px] text-blue-600 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-200 font-black">✕ Quitar filtro</a>
+        <!-- Indicador de Ámbito Activo / Filtro por Cliente (con acceso directo a Cobrar / Estado de Cuenta) -->
+        @php
+            $clientesUnicosPagina = $creditos->getCollection()->pluck('cliente')->filter()->unique('id');
+            $clienteUnicoListado = ($clientesUnicosPagina->count() === 1) ? $clientesUnicosPagina->first() : null;
+        @endphp
+        @if(request('cliente_id') && $clienteUnicoListado)
+            <div class="bg-blue-50 dark:bg-blue-950/50 border-b border-blue-200 dark:border-blue-800 px-3 py-1.5 flex flex-wrap justify-between items-center gap-2 no-print">
+                <span class="text-[10px] text-blue-800 dark:text-blue-300 font-bold uppercase tracking-wider">Filtrando por cliente: {{ $clienteUnicoListado->nombre }}</span>
+                <div class="flex items-center gap-2">
+                    <a href="{{ route('clientes.estado-cuenta', $clienteUnicoListado->id) }}"
+                       class="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded text-[10px] font-black uppercase shadow-sm transition whitespace-nowrap">
+                        <span>💵 Cobrar / Estado de Cuenta</span>
+                    </a>
+                    <a href="{{ route('creditos.index') }}" class="text-[10px] text-blue-600 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-200 font-black">✕ Quitar filtro</a>
+                </div>
             </div>
         @else
-            <div class="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700 px-3 py-1 flex justify-between items-center text-[10px] no-print">
+            <div class="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700 px-3 py-1.5 flex flex-wrap justify-between items-center gap-2 text-[10px] no-print">
                 <div class="flex items-center space-x-1.5">
                     @if($valorSeleccionado === 'all')
                         <span class="text-indigo-800 dark:text-indigo-300 font-bold">🌐 Mostrando créditos de todas las sucursales y provincias.</span>
@@ -239,6 +249,12 @@
                         <span class="text-emerald-800 dark:text-emerald-300 font-bold">🏢 Mostrando créditos asociados a sucursal: {{ $sucActualObj?->nombre }}.</span>
                     @endif
                 </div>
+                @if(request('search') && $clienteUnicoListado)
+                    <a href="{{ route('clientes.estado-cuenta', $clienteUnicoListado->id) }}"
+                       class="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded text-[10px] font-black uppercase shadow-sm transition whitespace-nowrap">
+                        <span>💵 Ir a Cobrar — {{ $clienteUnicoListado->nombre }}</span>
+                    </a>
+                @endif
             </div>
         @endif
 
@@ -337,7 +353,7 @@
                         </th>
 
                         <!-- Acciones -->
-                        <th class="py-1.5 px-2 text-center w-16 min-w-[70px] no-print">Acciones</th>
+                        <th class="py-1.5 px-2 text-center w-36 min-w-[140px] whitespace-nowrap no-print">Acciones</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200 dark:divide-slate-700/60">
@@ -428,10 +444,19 @@
                             </td>
 
                             <!-- Acciones -->
-                            <td class="py-1 px-2 text-center no-print">
-                                <a href="{{ route('creditos.show', $credito) }}" class="inline-flex items-center bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 hover:bg-blue-600 dark:hover:bg-blue-600 text-slate-700 dark:text-slate-200 hover:text-white px-2 py-0.5 rounded text-[10px] font-bold transition-all uppercase shadow-xs">
-                                    Detalle →
-                                </a>
+                            <td class="py-1 px-2 text-center whitespace-nowrap no-print">
+                                <div class="inline-flex items-center justify-center gap-1">
+                                    @if($credito->cliente)
+                                        <a href="{{ route('clientes.estado-cuenta', $credito->cliente->id) }}"
+                                           title="Ir a cobrar y ver todos los créditos de {{ $credito->cliente->nombre }}"
+                                           class="inline-flex items-center bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-0.5 rounded text-[10px] font-black transition-all uppercase shadow-sm">
+                                            💵 Cobrar
+                                        </a>
+                                    @endif
+                                    <a href="{{ route('creditos.show', $credito) }}" class="inline-flex items-center bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 hover:bg-blue-600 dark:hover:bg-blue-600 text-slate-700 dark:text-slate-200 hover:text-white px-2 py-0.5 rounded text-[10px] font-bold transition-all uppercase shadow-sm">
+                                        Detalle →
+                                    </a>
+                                </div>
                             </td>
                         </tr>
                     @empty
