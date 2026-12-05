@@ -37,8 +37,8 @@
         @media print {
             .no-print { display: none !important; }
             html, body {
-                width: 210mm !important;
-                max-width: 210mm !important;
+                width: 100% !important;
+                max-width: none !important;
                 min-width: 0 !important;
                 height: auto !important;
                 background: #ffffff !important;
@@ -50,10 +50,6 @@
                 print-color-adjust: exact !important;
             }
             @if($formato === 'ticket')
-            html, body {
-                width: 100% !important;
-                max-width: none !important;
-            }
             .ticket-sheet {
                 width: 76mm !important;
                 max-width: 76mm !important;
@@ -64,14 +60,14 @@
             }
             @else
             .a4-sheet {
-                width: 210mm !important;
-                max-width: 210mm !important;
+                width: 100% !important;
+                max-width: none !important;
                 margin: 0 !important;
                 padding: 0 !important;
             }
             .half-a4-page {
-                width: 210mm !important;
-                max-width: 210mm !important;
+                width: 100% !important;
+                max-width: none !important;
                 max-height: 146mm !important;
                 padding: 5mm 7mm 3mm 7mm !important;
                 margin: 0 !important;
