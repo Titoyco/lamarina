@@ -48,7 +48,7 @@
         @if(!request()->boolean('embed') && !request()->boolean('popup'))
         <nav class="bg-blue-800 dark:bg-slate-950 border-b border-blue-900 dark:border-slate-800 shadow-lg">
             {{-- Fila 1: Div Superior (Identidad de Marca + Usuario, Sucursal, Punto de Venta y Control) --}}
-            <div class="max-w-7xl mx-auto px-4 sm:px-4 lg:px-8">
+            <div class="max-w-[1440px] mx-auto px-3 sm:px-5">
                 <div class="flex justify-between h-15 items-center"> 
                     {{-- Logo y Nombre del Sistema --}}
                     <div class="flex items-center gap-3 shrink-0">
@@ -143,48 +143,48 @@
                 </div>
             </div>
 
-            {{-- Fila 2: Sub-barra de Accesos Rápidos Principales y Controles de Sesión --}}
+            {{-- Fila 2: Sub-barra de Accesos Rápidos Principales y Controles de Sesión (sin scroll horizontal) --}}
             <div class="bg-blue-900/80 dark:bg-slate-900/90 border-t border-blue-700/50 dark:border-slate-800 shadow-inner">
-                <div class="max-w-7xl mx-auto px-4 sm:px-4 lg:px-8">
-                    <div class="flex items-center justify-between py-1.5 gap-2">
+                <div class="max-w-[1440px] mx-auto px-3 sm:px-5">
+                    <div class="flex flex-wrap items-center justify-between py-1.5 gap-y-1 gap-x-2">
                         {{-- Accesos Directos Principales --}}
-                        <div class="flex items-center gap-1.5 overflow-x-auto py-0.5">
-                            <a href="{{ route('ventas.create') }}" 
-                               class="px-3 py-1 rounded-md text-xs font-bold uppercase transition flex items-center gap-1.5 whitespace-nowrap {{ request()->routeIs('ventas.create') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
-                                <span>🛒 POS Mostrador</span>
+                        <div class="flex flex-wrap items-center gap-1">
+                            <a href="{{ route('ventas.create') }}"
+                               class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('ventas.create') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
+                                <span>🛒 POS</span>
                             </a>
-                            <a href="{{ route('ventas.index') }}" 
-                               class="px-3 py-1 rounded-md text-xs font-bold uppercase transition flex items-center gap-1.5 whitespace-nowrap {{ request()->routeIs('ventas.index') || request()->routeIs('ventas.show') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
+                            <a href="{{ route('ventas.index') }}"
+                               class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('ventas.index') || request()->routeIs('ventas.show') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
                                 <span>🧾 Ventas</span>
                             </a>
-                            <a href="{{ route('cajas.index') }}" 
-                               class="px-3 py-1 rounded-md text-xs font-bold uppercase transition flex items-center gap-1.5 whitespace-nowrap {{ request()->routeIs('cajas.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
-                                <span>💵 Cajas & Turnos</span>
+                            <a href="{{ route('cajas.index') }}"
+                               class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('cajas.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
+                                <span>💵 Cajas</span>
                             </a>
-                            <a href="{{ route('clientes.index') }}" 
-                               class="px-3 py-1 rounded-md text-xs font-bold uppercase transition flex items-center gap-1.5 whitespace-nowrap {{ request()->routeIs('clientes.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
+                            <a href="{{ route('clientes.index') }}"
+                               class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('clientes.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
                                 <span>👥 Clientes</span>
                             </a>
-                            <a href="{{ route('creditos.index') }}" 
-                               class="px-3 py-1 rounded-md text-xs font-bold uppercase transition flex items-center gap-1.5 whitespace-nowrap {{ request()->routeIs('creditos.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
+                            <a href="{{ route('creditos.index') }}"
+                               class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('creditos.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
                                 <span>💳 Créditos</span>
                             </a>
-                            <a href="{{ route('productos.index') }}" 
-                               class="px-3 py-1 rounded-md text-xs font-bold uppercase transition flex items-center gap-1.5 whitespace-nowrap {{ request()->routeIs('productos.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
-                                <span>📦 Stock & Catálogo</span>
+                            <a href="{{ route('productos.index') }}"
+                               class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('productos.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
+                                <span>📦 Stock</span>
                             </a>
-                            <a href="{{ route('remitos.index') }}" 
-                               class="px-3 py-1 rounded-md text-xs font-bold uppercase transition flex items-center gap-1.5 whitespace-nowrap {{ request()->routeIs('remitos.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
-                                <span>📄 Compras & Remitos</span>
+                            <a href="{{ route('remitos.index') }}"
+                               class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('remitos.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
+                                <span>📄 Compras</span>
                             </a>
-                            <a href="{{ route('metricas.index') }}" 
-                               class="px-3 py-1 rounded-md text-xs font-bold uppercase transition flex items-center gap-1.5 whitespace-nowrap {{ request()->routeIs('metricas.*') ? 'bg-amber-400 text-slate-950 font-black ring-2 ring-amber-300 shadow-md' : 'text-amber-300 hover:bg-blue-800/80 dark:hover:bg-slate-800 font-extrabold' }}">
-                                <span>📊 Métricas BI</span>
+                            <a href="{{ route('metricas.index') }}"
+                               class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('metricas.*') ? 'bg-amber-400 text-slate-950 font-black ring-2 ring-amber-300 shadow-md' : 'text-amber-300 hover:bg-blue-800/80 dark:hover:bg-slate-800 font-extrabold' }}">
+                                <span>📊 Métricas</span>
                             </a>
                         </div>
 
                         {{-- Controles Secundarios: Modo Oscuro y Cerrar Sesión --}}
-                        <div class="flex items-center gap-1.5 shrink-0 pl-2">
+                        <div class="flex items-center gap-1.5 shrink-0 ml-auto">
                             {{-- 🌓 Conmutador de Modo Claro / Oscuro --}}
                             <div x-data="{
                                     isDark: document.documentElement.classList.contains('dark'),
@@ -198,11 +198,11 @@
                                             localStorage.setItem('color-theme', 'light');
                                         }
                                     }
-                                }" 
+                                }"
                                 class="flex items-center">
-                                <button @click="toggle()" 
-                                        type="button" 
-                                        class="px-2.5 py-1 rounded-md text-xs font-bold text-blue-200 hover:text-white dark:text-amber-300 hover:bg-blue-800/80 dark:hover:bg-slate-800 border border-blue-700/60 dark:border-slate-700 transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+                                <button @click="toggle()"
+                                        type="button"
+                                        class="px-2 py-1 rounded-md text-[11px] font-bold text-blue-200 hover:text-white dark:text-amber-300 hover:bg-blue-800/80 dark:hover:bg-slate-800 border border-blue-700/60 dark:border-slate-700 transition inline-flex items-center gap-1 cursor-pointer shadow-sm"
                                         :title="isDark ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'">
                                     <svg x-show="isDark" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" style="display: none;">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 9h-1m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
@@ -210,7 +210,7 @@
                                     <svg x-show="!isDark" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
                                     </svg>
-                                    <span class="text-[10px] uppercase font-black tracking-wider hidden sm:inline" x-text="isDark ? 'Modo Claro' : 'Modo Oscuro'"></span>
+                                    <span class="text-[10px] uppercase font-black tracking-wider hidden xl:inline" x-text="isDark ? 'Claro' : 'Oscuro'"></span>
                                 </button>
                             </div>
 
@@ -219,7 +219,7 @@
                             {{-- Cerrar Sesión --}}
                             <form method="POST" action="{{ route('logout') }}" class="inline-flex">
                                 @csrf
-                                <button type="submit" title="Cerrar Sesión" class="px-2.5 py-1 rounded-md text-xs font-bold uppercase text-rose-200 hover:text-white hover:bg-rose-900/60 border border-transparent hover:border-rose-700/60 transition flex items-center gap-1.5 cursor-pointer">
+                                <button type="submit" title="Cerrar Sesión" class="px-2 py-1 rounded-md text-[11px] font-bold uppercase text-rose-200 hover:text-white hover:bg-rose-900/60 border border-transparent hover:border-rose-700/60 transition inline-flex items-center gap-1 cursor-pointer">
                                     <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
                                     </svg>
@@ -233,8 +233,8 @@
         </nav>
         @endif
 
-        <main class="{{ (request()->boolean('embed') || request()->boolean('popup')) ? 'p-2 sm:p-4 w-full' : 'py-2 max-w-[92%] mx-auto px-4' }}">
-            <div class="{{ (request()->boolean('embed') || request()->boolean('popup')) ? 'w-full' : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6' }}">
+        <main class="{{ (request()->boolean('embed') || request()->boolean('popup')) ? 'p-2 sm:p-4 w-full' : 'w-full' }}">
+            <div class="{{ (request()->boolean('embed') || request()->boolean('popup')) ? 'w-full' : 'max-w-[1440px] mx-auto px-3 sm:px-5 py-4' }}">
             {{ $slot }}
             </div>
         </main>

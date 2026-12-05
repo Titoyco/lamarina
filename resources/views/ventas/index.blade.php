@@ -212,7 +212,7 @@
                     <thead>
                         <tr class="bg-slate-100 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700 text-[10px] uppercase font-black tracking-wider">
                             {{-- 1. Comprobante --}}
-                            <th scope="col" class="py-2.5 px-3">
+                            <th scope="col" class="py-2 px-2 whitespace-nowrap">
                                 <a href="{{ route('ventas.index', array_merge(request()->query(), [
                                     'sort' => 'comprobante',
                                     'direction' => ($sort === 'comprobante' && $direction === 'asc') ? 'desc' : 'asc',
@@ -226,13 +226,13 @@
                             </th>
 
                             {{-- 2. Fecha --}}
-                            <th scope="col" class="py-2.5 px-3">
+                            <th scope="col" class="py-2 px-2 whitespace-nowrap">
                                 <a href="{{ route('ventas.index', array_merge(request()->query(), [
                                     'sort' => 'fecha',
                                     'direction' => ($sort === 'fecha' && $direction === 'asc') ? 'desc' : 'asc',
                                     'page' => 1
                                 ])) }}" class="group flex items-center space-x-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
-                                    <span>Fecha / Hora</span>
+                                    <span>Fecha</span>
                                     <span class="font-mono text-xs {{ $sort === 'fecha' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-400 dark:text-slate-600 group-hover:text-slate-600' }}">
                                         {{ $sort === 'fecha' ? ($direction === 'asc' ? '▲' : '▼') : '⇅' }}
                                     </span>
@@ -240,13 +240,13 @@
                             </th>
 
                             {{-- 3. Sucursal --}}
-                            <th scope="col" class="py-2.5 px-3">
+                            <th scope="col" class="py-2 px-2 text-center whitespace-nowrap">
                                 <a href="{{ route('ventas.index', array_merge(request()->query(), [
                                     'sort' => 'sucursal',
                                     'direction' => ($sort === 'sucursal' && $direction === 'asc') ? 'desc' : 'asc',
                                     'page' => 1
-                                ])) }}" class="group flex items-center space-x-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
-                                    <span>Sucursal</span>
+                                ])) }}" class="group inline-flex items-center space-x-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
+                                    <span>Suc.</span>
                                     <span class="font-mono text-xs {{ $sort === 'sucursal' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-400 dark:text-slate-600 group-hover:text-slate-600' }}">
                                         {{ $sort === 'sucursal' ? ($direction === 'asc' ? '▲' : '▼') : '⇅' }}
                                     </span>
@@ -254,7 +254,7 @@
                             </th>
 
                             {{-- 4. Cliente --}}
-                            <th scope="col" class="py-2.5 px-3">
+                            <th scope="col" class="py-2 px-2">
                                 <a href="{{ route('ventas.index', array_merge(request()->query(), [
                                     'sort' => 'cliente',
                                     'direction' => ($sort === 'cliente' && $direction === 'asc') ? 'desc' : 'asc',
@@ -268,13 +268,13 @@
                             </th>
 
                             {{-- 5. Medio de Pago --}}
-                            <th scope="col" class="py-2.5 px-3 text-center">
+                            <th scope="col" class="py-2 px-2 text-center whitespace-nowrap">
                                 <a href="{{ route('ventas.index', array_merge(request()->query(), [
                                     'sort' => 'medio_pago',
                                     'direction' => ($sort === 'medio_pago' && $direction === 'asc') ? 'desc' : 'asc',
                                     'page' => 1
                                 ])) }}" class="group inline-flex items-center space-x-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
-                                    <span>Medio de Pago</span>
+                                    <span>Medio Pago</span>
                                     <span class="font-mono text-xs {{ $sort === 'medio_pago' ? 'text-indigo-600 dark:text-indigo-400 font-black' : 'text-slate-400 dark:text-slate-600 group-hover:text-slate-600' }}">
                                         {{ $sort === 'medio_pago' ? ($direction === 'asc' ? '▲' : '▼') : '⇅' }}
                                     </span>
@@ -282,10 +282,10 @@
                             </th>
 
                             {{-- 6. Crédito / Cuotas --}}
-                            <th scope="col" class="py-2.5 px-3 text-center">Crédito Asociado</th>
+                            <th scope="col" class="py-2 px-2 text-center whitespace-nowrap">Crédito</th>
 
                             {{-- 7. Total --}}
-                            <th scope="col" class="py-2.5 px-3 text-right">
+                            <th scope="col" class="py-2 px-2 text-right whitespace-nowrap">
                                 <a href="{{ route('ventas.index', array_merge(request()->query(), [
                                     'sort' => 'total',
                                     'direction' => ($sort === 'total' && $direction === 'asc') ? 'desc' : 'asc',
@@ -299,7 +299,7 @@
                             </th>
 
                             {{-- 8. Estado --}}
-                            <th scope="col" class="py-2.5 px-3 text-center">
+                            <th scope="col" class="py-2 px-2 text-center whitespace-nowrap">
                                 <a href="{{ route('ventas.index', array_merge(request()->query(), [
                                     'sort' => 'estado',
                                     'direction' => ($sort === 'estado' && $direction === 'asc') ? 'desc' : 'asc',
@@ -313,26 +313,26 @@
                             </th>
 
                             {{-- 9. Acciones --}}
-                            <th scope="col" class="py-2.5 px-3 text-right">Comprobante</th>
+                            <th scope="col" class="py-2 px-2 text-right whitespace-nowrap">Acciones</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
                         @forelse($ventas as $v)
                             <tr class="hover:bg-indigo-50/40 dark:hover:bg-slate-700/40 transition-colors {{ $v->estado === 'anulada' ? 'bg-rose-50/30 dark:bg-rose-950/20 text-rose-700 dark:text-rose-400' : '' }}">
                                 {{-- Comprobante --}}
-                                <td class="py-2 px-3 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                                    <div class="flex items-center gap-1.5">
-                                        <a href="{{ route('ventas.show', $v->id) }}" class="text-indigo-600 dark:text-indigo-400 hover:underline">
-                                            {{ $v->comprobante }}
-                                        </a>
-                                        <span class="text-[9px] font-bold px-1 rounded font-mono 
+                                <td class="py-1.5 px-2 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                                    <a href="{{ route('ventas.show', $v->id) }}" class="text-indigo-600 dark:text-indigo-400 hover:underline block text-[11px] leading-tight">
+                                        {{ $v->comprobante }}
+                                    </a>
+                                    <div class="flex items-center gap-1 mt-0.5">
+                                        <span class="text-[9px] font-bold px-1 rounded font-mono
                                             @if($v->isFacturaA()) bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-200
                                             @elseif($v->isFacturaC()) bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200
                                             @elseif($v->isRemito()) bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200
                                             @elseif($v->isPresupuesto()) bg-purple-100 text-purple-800 dark:bg-purple-900/60 dark:text-purple-200
                                             @elseif($v->isNotaCredito()) bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-200
                                             @else bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200
-                                            @endif" 
+                                            @endif"
                                             title="{{ $v->tipo_comprobante_nombre }}">
                                             {{ $v->letra_comprobante }}
                                         </span>
@@ -354,42 +354,40 @@
                                 </td>
 
                                 {{-- Fecha / Hora --}}
-                                <td class="py-2 px-3 whitespace-nowrap text-slate-600 dark:text-slate-400">
-                                    <span class="font-bold text-slate-800 dark:text-slate-200">{{ $v->fecha ? $v->fecha->format('d/m/Y') : '-' }}</span>
-                                    <span class="text-[10px] text-slate-400 font-mono ml-1">{{ $v->fecha ? $v->fecha->format('H:i') : '' }}</span>
+                                <td class="py-1.5 px-2 whitespace-nowrap text-slate-600 dark:text-slate-400">
+                                    <span class="font-bold text-slate-800 dark:text-slate-200 block text-[11px] leading-tight">{{ $v->fecha ? $v->fecha->format('d/m/Y') : '-' }}</span>
+                                    <span class="text-[10px] text-slate-400 font-mono">{{ $v->fecha ? $v->fecha->format('H:i') : '' }}</span>
                                 </td>
 
                                 {{-- Sucursal --}}
-                                <td class="py-2 px-3 whitespace-nowrap">
-                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-black uppercase {{ $v->sucursal?->isTdf() ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800' }}">
+                                <td class="py-1.5 px-2 text-center whitespace-nowrap">
+                                    <span title="{{ $v->sucursal?->nombre ?? 'Sin sucursal' }}"
+                                          class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-black uppercase {{ $v->sucursal?->isTdf() ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800' }}">
                                         {{ $v->sucursal?->codigo_sucursal ?? 'N/A' }}
-                                    </span>
-                                    <span class="text-[11px] text-slate-600 dark:text-slate-400 ml-1">
-                                        {{ $v->sucursal?->nombre }}
                                     </span>
                                 </td>
 
                                 {{-- Cliente --}}
-                                <td class="py-2 px-3">
+                                <td class="py-1.5 px-2 max-w-[175px]">
                                     @if($v->es_consumidor_final)
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold text-slate-500 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-500 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                                             Consumidor Final
                                         </span>
                                     @else
-                                        <a href="{{ route('clientes.show', $v->id_cliente) }}" class="font-bold text-indigo-700 dark:text-indigo-400 hover:underline block truncate max-w-[200px]" title="{{ $v->cliente_nombre }}">
+                                        <a href="{{ route('clientes.show', $v->id_cliente) }}" class="font-bold text-[11px] text-indigo-700 dark:text-indigo-400 hover:underline block truncate" title="{{ $v->cliente_nombre }}">
                                             {{ $v->cliente_nombre }}
                                         </a>
                                         @if($v->cliente_documento)
-                                            <span class="text-[10px] text-slate-400 font-mono">DNI: {{ $v->cliente_documento }}</span>
+                                            <span class="text-[10px] text-slate-400 font-mono block leading-tight">DNI: {{ $v->cliente_documento }}</span>
                                         @endif
                                     @endif
                                 </td>
 
                                 {{-- Medio de Pago --}}
-                                <td class="py-2 px-3 text-center whitespace-nowrap">
+                                <td class="py-1.5 px-2 text-center whitespace-nowrap">
                                     @if($v->medio_pago === 'credito_personal')
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-700">
-                                            📄 Crédito Personal
+                                            📄 Crédito
                                         </span>
                                     @elseif($v->medio_pago === 'efectivo')
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700">
@@ -399,22 +397,34 @@
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-cyan-100 dark:bg-cyan-900/60 text-cyan-800 dark:text-cyan-200 border border-cyan-300 dark:border-cyan-700">
                                             💳 Débito
                                         </span>
-                                    @else
+                                    @elseif($v->medio_pago === 'tarjeta_credito')
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-200 border border-blue-300 dark:border-blue-700">
-                                            💳 Tarjeta Crédito
+                                            💳 Tarjeta Créd.
+                                        </span>
+                                    @elseif($v->medio_pago === 'saldo_a_favor')
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700">
+                                            💰 Saldo Favor
+                                        </span>
+                                    @elseif($v->medio_pago === 'multipago')
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-200 border border-purple-300 dark:border-purple-700">
+                                            🔀 Multipago
+                                        </span>
+                                    @else
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600">
+                                            {{ $v->medio_pago_formateado }}
                                         </span>
                                     @endif
                                 </td>
 
                                 {{-- Crédito Asociado / Cuotas --}}
-                                <td class="py-2 px-3 text-center whitespace-nowrap">
+                                <td class="py-1.5 px-2 text-center whitespace-nowrap">
                                     @if($v->credito)
                                         <a href="{{ route('creditos.show', $v->credito->id) }}" class="inline-flex flex-col items-center hover:opacity-80">
-                                            <span class="font-mono font-black text-indigo-700 dark:text-indigo-400 text-xs">
+                                            <span class="font-mono font-black text-indigo-700 dark:text-indigo-400 text-[11px] leading-tight">
                                                 {{ $v->credito->full_identificador }}
                                             </span>
                                             <span class="text-[9px] text-slate-500 font-bold">
-                                                {{ $v->cuotas_credito }} cuota(s) de ${{ number_format((float)$v->valor_cuota_credito, 2, ',', '.') }}
+                                                {{ $v->cuotas_credito }}c × ${{ number_format((float)$v->valor_cuota_credito, 2, ',', '.') }}
                                             </span>
                                         </a>
                                     @else
@@ -423,45 +433,45 @@
                                 </td>
 
                                 {{-- Total --}}
-                                <td class="py-2 px-3 text-right font-mono font-black text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                                <td class="py-1.5 px-2 text-right font-mono font-black text-slate-900 dark:text-white tabular-nums whitespace-nowrap text-[11px]">
                                     $ {{ number_format((float)$v->total, 2, ',', '.') }}
                                 </td>
 
                                 {{-- Estado --}}
-                                <td class="py-2 px-3 text-center whitespace-nowrap">
+                                <td class="py-1.5 px-2 text-center whitespace-nowrap">
                                     @if($v->estado === 'completada')
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-black uppercase bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                                             Completada
                                         </span>
                                     @elseif($v->estado === 'remito')
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-black uppercase bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800" title="Remito pendiente de facturar">
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800" title="Remito pendiente de facturar">
                                             Remito
                                         </span>
                                     @elseif($v->estado === 'presupuesto')
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-black uppercase bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800" title="Cotización / Presupuesto">
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800" title="Cotización / Presupuesto">
                                             Presupuesto
                                         </span>
                                     @else
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-black uppercase bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
                                             Anulada
                                         </span>
                                     @endif
                                 </td>
 
                                 {{-- Acciones --}}
-                                <td class="py-2 px-3 text-right whitespace-nowrap">
-                                    <div class="inline-flex items-center space-x-1">
+                                <td class="py-1.5 px-2 text-right whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
                                         <a href="{{ route('ventas.show', $v->id) }}" title="Ver Detalle de Venta"
-                                           class="p-1.5 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md transition">
-                                            👁️
-                                        </a>
-                                        <a href="{{ route('ventas.imprimir', ['venta' => $v->id, 'formato' => 'ticket']) }}" target="_blank" title="Imprimir Ticket Térmico (80mm)"
-                                           class="p-1.5 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md transition font-mono text-[10px] font-black uppercase">
-                                            🖨️ Ticket
+                                           class="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase shadow-sm transition">
+                                            <span>👁️ Ver</span>
                                         </a>
                                         <a href="{{ route('ventas.imprimir', ['venta' => $v->id, 'formato' => 'a4']) }}" target="_blank" title="Imprimir Factura A4"
-                                           class="p-1.5 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md transition font-mono text-[10px] font-black uppercase">
-                                            📄 A4
+                                           class="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 font-mono text-[10px] font-bold uppercase transition">
+                                            A4
+                                        </a>
+                                        <a href="{{ route('ventas.imprimir', ['venta' => $v->id, 'formato' => 'ticket']) }}" target="_blank" title="Imprimir Ticket Térmico (80mm)"
+                                           class="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 font-mono text-[10px] font-bold uppercase transition">
+                                            80mm
                                         </a>
                                     </div>
                                 </td>
