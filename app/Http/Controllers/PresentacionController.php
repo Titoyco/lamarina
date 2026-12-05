@@ -130,15 +130,22 @@ class PresentacionController extends Controller
                 $sucursalesIds = ($idProvincia === 2) ? [1, 2] : [3, 4];
             }
 
-            // 4. Actualizar cuotas IMPAGAS (saldo_actual > 0) ÚNICAMENTE de créditos de esta provincia
-            DB::table('cuotas')
-                ->join('creditos', 'cuotas.id_credito', '=', 'creditos.id')
-                ->whereIn('creditos.id_sucursal', $sucursalesIds)
-                ->where('cuotas.saldo_actual', '>', 0)
-                ->update([
-                    'cuotas.intereses'    => DB::raw("cuotas.intereses + (cuotas.saldo_actual * {$tasaMora})"),
-                    'cuotas.saldo_actual' => DB::raw("cuotas.saldo_actual + (cuotas.saldo_actual * {$tasaMora})")
-                ]);
+            // 4. Aplicar interés por mora ÚNICAMENTE a cuotas impagas VENCIDAS (lote_calculado < nuevo lote)
+            //    de créditos vigentes de esta provincia (no tocar cuotas de este mes ni futuras).
+            if ($tasaMora > 0) {
+                DB::table('cuotas')
+                    ->join('creditos', 'cuotas.id_credito', '=', 'creditos.id')
+                    ->join('presentaciones', 'creditos.id_presentacion', '=', 'presentaciones.id')
+                    ->whereIn('creditos.id_sucursal', $sucursalesIds)
+                    ->whereNull('creditos.fecha_cancelacion')
+                    ->whereNull('cuotas.fecha_cobro')
+                    ->where('cuotas.saldo_actual', '>', 0)
+                    ->whereRaw('(presentaciones.numero + cuotas.num_cuota) < ?', [$numeroNuevo])
+                    ->update([
+                        'cuotas.intereses'    => DB::raw("cuotas.intereses + (cuotas.saldo_actual * {$tasaMora})"),
+                        'cuotas.saldo_actual' => DB::raw("cuotas.saldo_actual + (cuotas.saldo_actual * {$tasaMora})")
+                    ]);
+            }
 
             // 5. Volver exigibles las cuotas del nuevo ciclo en créditos de esta provincia
             DB::table('cuotas')

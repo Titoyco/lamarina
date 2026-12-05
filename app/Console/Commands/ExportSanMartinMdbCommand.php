@@ -339,7 +339,9 @@ class ExportSanMartinMdbCommand extends Command
     {
         $this->info('5/5 Leyendo lotes TDF y créditos personales (MOVIMIENTO_CREDITOS + MOVIMIENTO)...');
 
-        // 1. Calcular lotes mensuales históricos de TDF desde MOVIMIENTO_CREDITOS.FECHA
+        // 1. Calcular lotes mensuales históricos de TDF con regla oficial de corte Ushuaia (20 al 19):
+        //    - Ventas con día <= 19 pertenecen a la presentación de ese mes (fecha_inicio = 20 mes anterior, fecha_fin = 19 mes actual).
+        //    - Ventas con día >= 20 pertenecen a la presentación del mes siguiente.
         $rsF = $this->conn->Execute('SELECT FECHA, COUNT(*) AS cant FROM [MOVIMIENTO_CREDITOS] WHERE TOTAL > 0 AND CUOTA > 0 AND FECHA IS NOT NULL GROUP BY FECHA');
         $monthlyLotes = [];
         while (!$rsF->EOF) {
@@ -349,9 +351,7 @@ class ExportSanMartinMdbCommand extends Command
                 if ($ym < '2009-02') {
                     $ym = '2009-02';
                 }
-                if (!isset($monthlyLotes[$ym]) || $parsed > $monthlyLotes[$ym]) {
-                    $monthlyLotes[$ym] = $parsed;
-                }
+                $monthlyLotes[$ym] = true;
             }
             $rsF->MoveNext();
         }
@@ -361,20 +361,11 @@ class ExportSanMartinMdbCommand extends Command
         $lotesTdf = [];
         $numeroLote = 1;
         $totalLotes = count($monthlyLotes);
-        $prevCierre = null;
 
-        foreach ($monthlyLotes as $ym => $maxFecha) {
-            $dtCierre = new \DateTime($maxFecha);
-            $dtCierre->modify('-7 days');
-
-            if ($prevCierre === null) {
-                $dtInicio = clone $dtCierre;
-                $dtInicio->modify('-1 month +1 day');
-            } else {
-                $dtInicio = clone $prevCierre;
-                $dtInicio->modify('+1 day');
-            }
-            $prevCierre = clone $dtCierre;
+        foreach ($monthlyLotes as $ym => $_) {
+            $dtCierre = new \DateTime("{$ym}-19");
+            $dtInicio = (new \DateTime("{$ym}-01"))->modify('-1 month');
+            $dtInicio->setDate((int) $dtInicio->format('Y'), (int) $dtInicio->format('m'), 20);
 
             $esUltimo = ($numeroLote === $totalLotes);
             $lotesTdf[] = [
@@ -411,6 +402,13 @@ class ExportSanMartinMdbCommand extends Command
                 ?: now()->toDateString();
 
             $ym = $parsedFechaVenc ? substr($parsedFechaVenc, 0, 7) : '2009-02';
+            // Regla oficial Ushuaia: si el crédito se otorgó desde el día 20 en adelante y
+            // el MDB lo dejó en el mismo mes de la fecha de venta, moverlo a la presentación siguiente.
+            $diaVenta = (int) substr($fechaCredito, 8, 2);
+            $ymVenta = substr($fechaCredito, 0, 7);
+            if ($diaVenta >= 20 && $ym === $ymVenta) {
+                $ym = date('Y-m', strtotime("{$ymVenta}-01 +1 month"));
+            }
             if ($ym < '2009-02') {
                 $ym = '2009-02';
             }

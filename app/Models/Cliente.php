@@ -142,13 +142,33 @@ class Cliente extends Model implements Auditable
         $deudaAcumulada = (float) $cuotasImpagas->sum('saldo_actual');
         $disponible = max(0, round($limiteEfectivo - $deudaAcumulada, 2));
 
-        // Detección de mora:
-        // 1. Cuotas con intereses por mora > 0 y saldo impago
-        // 2. Cuotas pertenecientes a lotes/presentaciones cerradas (fecha_fin IS NOT NULL)
+        // Detección precisa de mora por cuota:
+        // 1. Cuotas impagas con intereses por mora > 0
+        // 2. Cuotas impagas cuyo lote exigible (presentación origen + num_cuota) es
+        //    ESTRICTAMENTE ANTERIOR al lote activo de su jurisdicción (atrasadas de meses previos).
+        //    Las cuotas de este mes (lote == loteActivo) y futuras (lote > loteActivo) están AL DÍA.
         $cuotasEnMora = $cuotasImpagas->filter(function ($c) {
-            $tieneInteresMora = (float) $c->intereses > 0;
-            $loteCerrado = $c->credito?->presentacion && $c->credito->presentacion->fecha_fin !== null;
-            return $tieneInteresMora || $loteCerrado;
+            if (!empty($c->fecha_cobro)) {
+                return false;
+            }
+            if ((float) $c->intereses > 0) {
+                return true;
+            }
+
+            $pres = $c->credito?->presentacion;
+            if (!$pres) {
+                return false;
+            }
+
+            $idProvincia = (int) ($pres->id_provincia
+                ?? (in_array((int) ($c->credito?->id_sucursal ?? 1), [1, 2], true) ? 2 : 1));
+            $loteActivo = Presentacion::getNumeroActivaParaProvincia($idProvincia);
+            if ($loteActivo <= 0) {
+                return false;
+            }
+
+            $loteCuota = (int) $pres->numero + (int) ($c->num_cuota ?? 1);
+            return $loteCuota < $loteActivo;
         });
 
         $tieneMora = $cuotasEnMora->isNotEmpty();
@@ -157,8 +177,10 @@ class Cliente extends Model implements Auditable
         $detalleMora = [];
         foreach ($cuotasEnMora->take(5) as $c) {
             $numCredito = $c->credito?->full_identificador ?? ('#' . $c->id_credito);
-            $lote = $c->credito?->presentacion?->numero ?? '-';
-            $detalleMora[] = "Cuota {$c->num_cuota}/{$c->credito?->cantidad_cuotas} (Crédito {$numCredito}, Lote {$lote}) - Saldo: $" . number_format((float)$c->saldo_actual, 2, ',', '.');
+            $loteCuota = $c->credito?->presentacion
+                ? ((int) $c->credito->presentacion->numero + (int) ($c->num_cuota ?? 1))
+                : '-';
+            $detalleMora[] = "Cuota {$c->num_cuota}/{$c->credito?->cantidad_cuotas} (Crédito {$numCredito}, Lote {$loteCuota}) - Saldo: $" . number_format((float)$c->saldo_actual, 2, ',', '.');
         }
         if ($cuotasEnMora->count() > 5) {
             $detalleMora[] = "... y " . ($cuotasEnMora->count() - 5) . " cuotas más con mora.";
