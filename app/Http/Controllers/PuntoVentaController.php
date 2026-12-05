@@ -91,7 +91,7 @@ class PuntoVentaController extends Controller
             ],
             'nombre'            => 'required|string|max:100',
             'tipo_emision'      => 'required|in:fiscal_hasar,arca_wsfe',
-            'formato_impresion' => 'nullable|in:a4,ticket',
+            'formato_impresion' => 'nullable|in:a4,a5,ticket',
             'activo'            => 'nullable|boolean',
         ];
 
@@ -190,7 +190,7 @@ class PuntoVentaController extends Controller
             ],
             'nombre'            => 'required|string|max:100',
             'tipo_emision'      => 'required|in:fiscal_hasar,arca_wsfe',
-            'formato_impresion' => 'nullable|in:a4,ticket',
+            'formato_impresion' => 'nullable|in:a4,a5,ticket',
             'activo'            => 'nullable|boolean',
         ];
 

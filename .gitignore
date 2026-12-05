@@ -37,3 +37,5 @@ db.mdb
 /storage/app/arca/tokens/*
 !/storage/app/arca/tokens/.gitignore
 /storage/app/private/arca/
+/storage/app/mail_settings.json
+/storage/app/san_martin_sync*.json.gz

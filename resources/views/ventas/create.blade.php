@@ -1452,6 +1452,17 @@
                             <span>Ticket Térmico (80mm)</span>
                         </button>
 
+                        <!-- Botón Media A4 (A5 Original) -->
+                        <button type="button"
+                                @click="seleccionarDocumentoExito('a5')"
+                                :class="documentoExitoTipo === 'a5'
+                                    ? 'bg-sky-600 text-white font-black shadow-sm ring-2 ring-sky-400/50'
+                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 hover:bg-sky-50 dark:hover:bg-slate-700'"
+                                class="py-1.5 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
+                            <span>📄</span>
+                            <span>Media A4 (A5 Orig.)</span>
+                        </button>
+
                         <!-- Botón Factura A4 -->
                         <button type="button" 
                                 @click="seleccionarDocumentoExito('a4')"
@@ -1473,7 +1484,28 @@
                             <span>👁️</span>
                             <span>Ver Ficha de Factura</span>
                         </button>
+
+                        <!-- Envío Directo por Email (ahorro de papel y tinta) -->
+                        <div class="ml-auto flex flex-wrap items-center gap-1.5">
+                            <input type="email"
+                                   x-model="emailFacturaDestino"
+                                   @keydown.enter.prevent="enviarFacturaPorEmailExito()"
+                                   placeholder="Email del cliente..."
+                                   class="text-xs font-mono py-1 px-2.5 w-48 sm:w-56 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-2 focus:ring-sky-500">
+                            <button type="button"
+                                    @click="enviarFacturaPorEmailExito()"
+                                    :disabled="enviandoEmailFactura || !(emailFacturaDestino || '').trim()"
+                                    :class="(enviandoEmailFactura || !(emailFacturaDestino || '').trim()) ? 'bg-slate-300 dark:bg-slate-700 text-slate-500 cursor-not-allowed' : 'bg-sky-600 hover:bg-sky-700 text-white shadow-sm cursor-pointer'"
+                                    class="py-1.5 px-3 rounded-lg text-xs font-black uppercase transition flex items-center gap-1 whitespace-nowrap">
+                                <span>📧</span>
+                                <span x-text="enviandoEmailFactura ? 'Enviando...' : 'Enviar por Mail'"></span>
+                            </button>
+                        </div>
                     </div>
+
+                    <div x-show="emailFacturaEstadoMsg" class="mt-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold"
+                         :class="emailFacturaEstadoOk ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-rose-100 text-rose-800 border border-rose-300'"
+                         x-text="emailFacturaEstadoMsg"></div>
                 </div>
 
                 <!-- Vista Previa Directa Debajo de los Botones (Mismo Modal con Altura Completa 94vh) -->
@@ -2552,11 +2584,17 @@
                     comprobante: '',
                     total: 0,
                     ticket_url: '#',
+                    a5_url: '#',
                     a4_url: '#',
+                    enviar_email_url: null,
                     redirect_url: '#',
                     id_credito: null,
                     pagare_url: null
                 },
+                emailFacturaDestino: '',
+                enviandoEmailFactura: false,
+                emailFacturaEstadoMsg: '',
+                emailFacturaEstadoOk: false,
 
                 // Modal de Venta Exitosa con Impresión y Vista Previa Integrada
                 documentoExitoTipo: 'ticket',
@@ -2571,6 +2609,8 @@
                         url = this.ventaExitosa.pagare_url || '';
                     } else if (this.documentoExitoTipo === 'ticket') {
                         url = this.ventaExitosa.ticket_url || '';
+                    } else if (this.documentoExitoTipo === 'a5') {
+                        url = this.ventaExitosa.a5_url || '';
                     } else if (this.documentoExitoTipo === 'a4') {
                         url = this.ventaExitosa.a4_url || '';
                     } else if (this.documentoExitoTipo === 'ficha') {
@@ -2581,6 +2621,36 @@
                         url += (url.indexOf('?') === -1 ? '?embed=1' : '&embed=1');
                     }
                     return url;
+                },
+                async enviarFacturaPorEmailExito() {
+                    let email = (this.emailFacturaDestino || '').trim();
+                    if (!email || !this.ventaExitosa?.enviar_email_url || this.enviandoEmailFactura) return;
+                    this.enviandoEmailFactura = true;
+                    this.emailFacturaEstadoMsg = '';
+                    try {
+                        let res = await fetch(this.ventaExitosa.enviar_email_url, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                            },
+                            body: JSON.stringify({ email: email, guardar_en_cliente: true })
+                        });
+                        let data = await res.json();
+                        if (res.ok && data.success) {
+                            this.emailFacturaEstadoOk = true;
+                            this.emailFacturaEstadoMsg = data.message || ('✓ Factura enviada a ' + email);
+                        } else {
+                            this.emailFacturaEstadoOk = false;
+                            this.emailFacturaEstadoMsg = data.error || data.message || 'No se pudo enviar el correo.';
+                        }
+                    } catch (e) {
+                        this.emailFacturaEstadoOk = false;
+                        this.emailFacturaEstadoMsg = 'Error de conexión al enviar la factura por email.';
+                    } finally {
+                        this.enviandoEmailFactura = false;
+                    }
                 },
                 seleccionarDocumentoExito(tipo) {
                     this.iframeExitoCargado = false;
@@ -2858,8 +2928,8 @@
                         }
                     }
 
-                    // 4. Enter en Modal de Éxito (Paso 5: Imprimir y volver a comenzar)
-                    if (this.modalExito && e.key === 'Enter') {
+                    // 4. Enter en Modal de Éxito (Paso 5: Imprimir y volver a comenzar) — solo fuera de inputs
+                    if (this.modalExito && e.key === 'Enter' && !enInput) {
                         e.preventDefault();
                         if (!this.yaImprimioExito) {
                             this.imprimirComprobanteExito(this.esTrelew);
@@ -4066,11 +4136,17 @@
                             cae_vencimiento: data.cae_vencimiento,
                             afip_qr: data.afip_qr,
                             ticket_url: data.ticket_url,
+                            a5_url: data.a5_url,
                             a4_url: data.a4_url,
+                            enviar_email_url: data.enviar_email_url || null,
                             redirect_url: data.redirect_url,
                             id_credito: data.id_credito || null,
                             pagare_url: data.pagare_url || null
                         };
+                        this.emailFacturaDestino = (data.cliente_email || this.clienteSeleccionado?.email || '').trim();
+                        this.emailFacturaEstadoMsg = '';
+                        this.emailFacturaEstadoOk = false;
+                        this.enviandoEmailFactura = false;
                         const formatoDefault = data.formato_impresion || (data.tipo_emision === 'arca_wsfe' ? 'a4' : 'ticket');
                         this.documentoExitoTipo = (data.id_credito && data.pagare_url) ? 'pagare' : formatoDefault;
                         this.modalExito = true;
@@ -4108,12 +4184,18 @@
                     this.iframeExitoCargado = false;
                     this.impresionPendienteExito = false;
                     this.documentoExitoTipo = 'ticket';
+                    this.emailFacturaDestino = '';
+                    this.emailFacturaEstadoMsg = '';
+                    this.emailFacturaEstadoOk = false;
+                    this.enviandoEmailFactura = false;
                     this.ventaExitosa = {
                         id: null,
                         comprobante: '',
                         total: 0,
                         ticket_url: '#',
+                        a5_url: '#',
                         a4_url: '#',
+                        enviar_email_url: null,
                         redirect_url: '#',
                         id_credito: null,
                         pagare_url: null

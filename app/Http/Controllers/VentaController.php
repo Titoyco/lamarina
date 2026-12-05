@@ -1318,7 +1318,10 @@ class VentaController extends Controller
                 ] : null,
                 'redirect_url'            => route('ventas.show', $venta->id),
                 'ticket_url'      => route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'ticket']),
+                'a5_url'          => route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a5']),
                 'a4_url'          => route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a4']),
+                'enviar_email_url'=> route('ventas.enviar-email', $venta->id),
+                'cliente_email'   => $venta->cliente?->email ?: '',
                 'id_credito'      => $venta->id_credito,
                 'pagare_url'      => $venta->id_credito ? route('creditos.pagare', $venta->id_credito) : null,
             ]);
@@ -1663,7 +1666,7 @@ class VentaController extends Controller
             ? $venta->puntoVenta->formato_impresion
             : ($venta->tipo_emision === 'arca_wsfe' ? 'a4' : 'ticket');
 
-        $formato = $request->get('formato', $formatoDefault); // 'ticket', 'a4' o 'pagare'
+        $formato = $request->get('formato', $formatoDefault); // 'ticket', 'a5', 'a4' o 'pagare'
 
         if ($formato === 'pagare') {
             if ($venta->id_credito) {
@@ -1672,7 +1675,88 @@ class VentaController extends Controller
             return redirect()->route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'ticket']);
         }
 
+        if (!in_array($formato, ['ticket', 'a5', 'a4'], true)) {
+            $formato = $formatoDefault;
+        }
+
         return view('ventas.imprimir', compact('venta', 'formato'));
+    }
+
+    /**
+     * Envía la factura electrónica en PDF por correo electrónico (Gmail SMTP configurado).
+     */
+    public function enviarEmail(Request $request, Venta $venta)
+    {
+        $validated = $request->validate([
+            'email'              => 'required|email|max:150',
+            'guardar_en_cliente' => 'nullable|boolean',
+        ], [
+            'email.required' => 'Debe ingresar una dirección de email válida.',
+            'email.email'    => 'El formato del correo electrónico no es válido.',
+        ]);
+
+        $emailDestino = trim($validated['email']);
+
+        $venta->load([
+            'sucursal.provincia',
+            'puntoVenta',
+            'usuario',
+            'cliente',
+            'credito.cuotas',
+            'items',
+        ]);
+
+        try {
+            \App\Services\MailConfigService::applyRuntimeConfig();
+
+            // Opcional: guardar/actualizar el email en el legajo del cliente si corresponde
+            if ($venta->cliente && ($request->boolean('guardar_en_cliente') || empty($venta->cliente->email))) {
+                if (strtolower((string) $venta->cliente->email) !== strtolower($emailDestino)) {
+                    $venta->cliente->update(['email' => $emailDestino]);
+                }
+            }
+
+            // Generar PDF adjunto si DomPDF está instalado (si no, igual se envía el comprobante completo HTML con QR y CAE)
+            $pdfBinary = null;
+            if (class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
+                $qrDataUri = null;
+                if (!empty($venta->afip_qr)) {
+                    try {
+                        $qrUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=' . urlencode($venta->afip_qr);
+                        $qrResp = \Illuminate\Support\Facades\Http::timeout(4)->get($qrUrl);
+                        if ($qrResp->successful() && strlen($qrResp->body()) > 100) {
+                            $qrDataUri = 'data:image/png;base64,' . base64_encode($qrResp->body());
+                        }
+                    } catch (\Throwable $eQr) {
+                        // Continuar sin QR incrustado en PDF
+                    }
+                }
+
+                $pdfBinary = \Barryvdh\DomPDF\Facade\Pdf::loadView('ventas.pdf', [
+                    'venta'     => $venta,
+                    'qrDataUri' => $qrDataUri,
+                ])->setPaper('a5', 'landscape')->output();
+            }
+
+            \Illuminate\Support\Facades\Mail::to($emailDestino)->send(
+                new \App\Mail\FacturaVentaMail($venta, $pdfBinary)
+            );
+
+            $msg = $pdfBinary
+                ? "✓ Factura #{$venta->comprobante} enviada en PDF a {$emailDestino}."
+                : "✓ Factura #{$venta->comprobante} enviada por email a {$emailDestino}.";
+            if ($request->wantsJson()) {
+                return response()->json(['success' => true, 'message' => $msg]);
+            }
+            return back()->with('success', $msg);
+        } catch (\Throwable $e) {
+            Log::error("Error enviando factura #{$venta->id} por email a {$emailDestino}: " . $e->getMessage());
+            $errMsg = 'No se pudo enviar la factura por email: ' . $e->getMessage();
+            if ($request->wantsJson()) {
+                return response()->json(['success' => false, 'error' => $errMsg], 422);
+            }
+            return back()->with('error', $errMsg);
+        }
     }
 
     /**

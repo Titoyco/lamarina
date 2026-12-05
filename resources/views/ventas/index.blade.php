@@ -465,6 +465,10 @@
                                            class="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase shadow-sm transition">
                                             <span>👁️ Ver</span>
                                         </a>
+                                        <a href="{{ route('ventas.imprimir', ['venta' => $v->id, 'formato' => 'a5']) }}" target="_blank" title="Imprimir Media Hoja A4 (A5 Original)"
+                                           class="px-1.5 py-1 rounded bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono text-[10px] font-bold uppercase transition">
+                                            A5
+                                        </a>
                                         <a href="{{ route('ventas.imprimir', ['venta' => $v->id, 'formato' => 'a4']) }}" target="_blank" title="Imprimir Factura A4"
                                            class="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 font-mono text-[10px] font-bold uppercase transition">
                                             A4

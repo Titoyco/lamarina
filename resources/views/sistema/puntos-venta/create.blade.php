@@ -89,6 +89,7 @@
                             <select id="formato_impresion" name="formato_impresion" x-model="formatoImpresion" required
                                     class="w-full text-xs font-bold rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:ring-blue-500 py-1.5 px-2.5 shadow-sm">
                                 <option value="a4">Hoja A4 Comercial (Original + Duplicado)</option>
+                                <option value="a5">Media Hoja A4 / A5 Horizontal (Solo Original)</option>
                                 <option value="ticket">Ticket Térmico 80mm</option>
                             </select>
                             <x-input-error :messages="$errors->get('formato_impresion')" class="mt-1"/>

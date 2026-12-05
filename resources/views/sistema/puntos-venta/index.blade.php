@@ -194,7 +194,7 @@
                                         </span>
                                     </div>
                                     <div class="text-[10px] text-slate-400">
-                                        Concepto: {{ ($pv->configuracion['concepto'] ?? 1) == 1 ? '1 - Productos' : (($pv->configuracion['concepto'] ?? 1) == 2 ? '2 - Servicios' : '3 - Prod. y Serv.') }} • Impresión: <strong class="text-slate-600 dark:text-slate-300 uppercase">{{ $pv->formato_impresion === 'a4' ? 'Hoja A4' : 'Ticket 80mm' }}</strong>
+                                        Concepto: {{ ($pv->configuracion['concepto'] ?? 1) == 1 ? '1 - Productos' : (($pv->configuracion['concepto'] ?? 1) == 2 ? '2 - Servicios' : '3 - Prod. y Serv.') }} • Impresión: <strong class="text-slate-600 dark:text-slate-300 uppercase">{{ $pv->formato_impresion === 'a5' ? 'Media A4 (A5 Orig.)' : ($pv->formato_impresion === 'a4' ? 'Hoja A4' : 'Ticket 80mm') }}</strong>
                                     </div>
                                 @endif
                             </td>

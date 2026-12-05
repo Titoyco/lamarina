@@ -134,5 +134,18 @@
             </p>
         </a>
 
+        <!-- 9. Correo Electrónico (Gmail SMTP) -->
+        <a href="{{ route('sistema.correo.index') }}" class="bg-white dark:bg-slate-800/90 rounded-md border border-slate-300 dark:border-slate-700 shadow-sm p-4 hover:border-sky-500 dark:hover:border-sky-400 hover:ring-1 hover:ring-sky-500 transition-all flex flex-col group">
+            <div class="flex items-center space-x-3 mb-2">
+                <div class="p-2 bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 rounded text-sky-600 dark:text-sky-400 group-hover:bg-sky-600 dark:group-hover:bg-sky-600 group-hover:border-sky-600 group-hover:text-white transition-colors">
+                    <span class="text-xl">📧</span>
+                </div>
+                <h2 class="font-bold text-[11px] text-slate-800 dark:text-slate-100 uppercase tracking-wider group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">Correo / Facturas Gmail</h2>
+            </div>
+            <p class="text-[10px] text-slate-500 dark:text-slate-400 font-medium leading-tight">
+                Configuración de cuenta Gmail (SMTP) de la empresa para enviar facturas electrónicas en PDF a clientes.
+            </p>
+        </a>
+
     </div>
 </x-app-layout>

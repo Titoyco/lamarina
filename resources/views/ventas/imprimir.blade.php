@@ -13,6 +13,9 @@
             @if($formato === 'ticket')
                 size: 80mm auto;
                 margin: 0;
+            @elseif($formato === 'a5')
+                size: 210mm 148mm;
+                margin: 0;
             @else
                 size: A4 portrait;
                 margin: 0;
@@ -46,6 +49,20 @@
                 padding: 3mm 2mm !important;
                 border: 0 !important;
                 box-shadow: none !important;
+            }
+            @elseif($formato === 'a5')
+            .a4-sheet {
+                width: 100% !important;
+                max-width: none !important;
+                margin: 0 !important;
+                padding: 4mm 6mm !important;
+            }
+            .a4-ejemplar {
+                width: 100% !important;
+                max-width: none !important;
+                padding: 3.5mm 5mm !important;
+                break-inside: avoid;
+                page-break-inside: avoid;
             }
             @else
             .a4-sheet {
@@ -88,6 +105,10 @@
             <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'ticket']) }}" 
                class="text-xs font-bold py-1 px-2.5 rounded-lg {{ $formato === 'ticket' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700' }}">
                 🖨️ Ticket 80mm
+            </a>
+            <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a5']) }}" 
+               class="text-xs font-bold py-1 px-2.5 rounded-lg {{ $formato === 'a5' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700' }}">
+                📄 Media A4 (A5 Orig.)
             </a>
             <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a4']) }}" 
                class="text-xs font-bold py-1 px-2.5 rounded-lg {{ $formato === 'a4' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700' }}">
@@ -297,15 +318,15 @@
 
     @else
         <!-- ============================================================== -->
-        <!-- FORMATO HOJA A4 COMERCIAL (100% ANCHO IMPRIMIBLE SIN HEADERS)  -->
+        <!-- FORMATO HOJA A4 (ORIG+DUPL) O MEDIA A4 / A5 HORIZONTAL (ORIG)  -->
         <!-- ============================================================== -->
-        <div class="a4-sheet space-y-5 print:space-y-3">
-            @php
-                $ejemplares = ['ORIGINAL (Cliente)', 'DUPLICADO (Comercio)'];
-            @endphp
-
+        @php
+            $esMediaA4 = ($formato === 'a5');
+            $ejemplares = $esMediaA4 ? ['ORIGINAL (Cliente)'] : ['ORIGINAL (Cliente)', 'DUPLICADO (Comercio)'];
+        @endphp
+        <div class="a4-sheet {{ $esMediaA4 ? 'space-y-0' : 'space-y-5 print:space-y-3' }}">
             @foreach($ejemplares as $index => $ejemplar)
-                <div class="a4-ejemplar w-full bg-white border-2 border-slate-300 rounded-lg p-5 shadow-sm print:border-slate-400 print:shadow-none {{ $index > 0 ? 'border-dashed pt-4' : '' }}">
+                <div class="a4-ejemplar w-full bg-white border-2 border-slate-300 rounded-lg {{ $esMediaA4 ? 'p-3.5' : 'p-5' }} shadow-sm print:border-slate-400 print:shadow-none {{ $index > 0 ? 'border-dashed pt-4' : '' }}">
                     
                     <!-- Encabezado de Factura A4 -->
                     <div class="flex justify-between items-start border-b-2 border-slate-800 pb-3">
@@ -480,14 +501,14 @@
                     </div>
 
                     @if($venta->credito)
-                        <div class="mt-8 pt-4 border-t border-dashed border-slate-400 flex justify-end">
+                        <div class="{{ $esMediaA4 ? 'mt-3 pt-2' : 'mt-8 pt-4' }} border-t border-dashed border-slate-400 flex justify-end">
                             <div class="w-64 text-center">
                                 <div class="border-b border-slate-600 mb-1"></div>
                                 <span class="text-[10px] font-bold uppercase text-slate-600">Firma del Titular / Deudor</span>
                             </div>
                         </div>
                     @elseif($venta->isRemito())
-                        <div class="mt-8 pt-4 border-t border-dashed border-slate-400 flex justify-between">
+                        <div class="{{ $esMediaA4 ? 'mt-3 pt-2' : 'mt-8 pt-4' }} border-t border-dashed border-slate-400 flex justify-between">
                             <div class="w-64 text-center">
                                 <div class="border-b border-slate-600 mb-1"></div>
                                 <span class="text-[10px] font-bold uppercase text-slate-600">Entregó (Despacho / Depósito)</span>
@@ -500,11 +521,11 @@
                     @endif
 
                     @if($venta->cae)
-                        <div class="mt-3 pt-2.5 border-t-2 border-slate-800 flex items-center justify-between">
+                        <div class="{{ $esMediaA4 ? 'mt-2 pt-2' : 'mt-3 pt-2.5' }} border-t-2 border-slate-800 flex items-center justify-between">
                             <div class="flex items-center gap-3">
                                 @if($venta->afip_qr)
                                     <img src="https://api.qrserver.com/v1/create-qr-code/?size=130x130&data={{ urlencode($venta->afip_qr) }}"
-                                         alt="QR ARCA" class="w-20 h-20 border border-slate-300 p-1 rounded">
+                                         alt="QR ARCA" class="{{ $esMediaA4 ? 'w-16 h-16' : 'w-20 h-20' }} border border-slate-300 p-1 rounded">
                                 @endif
                                 <div class="text-xs space-y-0.5">
                                     <div class="font-black text-slate-900 tracking-wider">ARCA / AFIP - Factura Electrónica</div>

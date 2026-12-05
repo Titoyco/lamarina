@@ -44,6 +44,8 @@
     <div class="max-w-6xl mx-auto py-3 space-y-4" x-data="{
         modalAnular: false,
         motivoAnulacion: '',
+        modalEnviarEmail: false,
+        emailDestinoShow: @js($venta->cliente?->email ?? ''),
         modalCambiarPago: false,
         cpMedio: '{{ $venta->medio_pago && $venta->medio_pago !== 'multipago' ? $venta->medio_pago : 'efectivo' }}',
         cpCuotas: {{ (int) ($venta->cuotas_credito ?: 1) }},
@@ -337,6 +339,11 @@
                     </button>
                 @endif
 
+                <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a5']) }}" target="_blank"
+                   class="bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap">
+                    <span>📄 Media A4 (A5)</span>
+                </a>
+
                 <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a4']) }}" target="_blank"
                    class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap">
                     <span>📄 Imprimir A4</span>
@@ -346,6 +353,11 @@
                    class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap">
                     <span>🖨️ Ticket (80mm)</span>
                 </a>
+
+                <button type="button" @click="modalEnviarEmail = true"
+                        class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap cursor-pointer">
+                    <span>📧 Enviar por Mail</span>
+                </button>
 
                 @if($venta->tipo_emision !== 'arca_wsfe')
                     <button type="button" @click="enviarAHasar()"
@@ -724,6 +736,60 @@
                         @endforeach
                     </tbody>
                 </table>
+            </div>
+        </div>
+
+        <!-- MODAL ENVIAR FACTURA POR EMAIL (GMAIL) -->
+        <div x-show="modalEnviarEmail"
+             class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4"
+             x-cloak>
+            <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4"
+                 @click.away="modalEnviarEmail = false">
+                <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
+                    <h3 class="text-base font-black text-blue-700 dark:text-blue-300 uppercase flex items-center gap-2">
+                        <span>📧 Enviar Factura #{{ $venta->comprobante }}</span>
+                    </h3>
+                    <button type="button" @click="modalEnviarEmail = false" class="text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
+                </div>
+
+                <p class="text-xs text-slate-600 dark:text-slate-300">
+                    Se adjuntará automáticamente el comprobante en formato <strong>PDF</strong> (Original con QR y CAE de ARCA).
+                </p>
+
+                <form action="{{ route('ventas.enviar-email', $venta->id) }}" method="POST" class="space-y-3">
+                    @csrf
+                    <div>
+                        <label class="block text-[11px] font-black uppercase text-slate-700 dark:text-slate-200 mb-1">
+                            Email del destinatario *
+                        </label>
+                        <input type="email" name="email" x-model="emailDestinoShow" required
+                               placeholder="cliente@gmail.com"
+                               class="w-full text-xs font-mono py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-blue-500">
+                    </div>
+
+                    @if($venta->cliente)
+                        <label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                            <input type="checkbox" name="guardar_en_cliente" value="1" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                            <span>Guardar/actualizar este email en el legajo de <strong class="uppercase">{{ $venta->cliente->nombre }}</strong></span>
+                        </label>
+                    @endif
+
+                    <div class="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-700">
+                        <a href="{{ route('sistema.correo.index') }}" class="text-[10px] font-bold text-slate-500 hover:text-blue-600 underline">
+                            ⚙️ Configurar Gmail
+                        </a>
+                        <div class="flex items-center gap-2">
+                            <button type="button" @click="modalEnviarEmail = false"
+                                    class="bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-700 dark:text-slate-200 font-bold text-xs py-2 px-4 rounded-lg uppercase cursor-pointer">
+                                Cancelar
+                            </button>
+                            <button type="submit"
+                                    class="bg-blue-600 hover:bg-blue-700 text-white font-black text-xs py-2 px-5 rounded-lg shadow uppercase cursor-pointer">
+                                🚀 Enviar PDF
+                            </button>
+                        </div>
+                    </div>
+                </form>
             </div>
         </div>
 
