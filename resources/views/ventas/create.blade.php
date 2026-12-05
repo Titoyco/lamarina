@@ -1452,26 +1452,15 @@
                             <span>Ticket Térmico (80mm)</span>
                         </button>
 
-                        <!-- Botón Media A4 (A5 Original) -->
+                        <!-- Botón Factura Media A4 (Solo Original) -->
                         <button type="button"
                                 @click="seleccionarDocumentoExito('a5')"
-                                :class="documentoExitoTipo === 'a5'
-                                    ? 'bg-sky-600 text-white font-black shadow-sm ring-2 ring-sky-400/50'
-                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 hover:bg-sky-50 dark:hover:bg-slate-700'"
-                                class="py-1.5 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
-                            <span>📄</span>
-                            <span>Media A4 (A5 Orig.)</span>
-                        </button>
-
-                        <!-- Botón Factura A4 -->
-                        <button type="button" 
-                                @click="seleccionarDocumentoExito('a4')"
-                                :class="documentoExitoTipo === 'a4' 
-                                    ? 'bg-indigo-600 text-white font-black shadow-sm ring-2 ring-indigo-400/50' 
+                                :class="(documentoExitoTipo === 'a5' || documentoExitoTipo === 'a4')
+                                    ? 'bg-indigo-600 text-white font-black shadow-sm ring-2 ring-indigo-400/50'
                                     : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 hover:bg-indigo-50 dark:hover:bg-slate-700'"
                                 class="py-1.5 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
                             <span>📄</span>
-                            <span>Factura A4</span>
+                            <span>Factura Media A4</span>
                         </button>
 
                         <!-- Botón Ficha de la Factura -->

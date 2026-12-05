@@ -4,79 +4,83 @@
     <meta charset="UTF-8">
     <title>{{ $venta->tipo_comprobante_nombre }} {{ $venta->comprobante }}</title>
     <style>
-        @page { margin: 8mm 10mm; }
+        @page { margin: 4mm 6mm; }
         body {
             font-family: DejaVu Sans, Arial, Helvetica, sans-serif;
-            font-size: 9.5px;
+            font-size: 8.5px;
             color: #0f172a;
             margin: 0;
             padding: 0;
         }
         table { width: 100%; border-collapse: collapse; }
-        .header-box { border: 1.5px solid #334155; border-radius: 6px; padding: 10px 12px; }
-        .border-b { border-bottom: 1.5px solid #1e293b; padding-bottom: 8px; margin-bottom: 8px; }
+        .header-box { padding: 2px 0; }
+        .border-b { border-bottom: 1.5px solid #1e293b; padding-bottom: 5px; margin-bottom: 5px; }
         .letter-box {
-            border: 2px solid #0f172a;
-            width: 36px;
-            height: 36px;
+            border: 1.5px solid #0f172a;
+            width: 30px;
+            height: 30px;
             text-align: center;
             vertical-align: middle;
             background: #f8fafc;
         }
-        .letter-char { font-size: 18px; font-weight: bold; line-height: 1; }
-        .letter-cod { font-size: 7px; font-weight: bold; color: #475569; }
-        .brand { font-size: 15px; font-weight: bold; letter-spacing: 0.5px; margin: 0 0 2px 0; }
-        .muted { color: #475569; font-size: 8.5px; }
+        .letter-char { font-size: 15px; font-weight: bold; line-height: 1; }
+        .letter-cod { font-size: 6.5px; font-weight: bold; color: #475569; }
+        .brand { font-size: 12px; font-weight: bold; letter-spacing: 0.3px; margin: 0; }
+        .muted { color: #475569; font-size: 7.5px; }
         .mono { font-family: DejaVu Sans Mono, monospace; }
         .badge-exento {
             display: inline-block;
             background: #ecfdf5;
             border: 1px solid #059669;
             color: #065f46;
-            font-size: 8px;
+            font-size: 7px;
             font-weight: bold;
-            padding: 2px 6px;
-            margin-top: 3px;
+            padding: 1px 5px;
+            margin-top: 2px;
         }
         .client-box {
             background: #f8fafc;
             border: 1px solid #cbd5e1;
-            padding: 6px 8px;
-            margin-bottom: 8px;
+            padding: 4px 6px;
+            margin-bottom: 5px;
+            font-size: 8.5px;
         }
+        .items-table thead { display: table-header-group; }
+        .items-table tr { page-break-inside: avoid; }
         .items-table th {
             background: #f1f5f9;
             border-top: 1px solid #94a3b8;
             border-bottom: 1px solid #94a3b8;
-            padding: 4px 5px;
-            font-size: 8.5px;
+            padding: 3px 4px;
+            font-size: 7.5px;
             text-transform: uppercase;
             text-align: left;
         }
         .items-table td {
             border-bottom: 1px solid #e2e8f0;
-            padding: 4px 5px;
-            font-size: 9px;
+            padding: 2.5px 4px;
+            font-size: 8px;
         }
+        .footer-block { page-break-inside: avoid; }
         .text-right { text-align: right; }
         .text-center { text-align: center; }
         .total-row {
             border-top: 1.5px solid #0f172a;
-            font-size: 12px;
+            font-size: 10.5px;
             font-weight: bold;
-            padding-top: 4px;
+            padding-top: 3px;
         }
         .cae-box {
             border-top: 1.5px solid #1e293b;
-            margin-top: 10px;
-            padding-top: 7px;
+            margin-top: 6px;
+            padding-top: 5px;
         }
         .credit-box {
             background: #eef2ff;
             border: 1px solid #c7d2fe;
-            padding: 5px 7px;
-            font-size: 8.5px;
-            margin-top: 4px;
+            padding: 3px 5px;
+            font-size: 7.5px;
+            margin-top: 3px;
         }
     </style>
 </head>
@@ -130,13 +134,17 @@
         <div class="client-box">
             <table>
                 <tr>
-                    <td style="width: 60%;">
-                        <span class="muted">CLIENTE:</span><br>
+                    <td style="width: 48%;">
+                        <span class="muted">CLIENTE:</span>
                         <strong style="text-transform: uppercase;">{{ $venta->es_consumidor_final ? 'CONSUMIDOR FINAL' : $venta->cliente_nombre }}</strong>
                     </td>
-                    <td style="width: 40%;">
-                        <span class="muted">DNI / CUIT:</span><br>
+                    <td style="width: 28%;">
+                        <span class="muted">DNI / CUIT:</span>
                         <strong class="mono">{{ $venta->cliente_documento ?: 'Sin Documento' }}</strong>
+                    </td>
+                    <td style="width: 24%; text-align: right;">
+                        <span class="muted">IVA:</span>
+                        <strong>{{ $venta->isFacturaA() ? 'Resp. Inscripto' : 'Cons. Final' }}</strong>
                     </td>
                 </tr>
             </table>
@@ -146,30 +154,35 @@
         <table class="items-table">
             <thead>
                 <tr>
-                    <th style="width: 6%;">#</th>
-                    <th style="width: 18%;">Código</th>
-                    <th style="width: 40%;">Descripción</th>
-                    <th style="width: 10%;" class="text-center">Cant.</th>
-                    <th style="width: 13%;" class="text-right">P. Unit.</th>
-                    <th style="width: 13%;" class="text-right">Subtotal</th>
+                    <th style="width: 5%;">#</th>
+                    <th style="width: 17%;">Código</th>
+                    <th style="width: 46%;">Descripción</th>
+                    <th style="width: 8%;" class="text-center">Cant.</th>
+                    <th style="width: 12%;" class="text-right">P. Unit.</th>
+                    <th style="width: 12%;" class="text-right">Subtotal</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach($venta->items as $idx => $item)
+                    @php
+                        $cVal = (float) $item->cantidad;
+                        $cFmt = (abs($cVal - round($cVal)) < 0.001) ? number_format($cVal, 0, ',', '.') : number_format($cVal, 2, ',', '.');
+                    @endphp
                     <tr>
                         <td class="mono muted">{{ $idx + 1 }}</td>
                         <td class="mono muted">{{ $item->codigo_producto ?? '-' }}</td>
                         <td style="font-weight: bold;">{{ $item->descripcion }}</td>
-                        <td class="mono text-center">{{ number_format((float) $item->cantidad, 2, ',', '.') }}</td>
-                        <td class="mono text-right">$ {{ number_format((float) $item->precio_unitario, 2, ',', '.') }}</td>
-                        <td class="mono text-right" style="font-weight: bold;">$ {{ number_format((float) $item->subtotal, 2, ',', '.') }}</td>
+                        <td class="mono text-center">{{ $cFmt }}</td>
+                        <td class="mono text-right">${{ number_format((float) $item->precio_unitario, 2, ',', '.') }}</td>
+                        <td class="mono text-right" style="font-weight: bold;">${{ number_format((float) $item->subtotal, 2, ',', '.') }}</td>
                     </tr>
                 @endforeach
             </tbody>
         </table>
 
+        <div class="footer-block">
         <!-- Medios de Pago & Totales -->
-        <table style="margin-top: 8px;">
+        <table style="margin-top: 6px;">
             <tr>
                 <td style="width: 52%; vertical-align: top; padding-right: 10px;">
                     <div><strong>Medio de Pago:</strong> {{ $venta->medio_pago_formateado }}</div>
@@ -230,26 +243,26 @@
                             <table>
                                 <tr>
                                     @if(!empty($qrDataUri))
-                                        <td style="width: 62px; vertical-align: middle;">
-                                            <img src="{{ $qrDataUri }}" alt="QR ARCA" style="width: 56px; height: 56px; border: 1px solid #cbd5e1; padding: 2px;">
+                                        <td style="width: 50px; vertical-align: middle;">
+                                            <img src="{{ $qrDataUri }}" alt="QR ARCA" style="width: 46px; height: 46px; border: 1px solid #cbd5e1; padding: 1px;">
                                         </td>
                                     @endif
                                     <td style="vertical-align: middle; padding-left: 4px;">
-                                        <div style="font-weight: bold; font-size: 9.5px;">ARCA / AFIP - Factura Electrónica</div>
-                                        <div class="muted">Comprobante Autorizado con Validez Fiscal Oficial</div>
-                                        <div class="muted mono">Régimen de Facturación RG 5003</div>
+                                        <div style="font-weight: bold; font-size: 8.5px;">ARCA / AFIP - Factura Electrónica</div>
+                                        <div class="muted">Comprobante Autorizado con Validez Fiscal Oficial • <span class="mono">RG 5003</span></div>
                                     </td>
                                 </tr>
                             </table>
                         </td>
                         <td style="width: 35%; text-align: right; vertical-align: middle;" class="mono">
-                            <div style="font-weight: bold; font-size: 9.5px;">CAE N°: {{ $venta->cae }}</div>
-                            <div class="muted">Fecha Vto. CAE: <strong>{{ $venta->cae_vencimiento ? $venta->cae_vencimiento->format('d/m/Y') : '-' }}</strong></div>
+                            <div style="font-weight: bold; font-size: 8.5px;">CAE N°: {{ $venta->cae }}</div>
+                            <div class="muted">Vto. CAE: <strong>{{ $venta->cae_vencimiento ? $venta->cae_vencimiento->format('d/m/Y') : '-' }}</strong></div>
                         </td>
                     </tr>
                 </table>
             </div>
         @endif
+        </div>
     </div>
 </body>
 </html>

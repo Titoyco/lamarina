@@ -13,18 +13,26 @@
             @if($formato === 'ticket')
                 size: 80mm auto;
                 margin: 0;
-            @elseif($formato === 'a5')
-                size: 210mm 148mm;
-                margin: 0;
             @else
-                size: A4 portrait;
-                margin: 0;
+                size: 210mm 148mm;
+                margin: 4mm 6mm;
             @endif
         }
         .a4-sheet {
             width: 100%;
             max-width: {{ request('embed') ? '100%' : '210mm' }};
             margin: 0 auto;
+        }
+        .factura-items thead {
+            display: table-header-group;
+        }
+        .factura-items tr {
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+        .factura-footer-block {
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
         @media print {
             .no-print { display: none !important; }
@@ -50,33 +58,21 @@
                 border: 0 !important;
                 box-shadow: none !important;
             }
-            @elseif($formato === 'a5')
-            .a4-sheet {
-                width: 100% !important;
-                max-width: none !important;
-                margin: 0 !important;
-                padding: 4mm 6mm !important;
-            }
-            .a4-ejemplar {
-                width: 100% !important;
-                max-width: none !important;
-                padding: 3.5mm 5mm !important;
-                break-inside: avoid;
-                page-break-inside: avoid;
-            }
             @else
             .a4-sheet {
                 width: 100% !important;
                 max-width: none !important;
                 margin: 0 !important;
-                padding: 8mm 10mm !important;
+                padding: 0 !important;
             }
             .a4-ejemplar {
                 width: 100% !important;
                 max-width: none !important;
-                padding: 5mm 6mm !important;
-                break-inside: avoid;
-                page-break-inside: avoid;
+                padding: 1mm 1.5mm !important;
+                border: 0 !important;
+                border-radius: 0 !important;
+                box-shadow: none !important;
+                min-height: 0 !important;
             }
             @endif
             .page-break { page-break-after: always; }
@@ -107,12 +103,9 @@
                 🖨️ Ticket 80mm
             </a>
             <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a5']) }}" 
-               class="text-xs font-bold py-1 px-2.5 rounded-lg {{ $formato === 'a5' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700' }}">
-                📄 Media A4 (A5 Orig.)
-            </a>
-            <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a4']) }}" 
-               class="text-xs font-bold py-1 px-2.5 rounded-lg {{ $formato === 'a4' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700' }}">
-                📄 Hoja A4
+               class="text-xs font-bold py-1 px-2.5 rounded-lg {{ $formato !== 'ticket' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700' }}"
+               title="Media hoja A4 (210×148 mm) — Solo Original">
+                📄 Media A4 (Solo Orig.)
             </a>
 
             <button onclick="window.print()" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs py-1.5 px-4 rounded-lg shadow transition uppercase flex items-center space-x-1">
@@ -318,151 +311,168 @@
 
     @else
         <!-- ============================================================== -->
-        <!-- FORMATO HOJA A4 (ORIG+DUPL) O MEDIA A4 / A5 HORIZONTAL (ORIG)  -->
+        <!-- FORMATO MEDIA HOJA A4 (210×148mm / A5 HORIZONTAL - SOLO ORIG.) -->
+        <!-- Optimizado para 10-14 renglones en 1 página y salto automático -->
+        <!-- a página 2 (repitiendo encabezados) si supera media hoja A4.   -->
         <!-- ============================================================== -->
-        @php
-            $esMediaA4 = ($formato === 'a5');
-            $ejemplares = $esMediaA4 ? ['ORIGINAL (Cliente)'] : ['ORIGINAL (Cliente)', 'DUPLICADO (Comercio)'];
-        @endphp
-        <div class="a4-sheet {{ $esMediaA4 ? 'space-y-0' : 'space-y-5 print:space-y-3' }}">
-            @foreach($ejemplares as $index => $ejemplar)
-                <div class="a4-ejemplar w-full bg-white border-2 border-slate-300 rounded-lg {{ $esMediaA4 ? 'p-3.5' : 'p-5' }} shadow-sm print:border-slate-400 print:shadow-none {{ $index > 0 ? 'border-dashed pt-4' : '' }}">
-                    
-                    <!-- Encabezado de Factura A4 -->
-                    <div class="flex justify-between items-start border-b-2 border-slate-800 pb-3">
-                        <div class="w-1/2 space-y-0.5">
-                            <h1 class="text-2xl font-black tracking-wider uppercase text-slate-900">{{ $venta->sucursal?->nombre_fantasia ?: 'LA MARINA' }}</h1>
-                            <p class="text-xs font-bold text-slate-800 uppercase">{{ $venta->sucursal?->razon_social ?: 'Tiendas la Marina SAS' }}</p>
-                            <p class="text-[11px] text-slate-600">CUIT: <span class="font-mono font-bold">{{ $venta->sucursal?->cuit ?: '30-71699602-2' }}</span> • {{ $venta->sucursal?->condicion_iva ?: 'IVA Responsable Inscripto' }}</p>
+        <div class="a4-sheet">
+            <div class="a4-ejemplar w-full bg-white border border-slate-300 rounded-lg p-3 shadow-sm min-h-[140mm]">
+
+                <!-- Encabezado Compacto -->
+                <div class="flex justify-between items-start gap-2 border-b-[1.5px] border-slate-800 pb-1.5">
+                    <div class="w-[46%] leading-tight space-y-0.5">
+                        <div class="flex items-baseline gap-1.5 flex-wrap">
+                            <h1 class="text-base font-black tracking-wide uppercase text-slate-900 leading-none">{{ $venta->sucursal?->nombre_fantasia ?: 'LA MARINA' }}</h1>
+                            <span class="text-[9.5px] font-bold text-slate-700 uppercase">{{ $venta->sucursal?->razon_social ?: 'Tiendas la Marina SAS' }}</span>
+                        </div>
+                        <p class="text-[9px] text-slate-700">
+                            CUIT: <span class="font-mono font-bold">{{ $venta->sucursal?->cuit ?: '30-71699602-2' }}</span>
+                            • {{ $venta->sucursal?->condicion_iva ?: 'IVA Resp. Inscripto' }}
                             @if($venta->sucursal?->ingresos_brutos)
-                                <p class="text-[10px] text-slate-500">Ingresos Brutos: {{ $venta->sucursal->ingresos_brutos }}</p>
+                                • IIBB: {{ $venta->sucursal->ingresos_brutos }}
                             @endif
-                            @if($venta->sucursal?->domicilio_fiscal)
-                                <p class="text-[10px] text-slate-500">Domicilio Fiscal: {{ $venta->sucursal->domicilio_fiscal }}</p>
-                            @endif
-                            <div class="pt-1 text-[11px] text-slate-700">
-                                <span class="font-bold">Sucursal de Emisión:</span> {{ $venta->sucursal?->nombre }}
-                                @if($venta->sucursal?->direccion)
-                                    — <span class="font-semibold">{{ $venta->sucursal->direccion }}</span>
-                                @endif
-                            </div>
-                            <div class="text-[10px] text-slate-500 flex flex-wrap gap-x-2">
-                                @if($venta->sucursal?->telefono)
-                                    <span>Tel: {{ $venta->sucursal->telefono }}</span>
-                                @endif
-                                @if($venta->sucursal?->email)
-                                    <span>Email: {{ $venta->sucursal->email }}</span>
-                                @endif
-                                <span>Web: <strong class="text-slate-700">{{ $venta->sucursal?->pagina_web ?: 'www.tiendaslamarina.com.ar' }}</strong></span>
-                            </div>
-                        </div>
+                        </p>
+                        @if($venta->sucursal?->domicilio_fiscal)
+                            <p class="text-[8.5px] text-slate-500">Dom. Fiscal: {{ $venta->sucursal->domicilio_fiscal }}</p>
+                        @endif
+                        <p class="text-[8.5px] text-slate-700">
+                            <span class="font-bold">{{ $venta->sucursal?->nombre }}</span>@if($venta->sucursal?->direccion) — {{ $venta->sucursal->direccion }}@endif
+                            @if($venta->sucursal?->telefono) • Tel: {{ $venta->sucursal->telefono }}@endif
+                            • <span class="text-slate-600">{{ $venta->sucursal?->pagina_web ?: 'www.tiendaslamarina.com.ar' }}</span>
+                        </p>
+                    </div>
 
-                        <!-- Letra Comprobante Centrada -->
-                        <div class="w-16 h-16 border-2 border-slate-800 rounded flex flex-col items-center justify-center bg-slate-50">
-                            <span class="text-2xl font-black text-slate-900 leading-none">{{ $venta->letra_comprobante }}</span>
-                            <span class="text-[8px] font-bold text-slate-600 uppercase">
-                                @if($venta->isFacturaA()) Cód. 01
-                                @elseif($venta->isFacturaB()) Cód. 06
-                                @elseif($venta->isFacturaC()) Cód. 11
-                                @elseif($venta->isRemito()) REM
-                                @elseif($venta->isPresupuesto()) PRE
-                                @elseif($venta->isNotaCredito()) NC
-                                @else DOC
-                                @endif
+                    <!-- Letra Comprobante Centrada -->
+                    <div class="w-11 h-11 shrink-0 border-2 border-slate-800 rounded flex flex-col items-center justify-center bg-slate-50">
+                        <span class="text-xl font-black text-slate-900 leading-none">{{ $venta->letra_comprobante }}</span>
+                        <span class="text-[7px] font-bold text-slate-600 uppercase leading-none mt-0.5">
+                            @if($venta->isFacturaA()) Cód. 01
+                            @elseif($venta->isFacturaB()) Cód. 06
+                            @elseif($venta->isFacturaC()) Cód. 11
+                            @elseif($venta->isRemito()) REM
+                            @elseif($venta->isPresupuesto()) PRE
+                            @elseif($venta->isNotaCredito()) NC
+                            @else DOC
+                            @endif
+                        </span>
+                    </div>
+
+                    <!-- Número y Ejemplar (Solo Original) -->
+                    <div class="w-[44%] text-right leading-tight space-y-0.5">
+                        <div class="flex items-center justify-end gap-1.5">
+                            <span class="text-[8px] font-black uppercase text-slate-500 tracking-wide">ORIGINAL (CLIENTE)</span>
+                            <span class="text-sm font-black font-mono text-slate-900 leading-none">{{ strtoupper($venta->tipo_comprobante_nombre) }}</span>
+                        </div>
+                        <p class="text-xs font-mono font-bold text-indigo-700 leading-none">N° {{ $venta->comprobante }}</p>
+                        @if($venta->isPresupuesto())
+                            <span class="inline-block text-[8px] font-bold text-purple-800 bg-purple-50 border border-purple-300 px-1.5 py-0 rounded">
+                                Presupuesto / Cotización — No válido como factura
                             </span>
-                        </div>
-
-                        <!-- Número y Ejemplar -->
-                        <div class="w-1/2 text-right">
-                            <span class="text-[10px] font-black uppercase text-slate-500 block">{{ $ejemplar }}</span>
-                            <h2 class="text-lg font-black font-mono text-slate-900">{{ strtoupper($venta->tipo_comprobante_nombre) }}</h2>
-                            <p class="text-xs font-mono font-bold text-indigo-700">N° {{ $venta->comprobante }}</p>
-                            @if($venta->isPresupuesto())
-                                <span class="inline-block text-[9px] font-bold text-purple-800 bg-purple-50 border border-purple-300 px-1.5 py-0.5 rounded mt-0.5">
-                                    Presupuesto / Cotización - Documento no válido como factura
-                                </span>
-                            @elseif($venta->isRemito())
-                                <span class="inline-block text-[9px] font-bold text-amber-800 bg-amber-50 border border-amber-300 px-1.5 py-0.5 rounded mt-0.5">
-                                    Remito de Entrega - Documento no válido como factura
-                                </span>
-                            @elseif($venta->esExentoIva())
-                                <span class="inline-block text-[9px] font-bold text-teal-800 bg-teal-50 border border-teal-300 px-1.5 py-0.5 rounded mt-0.5">
-                                    Operación Exenta de IVA - Ley 19.640 (AAE)
-                                </span>
-                            @endif
-                            <p class="text-[10px] text-slate-600">Fecha: {{ $venta->fecha ? $venta->fecha->format('d/m/Y H:i') : '-' }} hs</p>
-                            <p class="text-[10px] text-slate-500">P.Venta: {{ str_pad($venta->punto_venta, 5, '0', STR_PAD_LEFT) }}</p>
-                        </div>
+                        @elseif($venta->isRemito())
+                            <span class="inline-block text-[8px] font-bold text-amber-800 bg-amber-50 border border-amber-300 px-1.5 py-0 rounded">
+                                Remito de Entrega — No válido como factura
+                            </span>
+                        @elseif($venta->esExentoIva())
+                            <span class="inline-block text-[8px] font-bold text-teal-800 bg-teal-50 border border-teal-300 px-1.5 py-0 rounded">
+                                Operación Exenta de IVA — Ley 19.640 (AAE)
+                            </span>
+                        @endif
+                        <p class="text-[9px] text-slate-600">
+                            Fecha: <strong>{{ $venta->fecha ? $venta->fecha->format('d/m/Y H:i') : '-' }} hs</strong>
+                            • P.V.: <span class="font-mono">{{ str_pad((string) $venta->punto_venta, 5, '0', STR_PAD_LEFT) }}</span>
+                        </p>
                     </div>
+                </div>
 
-                    <!-- Datos del Cliente -->
-                    <div class="my-3 p-2.5 bg-slate-50 rounded border border-slate-200 grid grid-cols-2 gap-2 text-xs">
-                        <div>
-                            <span class="text-[10px] text-slate-400 font-bold block uppercase">Cliente:</span>
-                            <span class="font-bold uppercase text-slate-900">{{ $venta->cliente_nombre }}</span>
-                        </div>
-                        <div>
-                            <span class="text-[10px] text-slate-400 font-bold block uppercase">DNI / Documento:</span>
-                            <span class="font-mono font-bold">{{ $venta->cliente_documento ?: 'Sin Documento' }}</span>
-                        </div>
+                <!-- Datos del Cliente (1 sola línea compacta) -->
+                <div class="my-1.5 px-2 py-1 bg-slate-50 rounded border border-slate-200 flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 text-[10px] leading-tight">
+                    <div>
+                        <span class="text-[8.5px] text-slate-500 font-bold uppercase mr-1">Cliente:</span>
+                        <span class="font-bold uppercase text-slate-900">{{ $venta->cliente_nombre }}</span>
                     </div>
+                    <div>
+                        <span class="text-[8.5px] text-slate-500 font-bold uppercase mr-1">{{ $venta->isFacturaA() ? 'CUIT:' : 'DNI / CUIT:' }}</span>
+                        <span class="font-mono font-bold text-slate-900">{{ $venta->cliente_documento ?: 'Sin Documento' }}</span>
+                    </div>
+                    <div>
+                        <span class="text-[8.5px] text-slate-500 font-bold uppercase mr-1">Cond. IVA:</span>
+                        <span class="font-semibold text-slate-800">{{ $venta->isFacturaA() ? 'Resp. Inscripto' : 'Consumidor Final' }}</span>
+                    </div>
+                </div>
 
-                    <!-- Tabla de Artículos A4 -->
-                    <table class="w-full text-left text-xs my-3 border border-slate-300">
-                        <thead class="bg-slate-100 text-[10px] uppercase font-bold text-slate-700 border-b border-slate-300">
+                <!-- Tabla Compacta de Artículos (repite thead si pasa a página 2) -->
+                <table class="factura-items w-full text-left text-[9.5px] leading-tight my-1 border border-slate-300 border-collapse">
+                    <thead class="bg-slate-100 text-[8.5px] uppercase font-bold text-slate-700 border-b border-slate-300">
+                        <tr>
+                            <th class="py-1 px-1.5 w-7 text-center">#</th>
+                            <th class="py-1 px-1.5 w-24">Código</th>
+                            <th class="py-1 px-1.5">Descripción</th>
+                            <th class="py-1 px-1.5 text-center w-12">Cant.</th>
+                            <th class="py-1 px-1.5 text-right w-20">P. Unit.</th>
+                            <th class="py-1 px-1.5 text-right w-22">Subtotal</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-200">
+                        @foreach($venta->items as $i => $item)
+                            @php
+                                $cantFloat = (float) $item->cantidad;
+                                $cantFmt = (abs($cantFloat - round($cantFloat)) < 0.001)
+                                    ? number_format($cantFloat, 0, ',', '.')
+                                    : number_format($cantFloat, 2, ',', '.');
+                            @endphp
                             <tr>
-                                <th class="py-1.5 px-2 w-12 text-center">#</th>
-                                <th class="py-1.5 px-2 w-28">Código</th>
-                                <th class="py-1.5 px-2">Descripción</th>
-                                <th class="py-1.5 px-2 text-center w-20">Cantidad</th>
-                                <th class="py-1.5 px-2 text-right w-24">P. Unitario</th>
-                                <th class="py-1.5 px-2 text-right w-24">Subtotal</th>
+                                <td class="py-[2.5px] px-1.5 text-center font-mono text-slate-400 text-[8.5px]">{{ $i + 1 }}</td>
+                                <td class="py-[2.5px] px-1.5 font-mono text-slate-600 text-[9px] whitespace-nowrap">{{ $item->codigo_producto ?? '-' }}</td>
+                                <td class="py-[2.5px] px-1.5 font-semibold text-slate-900">
+                                    {{ $item->descripcion }}
+                                    @if((float)$item->descuento > 0 || (float)$item->descuento_porcentaje > 0)
+                                        <span class="text-[8px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-300 px-1 rounded ml-1 whitespace-nowrap">
+                                            @if((float)$item->descuento_porcentaje >= 100 || (float)$item->subtotal <= 0)
+                                                2x1 100% BONIF.
+                                            @else
+                                                -{{ number_format((float)$item->descuento_porcentaje, 0) }}% (-${{ number_format((float)$item->descuento, 2, ',', '.') }})
+                                            @endif
+                                        </span>
+                                    @endif
+                                </td>
+                                <td class="py-[2.5px] px-1.5 text-center font-mono font-bold whitespace-nowrap">{{ $cantFmt }}</td>
+                                <td class="py-[2.5px] px-1.5 text-right font-mono whitespace-nowrap">${{ number_format((float)$item->precio_unitario, 2, ',', '.') }}</td>
+                                <td class="py-[2.5px] px-1.5 text-right font-mono font-bold whitespace-nowrap">
+                                    @if((float)$item->subtotal <= 0 && ((float)$item->descuento > 0 || (float)$item->descuento_porcentaje >= 100))
+                                        <span class="text-emerald-700">$ 0,00</span>
+                                    @else
+                                        ${{ number_format((float)$item->subtotal, 2, ',', '.') }}
+                                    @endif
+                                </td>
                             </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-200">
-                            @foreach($venta->items as $i => $item)
-                                <tr>
-                                    <td class="py-1 px-2 text-center font-mono text-slate-400 text-[10px]">{{ $i + 1 }}</td>
-                                    <td class="py-1 px-2 font-mono text-slate-600">{{ $item->codigo_producto ?? '-' }}</td>
-                                    <td class="py-1 px-2 font-bold">
-                                        {{ $item->descripcion }}
-                                        @if((float)$item->descuento > 0 || (float)$item->descuento_porcentaje > 0)
-                                            <span class="text-[9px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-300 px-1 py-0.2 rounded ml-1">
-                                                @if((float)$item->descuento_porcentaje >= 100 || (float)$item->subtotal <= 0)
-                                                    PROMO 2x1 (100% BONIF.)
-                                                @else
-                                                    DESC -{{ number_format((float)$item->descuento_porcentaje, 0) }}% (-${{ number_format((float)$item->descuento, 2, ',', '.') }})
-                                                @endif
-                                            </span>
-                                        @endif
-                                    </td>
-                                    <td class="py-1 px-2 text-center font-mono font-bold">{{ number_format((float)$item->cantidad, 2, ',', '.') }}</td>
-                                    <td class="py-1 px-2 text-right font-mono">${{ number_format((float)$item->precio_unitario, 2, ',', '.') }}</td>
-                                    <td class="py-1 px-2 text-right font-mono font-bold">
-                                        @if((float)$item->subtotal <= 0 && ((float)$item->descuento > 0 || (float)$item->descuento_porcentaje >= 100))
-                                            <span class="text-emerald-700">$ 0,00</span>
-                                        @else
-                                            ${{ number_format((float)$item->subtotal, 2, ',', '.') }}
-                                        @endif
-                                    </td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
+                        @endforeach
+                    </tbody>
+                </table>
 
-                    <!-- Pie y Totales A4 -->
-                    <div class="flex justify-between items-start pt-2 border-t border-slate-300 text-xs">
-                        <div class="space-y-1 w-1/2">
+                <!-- Bloque indivisible de Totales + Pago + CAE/QR -->
+                <div class="factura-footer-block">
+                    <!-- Pie y Totales -->
+                    <div class="flex justify-between items-start gap-3 pt-1.5 mt-1 border-t border-slate-300 text-[10px] leading-tight">
+                        <div class="w-[54%] space-y-1">
                             <div><strong>Medio de Pago:</strong> {{ $venta->medio_pago_formateado }}</div>
                             @if($venta->credito)
-                                <div class="p-2 bg-indigo-50 border border-indigo-200 rounded text-[11px] space-y-0.5">
-                                    <div><strong>Crédito Asignado:</strong> {{ $venta->credito->full_identificador }}</div>
-                                    <div><strong>Plan:</strong> {{ $venta->cuotas_credito }} cuota(s) de ${{ number_format((float)$venta->valor_cuota_credito, 2, ',', '.') }}</div>
+                                <div class="px-2 py-1 bg-indigo-50 border border-indigo-200 rounded text-[9px] flex flex-wrap gap-x-3">
+                                    <span><strong>Crédito:</strong> {{ $venta->credito->full_identificador }}</span>
+                                    <span><strong>Plan:</strong> {{ $venta->cuotas_credito }} cuota(s) de ${{ number_format((float)$venta->valor_cuota_credito, 2, ',', '.') }}</span>
+                                </div>
+                                <div class="pt-3 flex items-center gap-2 text-[8.5px] text-slate-600">
+                                    <span class="font-bold uppercase whitespace-nowrap">Firma Titular:</span>
+                                    <span class="border-b border-slate-600 flex-1 max-w-[180px]">&nbsp;</span>
+                                </div>
+                            @elseif($venta->isRemito())
+                                <div class="pt-3 flex items-center gap-4 text-[8.5px] text-slate-600">
+                                    <span class="flex-1 border-b border-slate-500 pb-0.5 text-center uppercase font-bold">Entregó</span>
+                                    <span class="flex-1 border-b border-slate-500 pb-0.5 text-center uppercase font-bold">Recibí Conforme (Firma y DNI)</span>
                                 </div>
                             @endif
                         </div>
 
-                        <div class="w-1/2 space-y-1 text-right font-mono text-xs">
+                        <div class="w-[44%] space-y-0.5 text-right font-mono text-[9.5px]">
                             @if($venta->esExentoIva())
                                 <div class="flex justify-between text-slate-600">
                                     <span>Op. Exentas (Ley 19.640):</span>
@@ -493,59 +503,38 @@
                                     <span>-${{ number_format((float)$venta->descuento, 2, ',', '.') }}</span>
                                 </div>
                             @endif
-                            <div class="flex justify-between text-base font-black border-t border-slate-800 pt-1 text-slate-900">
+                            <div class="flex justify-between text-sm font-black border-t border-slate-800 pt-0.5 text-slate-900">
                                 <span>TOTAL:</span>
                                 <span>${{ number_format((float)$venta->total, 2, ',', '.') }}</span>
                             </div>
                         </div>
                     </div>
 
-                    @if($venta->credito)
-                        <div class="{{ $esMediaA4 ? 'mt-3 pt-2' : 'mt-8 pt-4' }} border-t border-dashed border-slate-400 flex justify-end">
-                            <div class="w-64 text-center">
-                                <div class="border-b border-slate-600 mb-1"></div>
-                                <span class="text-[10px] font-bold uppercase text-slate-600">Firma del Titular / Deudor</span>
-                            </div>
-                        </div>
-                    @elseif($venta->isRemito())
-                        <div class="{{ $esMediaA4 ? 'mt-3 pt-2' : 'mt-8 pt-4' }} border-t border-dashed border-slate-400 flex justify-between">
-                            <div class="w-64 text-center">
-                                <div class="border-b border-slate-600 mb-1"></div>
-                                <span class="text-[10px] font-bold uppercase text-slate-600">Entregó (Despacho / Depósito)</span>
-                            </div>
-                            <div class="w-64 text-center">
-                                <div class="border-b border-slate-600 mb-1"></div>
-                                <span class="text-[10px] font-bold uppercase text-slate-600">Recibí Conforme (Firma y DNI)</span>
-                            </div>
-                        </div>
-                    @endif
-
                     @if($venta->cae)
-                        <div class="{{ $esMediaA4 ? 'mt-2 pt-2' : 'mt-3 pt-2.5' }} border-t-2 border-slate-800 flex items-center justify-between">
-                            <div class="flex items-center gap-3">
+                        <div class="mt-1.5 pt-1.5 border-t-[1.5px] border-slate-800 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
                                 @if($venta->afip_qr)
-                                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=130x130&data={{ urlencode($venta->afip_qr) }}"
-                                         alt="QR ARCA" class="{{ $esMediaA4 ? 'w-16 h-16' : 'w-20 h-20' }} border border-slate-300 p-1 rounded">
+                                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=110x110&data={{ urlencode($venta->afip_qr) }}"
+                                         alt="QR ARCA" class="w-12 h-12 border border-slate-300 p-0.5 rounded shrink-0">
                                 @endif
-                                <div class="text-xs space-y-0.5">
-                                    <div class="font-black text-slate-900 tracking-wider">ARCA / AFIP - Factura Electrónica</div>
-                                    <div class="text-[10px] text-slate-500">Comprobante Autorizado con Validez Fiscal Oficial</div>
-                                    <div class="text-[10px] font-mono text-slate-700">Régimen de Facturación RG 5003</div>
+                                <div class="leading-tight space-y-0.5">
+                                    <div class="text-[10px] font-black text-slate-900 tracking-wide">ARCA / AFIP - Factura Electrónica</div>
+                                    <div class="text-[8.5px] text-slate-600">Comprobante Autorizado con Validez Fiscal Oficial • <span class="font-mono">RG 5003</span></div>
                                 </div>
                             </div>
-                            <div class="text-right font-mono space-y-1">
-                                <div class="text-xs font-bold text-slate-800">
-                                    <span class="text-slate-500 uppercase font-sans text-[10px]">CAE N°:</span> {{ $venta->cae }}
+                            <div class="text-right font-mono leading-tight space-y-0.5 shrink-0">
+                                <div class="text-[10px] font-bold text-slate-900">
+                                    <span class="text-slate-500 uppercase font-sans text-[8.5px]">CAE N°:</span> {{ $venta->cae }}
                                 </div>
-                                <div class="text-xs font-semibold text-slate-700">
-                                    <span class="text-slate-500 uppercase font-sans text-[10px]">Fecha Vto. CAE:</span> {{ $venta->cae_vencimiento ? $venta->cae_vencimiento->format('d/m/Y') : '' }}
+                                <div class="text-[9.5px] font-semibold text-slate-700">
+                                    <span class="text-slate-500 uppercase font-sans text-[8.5px]">Vto. CAE:</span> {{ $venta->cae_vencimiento ? $venta->cae_vencimiento->format('d/m/Y') : '' }}
                                 </div>
                             </div>
                         </div>
                     @endif
-
                 </div>
-            @endforeach
+
+            </div>
         </div>
     @endif
 

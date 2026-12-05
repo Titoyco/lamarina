@@ -353,13 +353,9 @@
                 @endif
 
                 <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a5']) }}" target="_blank"
-                   class="bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap">
-                    <span>📄 Media A4 (A5)</span>
-                </a>
-
-                <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a4']) }}" target="_blank"
-                   class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap">
-                    <span>📄 Imprimir A4</span>
+                   class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap"
+                   title="Imprimir Factura en Media Hoja A4 (210×148 mm — Solo Original)">
+                    <span>📄 Imprimir Media A4</span>
                 </a>
 
                 <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'ticket']) }}" target="_blank"
