@@ -224,6 +224,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/ventas/{venta}/anular', [\App\Http\Controllers\VentaController::class, 'anular'])->name('ventas.anular');
     Route::post('/ventas/{venta}/devolver', [\App\Http\Controllers\VentaController::class, 'devolver'])->name('ventas.devolver');
     Route::post('/ventas/{venta}/cambiar-medio-pago', [\App\Http\Controllers\VentaController::class, 'cambiarMedioPago'])->name('ventas.cambiar-medio-pago');
+    Route::post('/ventas/{venta}/reasignar-facturar-arca', [\App\Http\Controllers\VentaController::class, 'reasignarYFacturarArca'])->name('ventas.reasignar-facturar-arca');
     Route::post('/ventas/{venta}/enviar-email', [\App\Http\Controllers\VentaController::class, 'enviarEmail'])->name('ventas.enviar-email');
     Route::post('/ventas/{venta}/facturar-remito', [\App\Http\Controllers\VentaController::class, 'facturarRemito'])->name('ventas.facturar-remito');
 

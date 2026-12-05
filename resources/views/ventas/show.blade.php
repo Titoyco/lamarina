@@ -38,6 +38,13 @@
         ? $venta->credito->cuotas->contains(fn($c) => (float) $c->entrego > 0)
         : false;
     $cajaCerrada = ($venta->cajaSesion && $venta->cajaSesion->estado === 'cerrada');
+    $puedeReasignarArca = ($venta->estado === 'completada' && $venta->isFiscal() && !$venta->isNotaCredito() && empty($venta->cae));
+    $sucursalActivaId = config('app.sucursal_activa.id') ?? null;
+    $pvArcaLista = $puntosVentaArca ?? collect();
+    $pvArcaDefault = $pvArcaLista->first(fn($p) => (int) $p->id_sucursal === (int) $sucursalActivaId)
+        ?? $pvArcaLista->first(fn($p) => (int) $p->id_sucursal !== (int) $venta->id_sucursal)
+        ?? $pvArcaLista->first();
+    $pvArcaDefaultId = $pvArcaDefault ? (int) $pvArcaDefault->id : '';
 @endphp
 
 <x-app-layout>
@@ -46,6 +53,12 @@
         motivoAnulacion: '',
         modalEnviarEmail: false,
         emailDestinoShow: @js($venta->cliente?->email ?? ''),
+        modalReasignarArca: false,
+        raPvId: '{{ $pvArcaDefaultId }}',
+        raTipoCbte: '{{ in_array($venta->tipo_comprobante, ['FACTURA_A', 'FACTURA_B', 'FACTURA_C'], true) ? $venta->tipo_comprobante : 'FACTURA_B' }}',
+        raMoverStock: true,
+        raMotivo: '',
+        raEnviando: false,
         modalCambiarPago: false,
         cpMedio: '{{ $venta->medio_pago && $venta->medio_pago !== 'multipago' ? $venta->medio_pago : 'efectivo' }}',
         cpCuotas: {{ (int) ($venta->cuotas_credito ?: 1) }},
@@ -358,6 +371,14 @@
                         class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap cursor-pointer">
                     <span>📧 Enviar por Mail</span>
                 </button>
+
+                @if($puedeReasignarArca)
+                    <button type="button" @click="modalReasignarArca = true"
+                            class="bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap cursor-pointer"
+                            title="Cambiar la sucursal / punto de venta y emitir esta factura ante ARCA (WSFE)">
+                        <span>🏛️ Cambiar Sucursal / Facturar en ARCA</span>
+                    </button>
+                @endif
 
                 @if($venta->tipo_emision !== 'arca_wsfe')
                     <button type="button" @click="enviarAHasar()"
@@ -1234,6 +1255,99 @@
                         </button>
                     </div>
                 </form>
+            </div>
+        </div>
+        @endif
+
+        <!-- Modal Reasignar Sucursal / Facturar en ARCA -->
+        @if($puedeReasignarArca)
+        <div x-show="modalReasignarArca"
+             class="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+             x-cloak>
+            <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4"
+                 @click.away="if (!raEnviando) modalReasignarArca = false">
+                <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
+                    <h3 class="text-base font-black text-teal-700 dark:text-teal-400 uppercase flex items-center gap-2">
+                        <span>🏛️ Cambiar Sucursal y Facturar en ARCA</span>
+                    </h3>
+                    <button type="button" @click="if (!raEnviando) modalReasignarArca = false" class="text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
+                </div>
+
+                <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-100 space-y-1">
+                    <div class="font-bold">Comprobante actual sin CAE: <span class="font-mono">#{{ $venta->comprobante }}</span></div>
+                    <div>Sucursal actual: <strong>{{ $venta->sucursal?->nombre ?? '-' }}</strong> • Emisión actual: <strong>{{ $venta->tipo_emision === 'fiscal_hasar' ? 'Hasar 2G' : ($venta->tipo_emision ?: 'Sin emisión') }}</strong> • Total: <strong class="font-mono">$ {{ number_format((float) $venta->total, 2, ',', '.') }}</strong></div>
+                    <p class="text-[11px] opacity-90 pt-0.5">
+                        Al confirmar, la venta pasará al Punto de Venta ARCA elegido, se solicitará el <strong>CAE oficial</strong> en ARCA, se actualizará la caja de la sucursal y (si corresponde) se moverá el stock y el crédito asociado. Si ARCA rechaza la solicitud, no se modificará nada.
+                    </p>
+                </div>
+
+                @if($pvArcaLista->isEmpty())
+                    <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 font-semibold">
+                        No hay ningún Punto de Venta ARCA WSFE activo configurado en el sistema. Configuralo primero en <strong>Sistema → Puntos de Venta</strong>.
+                    </div>
+                @else
+                    <form action="{{ route('ventas.reasignar-facturar-arca', $venta->id) }}" method="POST" class="space-y-3.5" @submit="raEnviando = true">
+                        @csrf
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase mb-1">
+                                Sucursal y Punto de Venta ARCA destino:
+                            </label>
+                            <select name="id_punto_venta" x-model="raPvId" required
+                                    class="w-full text-xs py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 font-bold focus:ring-teal-500 focus:border-teal-500">
+                                @foreach($pvArcaLista as $pvOpt)
+                                    @php
+                                        $ambLabel = ($pvOpt->configuracion['ambiente'] ?? 'homologacion') === 'produccion' ? 'PRODUCCIÓN' : 'HOMOLOGACIÓN';
+                                    @endphp
+                                    <option value="{{ $pvOpt->id }}">
+                                        {{ $pvOpt->sucursal?->nombre ?? 'Sucursal' }} — PV {{ $pvOpt->numero_formateado }} ({{ $pvOpt->nombre }} · {{ $ambLabel }})
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase mb-1">
+                                Tipo de Comprobante ARCA:
+                            </label>
+                            <select name="tipo_comprobante" x-model="raTipoCbte" required
+                                    class="w-full text-xs py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 font-bold focus:ring-teal-500 focus:border-teal-500">
+                                <option value="FACTURA_B">Factura B (Consumidor Final / Exento)</option>
+                                <option value="FACTURA_A">Factura A (Responsable Inscripto con CUIT)</option>
+                                <option value="FACTURA_C">Factura C (Monotributo / Régimen Simplificado)</option>
+                            </select>
+                        </div>
+
+                        <label class="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer bg-slate-50 dark:bg-slate-900/60 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                            <input type="hidden" name="mover_stock" value="0">
+                            <input type="checkbox" name="mover_stock" value="1" x-model="raMoverStock" class="mt-0.5 rounded text-teal-600 focus:ring-teal-500">
+                            <span>
+                                <strong class="block">Transferir movimiento de stock a la sucursal destino</strong>
+                                <span class="text-[11px] text-slate-500 dark:text-slate-400">Devuelve los artículos al stock de {{ $venta->sucursal?->nombre ?? 'la sucursal origen' }} y los descuenta de la sucursal elegida arriba.</span>
+                            </span>
+                        </label>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase mb-1">
+                                Motivo (opcional):
+                            </label>
+                            <input type="text" name="motivo" x-model="raMotivo"
+                                   placeholder="Ej: Facturada por error en San Martín, corresponde a Antártida"
+                                   class="w-full text-xs py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">
+                        </div>
+
+                        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                            <button type="button" @click="modalReasignarArca = false" :disabled="raEnviando"
+                                    class="bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-700 dark:text-slate-200 font-bold text-xs py-2 px-4 rounded-lg uppercase cursor-pointer">
+                                Cancelar
+                            </button>
+                            <button type="submit" :disabled="raEnviando || !raPvId"
+                                    class="bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-black text-xs py-2 px-5 rounded-lg shadow uppercase cursor-pointer">
+                                <span x-show="!raEnviando">🏛️ Reasignar y Facturar en ARCA</span>
+                                <span x-show="raEnviando" x-cloak>⏳ Conectando con ARCA...</span>
+                            </button>
+                        </div>
+                    </form>
+                @endif
             </div>
         </div>
         @endif

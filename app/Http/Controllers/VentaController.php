@@ -1350,7 +1350,264 @@ class VentaController extends Controller
         $tasaInteresCredito = self::normalizarPorcentajeInteres($presentacionActiva);
         $primeraSinInteres = (bool) ($presentacionActiva?->primera_cuota_sin_interes ?? true);
 
-        return view('ventas.show', compact('venta', 'mediosPago', 'tasaInteresCredito', 'primeraSinInteres'));
+        // Puntos de venta ARCA WSFE activos (para reasignar sucursal y facturar comprobantes sin CAE)
+        $puntosVentaArca = PuntoVenta::with('sucursal')
+            ->where('activo', true)
+            ->where('tipo_emision', 'arca_wsfe')
+            ->orderBy('id_sucursal')
+            ->orderBy('numero')
+            ->get();
+
+        return view('ventas.show', compact(
+            'venta',
+            'mediosPago',
+            'tasaInteresCredito',
+            'primeraSinInteres',
+            'puntosVentaArca'
+        ));
+    }
+
+    /**
+     * Reasigna una venta fiscal que aún NO fue autorizada en ARCA (sin CAE, ej. quedó en Hasar
+     * o con una sucursal equivocada) a otra sucursal/Punto de Venta ARCA WSFE y la factura ante ARCA.
+     * Todo dentro de una transacción: si ARCA falla, no se modifica stock, caja ni sucursal.
+     */
+    public function reasignarYFacturarArca(Request $request, Venta $venta)
+    {
+        if ($venta->estado !== 'completada' || !$venta->isFiscal() || $venta->isNotaCredito()) {
+            return back()->with('error', 'Solo se pueden reasignar y facturar en ARCA ventas fiscales completadas.');
+        }
+
+        if (!empty($venta->cae)) {
+            return back()->with('error', "Esta venta ya posee CAE de ARCA ({$venta->cae}) y no puede volver a facturarse.");
+        }
+
+        $validated = $request->validate([
+            'id_punto_venta'   => 'required|integer|exists:puntos_venta,id',
+            'tipo_comprobante' => 'required|string|in:FACTURA_B,FACTURA_A,FACTURA_C',
+            'mover_stock'      => 'nullable|boolean',
+            'motivo'           => 'nullable|string|max:255',
+        ], [
+            'id_punto_venta.required' => 'Debe seleccionar un Punto de Venta ARCA de destino.',
+        ]);
+
+        $pvDestino = PuntoVenta::with('sucursal.provincia')->findOrFail($validated['id_punto_venta']);
+        if (!$pvDestino->activo || $pvDestino->tipo_emision !== 'arca_wsfe') {
+            return back()->with('error', 'El Punto de Venta seleccionado no está activo o no está configurado como ARCA WSFE.');
+        }
+
+        $nuevaSucursal = $pvDestino->sucursal;
+        if (!$nuevaSucursal) {
+            return back()->with('error', 'El Punto de Venta seleccionado no tiene una sucursal asociada.');
+        }
+
+        $tipoComprobante = $validated['tipo_comprobante'];
+        if ($tipoComprobante === 'FACTURA_A') {
+            $docNumerico = preg_replace('/\D/', '', (string) ($venta->cliente_documento ?? ''));
+            if (strlen($docNumerico) !== 11) {
+                return back()->with('error', 'Para emitir Factura A en ARCA el cliente debe tener un CUIT válido de 11 dígitos.');
+            }
+        }
+
+        $venta->load(['sucursal', 'puntoVenta', 'items.producto', 'credito.cuotas', 'cajaSesion']);
+
+        $sucursalOrigen = $venta->sucursal;
+        $cambiaSucursal = (int) $venta->id_sucursal !== (int) $nuevaSucursal->id;
+        $moverStock = $cambiaSucursal && $request->boolean('mover_stock', true);
+        $motivoTexto = trim((string) ($validated['motivo'] ?? '')) ?: 'Corrección de sucursal / punto de venta';
+
+        try {
+            $resultado = DB::transaction(function () use (
+                $venta,
+                $pvDestino,
+                $nuevaSucursal,
+                $sucursalOrigen,
+                $cambiaSucursal,
+                $moverStock,
+                $tipoComprobante,
+                $motivoTexto
+            ) {
+                $user = auth()->user();
+                $comprobanteAnterior = $venta->comprobante;
+                $sucOrigenNombre = $sucursalOrigen?->nombre ?? "Sucursal #{$venta->id_sucursal}";
+                $productosStockNegativo = [];
+
+                // 1. Transferir movimiento de stock de sucursal origen -> sucursal destino (si cambió de sucursal)
+                if ($moverStock) {
+                    foreach ($venta->items as $item) {
+                        if (!$item->descuenta_stock || !$item->id_producto) {
+                            continue;
+                        }
+                        $producto = $item->producto;
+                        if (!$producto || !$producto->controla_stock) {
+                            continue;
+                        }
+
+                        $cant = (float) $item->cantidad;
+                        if ($cant <= 0) {
+                            continue;
+                        }
+
+                        // 1a. Devolver stock a la sucursal original (ej: San Martín)
+                        $stockOrigRow = ProductoStock::firstOrCreate(
+                            ['producto_id' => $producto->id, 'sucursal_id' => $venta->id_sucursal],
+                            ['stock' => 0, 'precio_venta' => $producto->precio_venta]
+                        );
+                        $origAnt = (float) $stockOrigRow->stock;
+                        $origNue = round($origAnt + $cant, 2);
+                        $stockOrigRow->update(['stock' => $origNue]);
+
+                        ProductoMovimiento::create([
+                            'producto_id'      => $producto->id,
+                            'sucursal_id'      => $venta->id_sucursal,
+                            'tipo'             => 'ajuste_alta',
+                            'cantidad'         => $cant,
+                            'stock_anterior'   => $origAnt,
+                            'stock_nuevo'      => $origNue,
+                            'precio_costo'     => $producto->precio_costo ?? 0,
+                            'precio_venta'     => $item->precio_unitario,
+                            'usuario_id'       => $user?->id,
+                            'comprobante'      => $comprobanteAnterior,
+                            'motivo'           => "Reintegro por reasignación de venta #{$comprobanteAnterior} a {$nuevaSucursal->nombre}",
+                            'referencia_type'  => Venta::class,
+                            'referencia_id'    => $venta->id,
+                        ]);
+
+                        // 1b. Descontar stock en la sucursal destino (ej: Antártida)
+                        $stockDestRow = ProductoStock::firstOrCreate(
+                            ['producto_id' => $producto->id, 'sucursal_id' => $nuevaSucursal->id],
+                            ['stock' => 0, 'precio_venta' => $producto->precio_venta]
+                        );
+                        $destAnt = (float) $stockDestRow->stock;
+                        $destNue = round($destAnt - $cant, 2);
+                        $stockDestRow->update(['stock' => $destNue]);
+
+                        if ($destNue < 0) {
+                            $productosStockNegativo[] = "{$producto->descripcion} (quedó en {$destNue})";
+                        }
+
+                        ProductoMovimiento::create([
+                            'producto_id'      => $producto->id,
+                            'sucursal_id'      => $nuevaSucursal->id,
+                            'tipo'             => 'venta',
+                            'cantidad'         => -$cant,
+                            'stock_anterior'   => $destAnt,
+                            'stock_nuevo'      => $destNue,
+                            'precio_costo'     => $producto->precio_costo ?? 0,
+                            'precio_venta'     => $item->precio_unitario,
+                            'usuario_id'       => $user?->id,
+                            'comprobante'      => $comprobanteAnterior,
+                            'motivo'           => "Venta reasignada desde {$sucOrigenNombre} (#{$comprobanteAnterior})",
+                            'referencia_type'  => Venta::class,
+                            'referencia_id'    => $venta->id,
+                        ]);
+                    }
+                }
+
+                // 2. Re-vincular Caja Sesión si cambió de sucursal
+                $nuevaCajaId = $venta->id_caja_sesion;
+                $sinCajaAbiertaDestino = false;
+                if ($cambiaSucursal) {
+                    $cajaDestino = CajaSesion::activaParaSucursal($nuevaSucursal->id);
+                    if ($cajaDestino) {
+                        $nuevaCajaId = $cajaDestino->id;
+                    } else {
+                        $nuevaCajaId = null;
+                        $sinCajaAbiertaDestino = true;
+                    }
+                }
+
+                // 3. Si tiene Crédito Personal asociado y cambió de sucursal, mover el crédito a la nueva sucursal/lote
+                if ($cambiaSucursal && $venta->credito) {
+                    $credito = $venta->credito;
+                    $tieneEnvioBanco = $credito->cuotas()->whereNotNull('estado_bancario')->exists();
+                    if (!$tieneEnvioBanco) {
+                        $updateCred = ['id_sucursal' => $nuevaSucursal->id];
+                        $presDestino = Presentacion::activaParaSucursal($nuevaSucursal->id);
+                        if ($presDestino && is_null($presDestino->fecha_fin)) {
+                            $updateCred['id_presentacion'] = $presDestino->id;
+                        }
+                        $credito->update($updateCred);
+                    }
+                }
+
+                // 4. Actualizar datos base de sucursal y punto de venta antes de invocar a ARCA
+                // (ArcaWsfeService usa $venta->sucursal->isTdf() para determinar Exento Ley 19.640 vs IVA 21%)
+                $venta->update([
+                    'id_sucursal'      => $nuevaSucursal->id,
+                    'id_punto_venta'   => $pvDestino->id,
+                    'tipo_emision'     => 'arca_wsfe',
+                    'punto_venta'      => $pvDestino->numero,
+                    'tipo_comprobante' => $tipoComprobante,
+                    'id_caja_sesion'   => $nuevaCajaId,
+                ]);
+                $venta->setRelation('sucursal', $nuevaSucursal);
+                $venta->setRelation('puntoVenta', $pvDestino);
+
+                // 5. Emitir factura electrónica ante ARCA WSFE
+                $tipoCbteAfip = match ($tipoComprobante) {
+                    'FACTURA_A' => 1,
+                    'FACTURA_C' => 11,
+                    default     => 6,
+                };
+
+                $arcaService = app(ArcaWsfeService::class);
+                $resArca = $arcaService->emitirFactura($pvDestino, $venta, $tipoCbteAfip);
+
+                $nuevoComprobante = sprintf('%05d-%08d', $pvDestino->numero, $resArca['numero_factura']);
+
+                $trazaObs = "[Reasignada y Facturada en ARCA " . now()->format('d/m/Y H:i')
+                    . " por " . ($user?->name ?? 'Operador')
+                    . ": {$sucOrigenNombre} (#{$comprobanteAnterior}) → {$nuevaSucursal->nombre} PV {$pvDestino->numero_formateado} (#{$nuevoComprobante}, CAE {$resArca['cae']})"
+                    . " | Motivo: {$motivoTexto}]";
+
+                $datosFiscales = array_merge($resArca, [
+                    'reasignacion' => [
+                        'fecha'                => now()->toDateTimeString(),
+                        'usuario'              => $user?->name ?? 'Operador',
+                        'sucursal_origen_id'   => $sucursalOrigen?->id,
+                        'sucursal_origen'      => $sucOrigenNombre,
+                        'comprobante_anterior' => $comprobanteAnterior,
+                        'sucursal_destino_id'  => $nuevaSucursal->id,
+                        'sucursal_destino'     => $nuevaSucursal->nombre,
+                        'motivo'               => $motivoTexto,
+                    ],
+                ]);
+
+                $venta->update([
+                    'numero_factura'  => $resArca['numero_factura'],
+                    'comprobante'     => $nuevoComprobante,
+                    'cae'             => $resArca['cae'],
+                    'cae_vencimiento' => $resArca['cae_vencimiento'],
+                    'afip_qr'         => $resArca['afip_qr'],
+                    'datos_fiscales'  => $datosFiscales,
+                    'observaciones'   => trim(($venta->observaciones ? $venta->observaciones . ' | ' : '') . $trazaObs),
+                ]);
+
+                return [
+                    'comprobante'           => $nuevoComprobante,
+                    'cae'                   => $resArca['cae'],
+                    'sinCajaAbiertaDestino' => $sinCajaAbiertaDestino,
+                    'productosStockNegativo'=> $productosStockNegativo,
+                ];
+            });
+
+            $msg = "✅ Comprobante reasignado a {$nuevaSucursal->nombre} (PV {$pvDestino->numero_formateado}) y autorizado en ARCA como #{$resultado['comprobante']} (CAE: {$resultado['cae']}).";
+            if ($moverStock) {
+                $msg .= " Stock reintegrado en {$sucursalOrigen?->nombre} y descontado en {$nuevaSucursal->nombre}.";
+            }
+            if (!empty($resultado['sinCajaAbiertaDestino'])) {
+                $msg .= " Aviso: {$nuevaSucursal->nombre} no tenía una caja abierta en este momento, por lo que la venta quedó desvinculada de la caja de {$sucursalOrigen?->nombre}.";
+            }
+            if (!empty($resultado['productosStockNegativo'])) {
+                $msg .= " Revisar stock en {$nuevaSucursal->nombre}: " . implode(', ', $resultado['productosStockNegativo']) . ".";
+            }
+
+            return redirect()->route('ventas.show', $venta->id)->with('success', $msg);
+        } catch (\Throwable $e) {
+            Log::error("Error reasignando/facturando en ARCA venta #{$venta->id}: " . $e->getMessage());
+            return back()->with('error', 'No se pudo facturar en ARCA (no se modificó stock ni sucursal): ' . $e->getMessage());
+        }
     }
 
     /**
