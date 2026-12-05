@@ -468,6 +468,7 @@ por décadas, procesamiento de rendiciones y reversas ACE/R10/R02, imputación e
 | GET | `/ventas/{venta}/imprimir` | `ventas.imprimir` | `VentaController@imprimir` | `auth` | Impresión de ticket térmico 80mm o factura A4 |
 | POST | `/ventas/{venta}/anular` | `ventas.anular` | `VentaController@anular` | `auth` | Anulación total de venta, restitución de stock, anulación de crédito, reintegro/acreditación de `saldo_a_favor` y emisión de NC ARCA (`CbtesAsoc`) |
 | POST | `/ventas/{venta}/devolver` | `ventas.devolver` | `VentaController@devolver` | `auth` | Cambio / Devolución parcial o total: emite Nota de Crédito vinculada en ARCA (`CbtesAsoc`), reingresa solo los ítems devueltos al stock y acredita el importe en `clientes.saldo_a_favor` (o retiro de caja) |
+| POST | `/ventas/{venta}/cambiar-medio-pago` | `ventas.cambiar-medio-pago` | `VentaController@cambiarMedioPago` | `auth` | Cambia el medio de pago de una venta completada sin modificar el total facturado en ARCA: da de baja el crédito si pasa de Crédito Personal a otro medio (si no tiene pagos), o genera Crédito + Cuotas + Pagaré si pasa a Crédito Personal, y gestiona `saldo_a_favor` atómicamente |
 | POST | `/ventas/{venta}/facturar-remito` | `ventas.facturar-remito` | `VentaController@facturarRemito` | `auth` | Facturación posterior de un Remito pendiente sin volver a descontar stock |
 
 ### 5.2 Reglas de Negocio en Facturación (POS) y Tipos de Comprobantes

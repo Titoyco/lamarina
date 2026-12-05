@@ -34,12 +34,125 @@
             'cantidad'        => 0,
         ];
     }
+    $creditoTienePagos = $venta->credito
+        ? $venta->credito->cuotas->contains(fn($c) => (float) $c->entrego > 0)
+        : false;
+    $cajaCerrada = ($venta->cajaSesion && $venta->cajaSesion->estado === 'cerrada');
 @endphp
 
 <x-app-layout>
     <div class="max-w-6xl mx-auto py-3 space-y-4" x-data="{
         modalAnular: false,
         motivoAnulacion: '',
+        modalCambiarPago: false,
+        cpMedio: '{{ $venta->medio_pago && $venta->medio_pago !== 'multipago' ? $venta->medio_pago : 'efectivo' }}',
+        cpCuotas: {{ (int) ($venta->cuotas_credito ?: 1) }},
+        cpCupon: @js($venta->numero_cupon ?? ''),
+        cpMotivo: '',
+        cpAutorizadoVendedor: false,
+        cpClienteId: {{ $venta->id_cliente ? (int) $venta->id_cliente : 'null' }},
+        cpClienteNombre: @js($venta->cliente ? ($venta->cliente->nombre . ($venta->cliente->dni ? ' (DNI ' . $venta->cliente->dni . ')' : '')) : ''),
+        cpClienteSaldoFavor: {{ (float) ($venta->cliente?->saldo_a_favor ?? 0) }},
+        cpClienteQuery: '',
+        cpClienteSugerencias: [],
+        cpInfoCredito: null,
+        cpCargandoCredito: false,
+        cpTasaInteres: {{ (float) ($tasaInteresCredito ?? 0) }},
+        cpPrimeraSinInteres: {{ ($primeraSinInteres ?? true) ? 'true' : 'false' }},
+        cpTotalVenta: {{ (float) $venta->total }},
+        cpTeniasCredito: {{ $venta->credito ? 'true' : 'false' }},
+        cpCreditoTienePagos: {{ $creditoTienePagos ? 'true' : 'false' }},
+        get cpEsCredito() {
+            return this.cpMedio === 'credito_personal';
+        },
+        get cpEsSaldoFavor() {
+            return this.cpMedio === 'saldo_a_favor';
+        },
+        get cpRequiereCupon() {
+            return ['tarjeta_debito', 'tarjeta_credito', 'transferencia', 'cheque'].includes(this.cpMedio);
+        },
+        get cpMaxCuotas() {
+            let m = parseInt(this.cpInfoCredito?.estado_crediticio?.max_cuotas ?? {{ (int) ($venta->cliente?->max_cuotas ?? 4) }}, 10);
+            if (isNaN(m) || m < 1) return 1;
+            return Math.min(12, m);
+        },
+        get cpCuotasLista() {
+            let arr = [];
+            for (let i = 1; i <= this.cpMaxCuotas; i++) arr.push(i);
+            return arr;
+        },
+        cpPorcentajeInteres(n) {
+            let q = Math.max(1, parseInt(n, 10) || 1);
+            let tramos = this.cpPrimeraSinInteres ? (q - 1) : q;
+            return Math.round(this.cpTasaInteres * tramos * 100) / 100;
+        },
+        cpTotalPagare(n) {
+            let pct = this.cpPorcentajeInteres(n);
+            return Math.round(this.cpTotalVenta * (1 + pct / 100) * 100) / 100;
+        },
+        cpValorCuota(n) {
+            let q = Math.max(1, parseInt(n, 10) || 1);
+            return Math.round((this.cpTotalPagare(q) / q) * 100) / 100;
+        },
+        async abrirModalCambiarPago() {
+            this.modalCambiarPago = true;
+            if (this.cpClienteId) {
+                await this.cargarInfoCreditoCambio(this.cpClienteId);
+            }
+        },
+        async cargarInfoCreditoCambio(clienteId) {
+            if (!clienteId) { this.cpInfoCredito = null; return; }
+            this.cpCargandoCredito = true;
+            try {
+                let res = await fetch(`{{ url('/ventas/clientes') }}/${clienteId}/info-credito?monto=${this.cpTotalVenta}&sucursal_id={{ $venta->id_sucursal }}`);
+                if (res.ok) {
+                    this.cpInfoCredito = await res.json();
+                    this.cpClienteSaldoFavor = parseFloat(this.cpInfoCredito?.cliente?.saldo_a_favor ?? 0) || 0;
+                    if (this.cpCuotas > this.cpMaxCuotas) {
+                        this.cpCuotas = this.cpMaxCuotas;
+                    }
+                }
+            } catch (e) {
+                this.cpInfoCredito = null;
+            } finally {
+                this.cpCargandoCredito = false;
+            }
+        },
+        async buscarClienteCambioPago() {
+            let q = (this.cpClienteQuery || '').trim();
+            if (q.length < 2) { this.cpClienteSugerencias = []; return; }
+            try {
+                let res = await fetch(`{{ route('clientes.buscar') }}?q=${encodeURIComponent(q)}`);
+                let data = await res.json();
+                this.cpClienteSugerencias = Array.isArray(data) ? data : [];
+            } catch (e) {
+                this.cpClienteSugerencias = [];
+            }
+        },
+        async elegirClienteCambioPago(cl) {
+            this.cpClienteId = cl.id;
+            this.cpClienteNombre = cl.nombre + (cl.dni ? ' (DNI ' + cl.dni + ')' : '');
+            this.cpClienteSaldoFavor = parseFloat(cl.saldo_a_favor ?? 0) || 0;
+            this.cpClienteQuery = '';
+            this.cpClienteSugerencias = [];
+            this.cpAutorizadoVendedor = false;
+            await this.cargarInfoCreditoCambio(cl.id);
+        },
+        get cpPuedeConfirmar() {
+            if (this.cpCreditoTienePagos) return false;
+            if ((this.cpMotivo || '').trim().length < 3) return false;
+            if (this.cpEsCredito) {
+                if (!this.cpClienteId) return false;
+                if (this.cpInfoCredito && this.cpInfoCredito.estado_crediticio && !this.cpInfoCredito.estado_crediticio.habilitado && !this.cpAutorizadoVendedor) {
+                    return false;
+                }
+            }
+            if (this.cpEsSaldoFavor) {
+                if (!this.cpClienteId) return false;
+                if (this.cpTotalVenta > (this.cpClienteSaldoFavor + 0.01)) return false;
+            }
+            return true;
+        },
         modalDevolver: false,
         devMotivo: '',
         devDestino: '{{ $venta->id_cliente ? 'saldo_a_favor' : 'saldo_a_favor' }}',
@@ -242,6 +355,13 @@
                     </button>
                 @endif
 
+                @if($venta->estado === 'completada' && !$venta->isNotaCredito() && !$venta->isPresupuesto())
+                    <button type="button" @click="abrirModalCambiarPago()"
+                            class="bg-slate-700 hover:bg-slate-800 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap cursor-pointer">
+                        <span>💳 Cambiar Medio de Pago</span>
+                    </button>
+                @endif
+
                 @if($venta->estado === 'completada' && !$venta->isNotaCredito() && !$venta->isPresupuesto() && $tieneItemsDevolvibles)
                     <button type="button" @click="modalDevolver = true"
                             class="bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap cursor-pointer">
@@ -267,6 +387,19 @@
         @if(session('error'))
             <div class="p-3 bg-rose-50 dark:bg-rose-950/60 border-l-4 border-rose-500 rounded-r-lg text-rose-800 dark:text-rose-200 text-xs font-bold shadow-xs">
                 {{ session('error') }}
+            </div>
+        @endif
+
+        @if(session('pagare_nuevo_url'))
+            <div class="p-3.5 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 rounded-xl flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                <div class="text-xs text-amber-900 dark:text-amber-100">
+                    <span class="font-black uppercase block">✓ Crédito Personal #{{ session('pagare_nuevo_codigo') }} generado por cambio de medio de pago</span>
+                    <span>La factura fiscal no se modificó. Imprimí el Pagaré para que firme el cliente.</span>
+                </div>
+                <a href="{{ session('pagare_nuevo_url') }}" target="_blank"
+                   class="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-xs uppercase shadow-sm transition">
+                    🖨️ Imprimir Pagaré de Crédito
+                </a>
             </div>
         @endif
 
@@ -593,6 +726,189 @@
                 </table>
             </div>
         </div>
+
+        <!-- MODAL CAMBIAR MEDIO DE PAGO -->
+        @if($venta->estado === 'completada' && !$venta->isNotaCredito() && !$venta->isPresupuesto())
+        <div x-show="modalCambiarPago"
+             class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4"
+             x-cloak>
+            <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-xl w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4"
+                 @click.away="modalCambiarPago = false">
+
+                <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
+                    <div>
+                        <h3 class="text-base font-black text-slate-800 dark:text-white uppercase flex items-center gap-2">
+                            <span>💳 Cambiar Medio de Pago — Factura #{{ $venta->comprobante }}</span>
+                        </h3>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            Medio actual: <strong class="uppercase text-slate-700 dark:text-slate-200">{{ $venta->medio_pago_formateado }}</strong> • Total facturado: <strong class="font-mono">$ {{ number_format((float) $venta->total, 2, ',', '.') }}</strong> (el comprobante ARCA no cambia).
+                        </p>
+                    </div>
+                    <button type="button" @click="modalCambiarPago = false" class="text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
+                </div>
+
+                @if($creditoTienePagos)
+                    <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-bold">
+                        🚫 Esta venta tiene un Crédito Personal (#{{ $venta->credito?->full_identificador }}) que ya registra cuotas cobradas. Debe anular primero los recibos/pagos antes de cambiar el medio de pago.
+                    </div>
+                @endif
+
+                @if($cajaCerrada)
+                    <div class="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-[11px] font-semibold">
+                        ⚠️ Atención: La sesión de Caja (#{{ $venta->id_caja_sesion }}) de esta venta ya fue cerrada. Si el cambio involucra Efectivo, recordá registrar el ajuste manual correspondiente en la caja del día si corresponde.
+                    </div>
+                @endif
+
+                <form action="{{ route('ventas.cambiar-medio-pago', $venta->id) }}" method="POST" class="space-y-3.5">
+                    @csrf
+
+                    <!-- Selector de Nuevo Medio de Pago -->
+                    <div>
+                        <label class="block text-[11px] font-black uppercase text-slate-700 dark:text-slate-200 mb-1">
+                            1. Nuevo Medio de Pago:
+                        </label>
+                        <select name="medio_pago" x-model="cpMedio"
+                                @change="if ((cpEsCredito || cpEsSaldoFavor) && cpClienteId) { cargarInfoCreditoCambio(cpClienteId); }"
+                                class="w-full text-xs font-bold py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                            @foreach($mediosPago ?? [] as $mp)
+                                <option value="{{ $mp->codigo }}">{{ ($mp->icono ?: '💳') . ' ' . $mp->nombre }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <!-- Aviso si da de baja un Crédito Personal existente -->
+                    <div x-show="cpTeniasCredito && !cpEsCredito && !cpCreditoTienePagos"
+                         class="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs">
+                        <strong>⚠ Baja automática de crédito:</strong> Al cambiar de Crédito Personal a otro medio, se dará de baja el Crédito <strong>#{{ $venta->credito?->full_identificador }}</strong> y sus cuotas pendientes, dejando registro en el legajo del cliente.
+                    </div>
+
+                    <!-- Bloque Cliente (cuando pasa a Crédito Personal o Saldo a Favor) -->
+                    <div x-show="cpEsCredito || cpEsSaldoFavor" class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                        <input type="hidden" name="id_cliente" :value="cpClienteId || ''">
+                        <label class="block text-[11px] font-black uppercase text-slate-700 dark:text-slate-200">
+                            2. Cliente de la cuenta:
+                        </label>
+
+                        <div x-show="cpClienteId" class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-700 text-xs">
+                            <div>
+                                <span class="font-black text-slate-900 dark:text-white uppercase block" x-text="cpClienteNombre"></span>
+                                <span x-show="cpClienteSaldoFavor > 0" class="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400"
+                                      x-text="'💰 Saldo a Favor disponible: $ ' + Number(cpClienteSaldoFavor).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></span>
+                            </div>
+                            <button type="button" @click="cpClienteId = null; cpClienteNombre = ''; cpInfoCredito = null; cpClienteSaldoFavor = 0;"
+                                    class="text-[10px] font-bold text-slate-500 hover:text-rose-600 cursor-pointer">
+                                Cambiar
+                            </button>
+                        </div>
+
+                        <div x-show="!cpClienteId" class="relative">
+                            <input type="text" x-model="cpClienteQuery" @input.debounce.250ms="buscarClienteCambioPago()"
+                                   placeholder="Buscar cliente por DNI, Nombre o N° Cuenta..."
+                                   class="w-full text-xs py-1.5 px-2.5 rounded-lg border-indigo-400 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                            <div x-show="cpClienteSugerencias.length > 0"
+                                 class="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg shadow-xl z-50 max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                                <template x-for="cl in cpClienteSugerencias" :key="'cpcl-' + cl.id">
+                                    <button type="button" @click="elegirClienteCambioPago(cl)"
+                                            class="w-full text-left px-2.5 py-1.5 hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs flex items-center justify-between cursor-pointer">
+                                        <div>
+                                            <span class="font-bold uppercase text-slate-800 dark:text-white block" x-text="cl.nombre"></span>
+                                            <span class="font-mono text-[10px] text-slate-500" x-text="'DNI: ' + (cl.dni || '-') + ' • Máx ' + (cl.max_cuotas || 4) + 'c'"></span>
+                                        </div>
+                                        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded"
+                                              :class="cl.habilitado ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'"
+                                              x-text="cl.habilitado ? 'Habilitado' : 'Revisar'"></span>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+
+                        <!-- Aviso si Saldo a Favor no alcanza -->
+                        <div x-show="cpEsSaldoFavor && cpClienteId && cpTotalVenta > (cpClienteSaldoFavor + 0.01)"
+                             class="p-2 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 text-[11px] font-bold">
+                            ⚠ El Saldo a Favor del cliente ($ <span class="font-mono" x-text="Number(cpClienteSaldoFavor).toLocaleString('es-AR', {minimumFractionDigits: 2})"></span>) no alcanza para cubrir el total de $ {{ number_format((float) $venta->total, 2, ',', '.') }}.
+                        </div>
+                    </div>
+
+                    <!-- Plan de Cuotas Dinámico (solo si nuevo medio es Crédito Personal) -->
+                    <div x-show="cpEsCredito && cpClienteId" class="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span class="font-black text-indigo-950 dark:text-indigo-200 uppercase text-[10px]"
+                                  x-text="'3. Plan de Cuotas (Habilitado: 1 a ' + cpMaxCuotas + (cpMaxCuotas === 1 ? ' pago' : ' cuotas') + '):'"></span>
+                            <template x-if="cpInfoCredito && cpInfoCredito.estado_crediticio">
+                                <span class="px-1.5 py-0.5 rounded text-[10px] font-black uppercase border"
+                                      :class="cpInfoCredito.estado_crediticio.habilitado ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-rose-100 text-rose-800 border-rose-300'"
+                                      x-text="cpInfoCredito.estado_crediticio.habilitado ? ('✓ HABILITADO • Disp: $' + Number(cpInfoCredito.estado_crediticio.limite_disponible).toLocaleString('es-AR', {minimumFractionDigits: 2})) : '⚠ NO HABILITADO'"></span>
+                            </template>
+                        </div>
+
+                        <input type="hidden" name="cuotas" :value="cpCuotas">
+                        <div class="grid gap-1.5"
+                             :class="cpCuotasLista.length === 1 ? 'grid-cols-1' : (cpCuotasLista.length === 2 ? 'grid-cols-2' : (cpCuotasLista.length === 3 ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-4'))">
+                            <template x-for="n in cpCuotasLista" :key="'cp-c-' + n">
+                                <button type="button" @click="cpCuotas = n"
+                                        :class="cpCuotas === n ? 'bg-indigo-600 text-white font-black shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-indigo-50'"
+                                        class="py-1.5 px-2 rounded-lg text-center transition cursor-pointer">
+                                    <span class="text-xs font-bold block" x-text="n + (n === 1 ? ' Pago' : ' Cuotas')"></span>
+                                    <span class="text-[10px] font-mono block opacity-90" x-text="'$' + Number(cpValorCuota(n)).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></span>
+                                </button>
+                            </template>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between text-[11px] pt-1 border-t border-indigo-200 dark:border-indigo-800 text-indigo-900 dark:text-indigo-200">
+                            <span>
+                                Total Pagaré: <strong class="font-mono" x-text="'$ ' + Number(cpTotalPagare(cpCuotas)).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></strong>
+                                <span class="text-[10px] text-indigo-600 dark:text-indigo-300" x-text="' (Interés: ' + cpPorcentajeInteres(cpCuotas) + '% — aparte de la factura)'"></span>
+                            </span>
+                            <span class="text-[10px] font-bold text-amber-700 dark:text-amber-300">Se habilitará impresión de Pagaré</span>
+                        </div>
+
+                        <template x-if="cpInfoCredito && cpInfoCredito.estado_crediticio && !cpInfoCredito.estado_crediticio.habilitado">
+                            <div class="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 space-y-1.5 text-[11px] text-rose-800 dark:text-rose-200">
+                                <div class="font-bold" x-text="'Motivo: ' + (cpInfoCredito.estado_crediticio.motivos_bloqueo || []).join(' ')"></div>
+                                <label class="flex items-center gap-2 cursor-pointer font-black">
+                                    <input type="checkbox" name="autorizado_vendedor" value="1" x-model="cpAutorizadoVendedor" class="rounded border-rose-400 text-rose-600 focus:ring-rose-500">
+                                    <span>Autorizar excepcionalmente por vendedor para esta operación</span>
+                                </label>
+                            </div>
+                        </template>
+                    </div>
+
+                    <!-- N° Cupón / Referencia (Tarjetas / Transferencia / Cheque) -->
+                    <div x-show="cpRequiereCupon">
+                        <label class="block text-[11px] font-black uppercase text-slate-700 dark:text-slate-200 mb-1">
+                            N° Cupón / Referencia Bancaria (Opcional):
+                        </label>
+                        <input type="text" name="numero_cupon" x-model="cpCupon"
+                               placeholder="Ej: Cupón #12345 / Transferencia..."
+                               class="w-full text-xs font-mono py-1.5 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                    </div>
+
+                    <!-- Motivo obligatorio -->
+                    <div>
+                        <label class="block text-[11px] font-black uppercase text-slate-700 dark:text-slate-200 mb-1">
+                            Motivo del cambio (Obligatorio):
+                        </label>
+                        <input type="text" name="motivo" x-model="cpMotivo" required
+                               placeholder="Ej: Cliente pidió cambiar de efectivo a crédito personal en 3 cuotas..."
+                               class="w-full text-xs py-1.5 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                        <button type="button" @click="modalCambiarPago = false"
+                                class="bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-700 dark:text-slate-200 font-bold text-xs py-2 px-4 rounded-lg uppercase cursor-pointer">
+                            Cancelar
+                        </button>
+                        <button type="submit"
+                                :disabled="!cpPuedeConfirmar"
+                                :class="!cpPuedeConfirmar ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow cursor-pointer'"
+                                class="font-black text-xs py-2 px-5 rounded-lg uppercase transition">
+                            ✓ Confirmar Cambio de Pago
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        @endif
 
         <!-- MODAL DE ANULACIÓN DE VENTA -->
         <div x-show="modalAnular" 

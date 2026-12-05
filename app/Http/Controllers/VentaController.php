@@ -1335,13 +1335,314 @@ class VentaController extends Controller
     {
         $venta->load([
             'sucursal.provincia',
+            'cajaSesion',
             'usuario',
             'cliente',
             'credito.cuotas',
             'items.producto'
         ]);
 
-        return view('ventas.show', compact('venta'));
+        $mediosPago = \App\Models\MedioPago::activos()->get();
+        $presentacionActiva = Presentacion::activaParaSucursal($venta->id_sucursal);
+        $tasaInteresCredito = self::normalizarPorcentajeInteres($presentacionActiva);
+        $primeraSinInteres = (bool) ($presentacionActiva?->primera_cuota_sin_interes ?? true);
+
+        return view('ventas.show', compact('venta', 'mediosPago', 'tasaInteresCredito', 'primeraSinInteres'));
+    }
+
+    /**
+     * Cambia el medio de pago de una venta emitida sin alterar el total facturado en ARCA.
+     * - Si era Crédito Personal y pasa a otro medio: verifica que no tenga cuotas cobradas y da de baja el crédito y sus cuotas.
+     * - Si pasa a Crédito Personal: valida cliente (o lo asigna), lote abierto, estado crediticio, genera Crédito + Cuotas y ofrece imprimir Pagaré.
+     * - Si involucra Saldo a Favor: reintegra el saldo a favor anterior y/o descuenta el nuevo atómicamente.
+     */
+    public function cambiarMedioPago(Request $request, Venta $venta)
+    {
+        if ($venta->estado !== 'completada' || $venta->isNotaCredito() || $venta->isPresupuesto()) {
+            return back()->with('error', 'Solo se puede cambiar el medio de pago de una factura completada.');
+        }
+
+        $validated = $request->validate([
+            'medio_pago'          => 'required|string|max:50',
+            'id_cliente'          => 'nullable|integer|exists:clientes,id',
+            'cuotas'              => 'nullable|integer|min:1|max:12',
+            'numero_cupon'        => 'nullable|string|max:100',
+            'autorizado_vendedor' => 'nullable|boolean',
+            'motivo'              => 'required|string|min:3|max:255',
+        ], [
+            'motivo.required' => 'Debe indicar el motivo del cambio de medio de pago.',
+        ]);
+
+        $venta->load(['credito.cuotas', 'cliente', 'sucursal', 'cajaSesion']);
+
+        $nuevoMedioCodigo = trim($validated['medio_pago']);
+        $nuevoMedioModel = \App\Models\MedioPago::where('codigo', $nuevoMedioCodigo)->first();
+        if (!$nuevoMedioModel) {
+            return back()->with('error', 'El medio de pago seleccionado no existe o está inactivo.');
+        }
+
+        $esNuevoCredito = ($nuevoMedioCodigo === 'credito_personal' || $nuevoMedioModel->tipo_base === 'credito');
+        $esNuevoSaldoFavor = ($nuevoMedioCodigo === 'saldo_a_favor' || $nuevoMedioModel->tipo_base === 'saldo_favor');
+        $totalVenta = round((float) $venta->total, 2);
+
+        // 1. Si tenía un crédito asociado, verificar que NO tenga cuotas con pagos registrados
+        if ($venta->credito) {
+            if ($venta->credito->cuotas()->where('entrego', '>', 0)->exists()) {
+                return back()->with('error', 'No se puede cambiar el medio de pago: el crédito personal asociado ya tiene cuotas cobradas. Anule los pagos/recibos primero.');
+            }
+        }
+
+        // 2. Determinar cliente destino (obligatorio si el nuevo medio es Crédito Personal o Saldo a Favor)
+        $idClienteDestino = ($validated['id_cliente'] ?? null) ?: $venta->id_cliente;
+        $clienteDestino = $idClienteDestino ? Cliente::find($idClienteDestino) : null;
+
+        if (($esNuevoCredito || $esNuevoSaldoFavor) && !$clienteDestino) {
+            return back()->with('error', 'Para pasar la venta a ' . $nuevoMedioModel->nombre . ' debe seleccionar un cliente registrado.');
+        }
+
+        // 3. Validaciones previas de Crédito Personal
+        $presentacion = null;
+        $cuotasNum = 1;
+        $valorCuotaRef = $totalVenta;
+        $recargoFinanciacion = 0.0;
+        $autorizadoVendedor = $request->boolean('autorizado_vendedor');
+        $estadoCred = null;
+
+        if ($esNuevoCredito) {
+            $presentacion = Presentacion::activaParaSucursal($venta->id_sucursal);
+            if (!$presentacion || $presentacion->fecha_fin !== null) {
+                return back()->with('error', 'No hay una presentación (lote) abierta para la sucursal de esta venta.');
+            }
+
+            $cuotasNum = max(1, min(12, (int) ($validated['cuotas'] ?? 1)));
+            $estadoCred = $clienteDestino->estadoCrediticio($totalVenta);
+
+            // Si la venta YA tenía crédito del mismo cliente, restar esa deuda que estamos reemplazando para no contarla doble
+            $deudaPropiaAnterior = 0.0;
+            if ($venta->credito && (int) $venta->credito->id_cliente === (int) $clienteDestino->id) {
+                $deudaPropiaAnterior = (float) $venta->credito->cuotas()->sum('saldo_actual');
+            }
+            $limiteDisponibleAjustado = round((float) $estadoCred['limite_disponible'] + $deudaPropiaAnterior, 2);
+
+            if (!$autorizadoVendedor) {
+                if ($estadoCred['suspendido'] || $estadoCred['tiene_mora'] || $totalVenta > ($limiteDisponibleAjustado + 0.01)) {
+                    $motivos = $estadoCred['motivos_bloqueo'];
+                    if (empty($motivos)) {
+                        $motivos[] = 'El importe supera el límite disponible del cliente.';
+                    }
+                    return back()->with('error', 'El cliente no está habilitado para Crédito Personal: ' . implode(' ', $motivos) . ' (Puede marcar autorización excepcional por vendedor si corresponde).');
+                }
+                if ($cuotasNum > (int) $estadoCred['max_cuotas']) {
+                    return back()->with('error', "La cantidad de cuotas ({$cuotasNum}) supera el máximo habilitado para el cliente ({$estadoCred['max_cuotas']}).");
+                }
+            }
+
+            $calc = self::calcularFinanciacion(
+                $totalVenta,
+                self::normalizarFactorInteres($presentacion),
+                $cuotasNum,
+                (bool) ($presentacion->primera_cuota_sin_interes ?? true)
+            );
+            $recargoFinanciacion = $calc['recargo'];
+            $valorCuotaRef = $calc['valor_cuota'];
+        }
+
+        // Calcular cuánto Saldo a Favor había usado la venta originalmente
+        $saldoFavorAnteriorUsado = 0.0;
+        if (!empty($venta->pagos) && is_array($venta->pagos)) {
+            foreach ($venta->pagos as $p) {
+                if (($p['medio_pago'] ?? '') === 'saldo_a_favor' || ($p['tipo_base'] ?? '') === 'saldo_favor') {
+                    $saldoFavorAnteriorUsado += (float) ($p['monto'] ?? 0);
+                }
+            }
+        } elseif ($venta->medio_pago === 'saldo_a_favor') {
+            $saldoFavorAnteriorUsado = $totalVenta;
+        }
+        $saldoFavorAnteriorUsado = round($saldoFavorAnteriorUsado, 2);
+
+        try {
+            $res = DB::transaction(function () use (
+                $venta,
+                $nuevoMedioModel,
+                $nuevoMedioCodigo,
+                $esNuevoCredito,
+                $esNuevoSaldoFavor,
+                $totalVenta,
+                $clienteDestino,
+                $presentacion,
+                $cuotasNum,
+                $valorCuotaRef,
+                $recargoFinanciacion,
+                $autorizadoVendedor,
+                $estadoCred,
+                $saldoFavorAnteriorUsado,
+                $validated
+            ) {
+                $user = auth()->user();
+                $medioAnteriorLabel = $venta->medio_pago_formateado;
+                $motivo = trim($validated['motivo']);
+                $cupon = trim((string) ($validated['numero_cupon'] ?? '')) ?: null;
+
+                // A. Si tenía crédito personal previo, darlo de baja (cuotas + crédito) y registrar novedad
+                if ($venta->credito) {
+                    $credPrev = $venta->credito;
+                    $identPrev = $credPrev->full_identificador;
+                    $cliPrev = $credPrev->cliente;
+
+                    // Desvincular primero en venta para evitar FK constraint
+                    $venta->update([
+                        'id_credito'          => null,
+                        'cuotas_credito'      => null,
+                        'valor_cuota_credito' => null,
+                    ]);
+
+                    $credPrev->cuotas()->delete();
+                    $credPrev->delete();
+
+                    if ($cliPrev) {
+                        $cliPrev->novedades()->create([
+                            'user_id'        => $user?->id,
+                            'usuario_nombre' => $user?->name ?? 'Operador',
+                            'mensaje'        => "CAMBIO MEDIO DE PAGO (Factura {$venta->comprobante}): Baja de Crédito {$identPrev} (pasó de {$medioAnteriorLabel} a {$nuevoMedioModel->nombre}). Motivo: {$motivo}",
+                            'origen_accion'  => 'cambio_medio_pago',
+                        ]);
+                    }
+                }
+
+                // B. Si la venta anterior había usado Saldo a Favor, reintegrarlo al cliente original
+                if ($saldoFavorAnteriorUsado > 0 && $venta->id_cliente) {
+                    $cliOrigLock = Cliente::lockForUpdate()->find($venta->id_cliente);
+                    if ($cliOrigLock) {
+                        $nuevoFavorOrig = round((float) ($cliOrigLock->saldo_a_favor ?? 0) + $saldoFavorAnteriorUsado, 2);
+                        $cliOrigLock->update(['saldo_a_favor' => $nuevoFavorOrig]);
+                        $cliOrigLock->novedades()->create([
+                            'user_id'        => $user?->id,
+                            'usuario_nombre' => $user?->name ?? 'Operador',
+                            'mensaje'        => "CAMBIO MEDIO DE PAGO (Factura {$venta->comprobante}): Reintegro de $" . number_format($saldoFavorAnteriorUsado, 2, ',', '.') . " a Saldo a Favor. Nuevo saldo a favor: $" . number_format($nuevoFavorOrig, 2, ',', '.') . ".",
+                            'origen_accion'  => 'saldo_a_favor',
+                        ]);
+                    }
+                }
+
+                // C. Si el nuevo medio es Saldo a Favor, descontarlo con lock pesimista
+                if ($esNuevoSaldoFavor && $clienteDestino) {
+                    $cliDestLock = Cliente::lockForUpdate()->findOrFail($clienteDestino->id);
+                    $dispFavor = round((float) ($cliDestLock->saldo_a_favor ?? 0), 2);
+                    if ($totalVenta > ($dispFavor + 0.01)) {
+                        throw new \Exception('Saldo a favor insuficiente en el cliente. Disponible: $ ' . number_format($dispFavor, 2, ',', '.') . '.');
+                    }
+                    $saldoRestante = max(0, round($dispFavor - $totalVenta, 2));
+                    $cliDestLock->update(['saldo_a_favor' => $saldoRestante]);
+                    $cliDestLock->novedades()->create([
+                        'user_id'        => $user?->id,
+                        'usuario_nombre' => $user?->name ?? 'Operador',
+                        'mensaje'        => "CAMBIO MEDIO DE PAGO (Factura {$venta->comprobante}): Aplicados $" . number_format($totalVenta, 2, ',', '.') . " desde Saldo a Favor. Restante: $" . number_format($saldoRestante, 2, ',', '.') . ". Motivo: {$motivo}",
+                        'origen_accion'  => 'saldo_a_favor',
+                    ]);
+                }
+
+                // D. Si el nuevo medio es Crédito Personal, dar de alta Crédito + Cuotas
+                $nuevoCredito = null;
+                if ($esNuevoCredito && $clienteDestino && $presentacion) {
+                    $indice = SucursalIndice::firstOrCreate(
+                        ['id_sucursal' => $venta->id_sucursal, 'tipo_credito' => 'C'],
+                        ['ultimo_indice' => 0]
+                    );
+                    $indice->increment('ultimo_indice');
+
+                    $nuevoCredito = Credito::create([
+                        'id_cliente'       => $clienteDestino->id,
+                        'id_sucursal'      => $venta->id_sucursal,
+                        'id_autorizado'    => null,
+                        'id_presentacion'  => $presentacion->id,
+                        'credito'          => (string) $indice->ultimo_indice,
+                        'tipo_credito'     => 'C',
+                        'importe_original' => $totalVenta,
+                        'cantidad_cuotas'  => $cuotasNum,
+                        'valor_cuota_ref'  => $valorCuotaRef,
+                        'fecha_credito'    => $venta->fecha ? $venta->fecha->toDateString() : now()->toDateString(),
+                    ]);
+
+                    for ($i = 1; $i <= $cuotasNum; $i++) {
+                        Cuota::create([
+                            'id_credito'         => $nuevoCredito->id,
+                            'num_cuota'          => $i,
+                            'valor_base'         => $valorCuotaRef,
+                            'intereses'          => 0,
+                            'entrego'            => 0,
+                            'saldo_actual'       => $valorCuotaRef,
+                            'fecha_ultimo_envio' => null,
+                            'estado_bancario'    => null,
+                        ]);
+                    }
+
+                    $nuevoCredito->load('sucursal');
+                    $totalPagare = round($valorCuotaRef * $cuotasNum, 2);
+                    $msgNov = "CAMBIO MEDIO DE PAGO (Factura {$venta->comprobante}): Alta de Crédito {$nuevoCredito->full_identificador} ({$cuotasNum} cuota(s) de $" . number_format($valorCuotaRef, 2, ',', '.') . " = $" . number_format($totalPagare, 2, ',', '.') . ", Lote #{$presentacion->numero}). Anterior: {$medioAnteriorLabel}. Motivo: {$motivo}";
+                    if ($autorizadoVendedor && $estadoCred && !$estadoCred['habilitado']) {
+                        $msgNov .= " [AUTORIZACIÓN EXCEPCIONAL POR VENDEDOR: {$user?->name}]";
+                    }
+                    $clienteDestino->novedades()->create([
+                        'user_id'        => $user?->id,
+                        'usuario_nombre' => $user?->name ?? 'Operador',
+                        'mensaje'        => $msgNov,
+                        'origen_accion'  => 'cambio_medio_pago',
+                    ]);
+                }
+
+                // E. Actualizar cabecera de la venta (el total facturado NO cambia)
+                $nuevoPagoItem = [[
+                    'id_medio_pago' => $nuevoMedioModel->id,
+                    'medio_pago'    => $nuevoMedioModel->codigo,
+                    'nombre'        => $nuevoMedioModel->nombre,
+                    'monto'         => $totalVenta,
+                    'cupon'         => $cupon,
+                    'tipo_base'     => $nuevoMedioModel->tipo_base,
+                ]];
+
+                $trazaObs = "[Cambio Medio Pago " . now()->format('d/m/Y H:i') . " por " . ($user?->name ?? 'Operador') . ": {$medioAnteriorLabel} → {$nuevoMedioModel->nombre}" . ($nuevoCredito ? " ({$cuotasNum}c - Créd {$nuevoCredito->full_identificador})" : '') . " | Motivo: {$motivo}]";
+
+                $updateData = [
+                    'medio_pago'          => $nuevoMedioModel->codigo,
+                    'id_medio_pago'       => $nuevoMedioModel->id,
+                    'pagos'               => $nuevoPagoItem,
+                    'numero_cupon'        => $cupon,
+                    'recargo'             => $esNuevoCredito ? $recargoFinanciacion : 0,
+                    'id_credito'          => $nuevoCredito?->id,
+                    'cuotas_credito'      => $esNuevoCredito ? $cuotasNum : null,
+                    'valor_cuota_credito' => $esNuevoCredito ? $valorCuotaRef : null,
+                    'observaciones'       => trim(($venta->observaciones ? $venta->observaciones . ' | ' : '') . $trazaObs),
+                ];
+
+                if ($clienteDestino && (!$venta->id_cliente || $esNuevoCredito || $esNuevoSaldoFavor)) {
+                    $updateData['id_cliente'] = $clienteDestino->id;
+                    $updateData['cliente_nombre'] = $clienteDestino->nombre;
+                    $updateData['cliente_documento'] = $clienteDestino->dni ?: $clienteDestino->cuit;
+                }
+
+                $venta->update($updateData);
+
+                return [
+                    'nuevoCredito' => $nuevoCredito,
+                    'medioAnterior'=> $medioAnteriorLabel,
+                    'medioNuevo'   => $nuevoMedioModel->nombre,
+                ];
+            });
+
+            $msg = "Medio de pago actualizado de {$res['medioAnterior']} a {$res['medioNuevo']} (sin modificar el importe facturado).";
+            $redirect = redirect()->route('ventas.show', $venta->id)->with('success', $msg);
+
+            if ($res['nuevoCredito']) {
+                $redirect
+                    ->with('pagare_nuevo_url', route('creditos.pagare', $res['nuevoCredito']->id))
+                    ->with('pagare_nuevo_codigo', $res['nuevoCredito']->full_identificador);
+            }
+
+            return $redirect;
+        } catch (\Throwable $e) {
+            Log::error("Error cambiando medio de pago en venta #{$venta->id}: " . $e->getMessage());
+            return back()->with('error', 'No se pudo cambiar el medio de pago: ' . $e->getMessage());
+        }
     }
 
     /**
