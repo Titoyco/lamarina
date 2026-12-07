@@ -471,7 +471,15 @@ class ClienteController extends Controller
             ->get();
 
         $mediosPagoCobro = \App\Models\MedioPago::activos()
-            ->whereNotIn('codigo', ['credito_personal', 'cuenta_corriente', 'saldo_a_favor'])
+            ->whereNotIn('codigo', ['credito_personal', 'cuenta_corriente'])
+            ->get();
+
+        // Histórico mes a mes de envíos y devoluciones bancarias (BTF / Banco Chubut)
+        $devolucionesBancarias = \App\Models\EnvioBancarioItem::with(['envio', 'credito'])
+            ->where('id_cliente', $cliente->id)
+            ->orderByDesc('fecha_resultado')
+            ->orderByDesc('id')
+            ->limit(60)
             ->get();
 
         return view('clientes.estado-cuenta', compact(
@@ -486,7 +494,8 @@ class ClienteController extends Controller
             'resumenCuotas',
             'recibos',
             'ventasCtaCte',
-            'mediosPagoCobro'
+            'mediosPagoCobro',
+            'devolucionesBancarias'
         ));
     }
 
@@ -527,17 +536,33 @@ class ClienteController extends Controller
                 $cliLock = Cliente::lockForUpdate()->findOrFail($cliente->id);
                 $saldoAnterior = round((float) ($cliLock->saldo ?? 0), 2);
                 $deudaCtaCteAnterior = $saldoAnterior < 0 ? round(abs($saldoAnterior), 2) : 0.0;
-
-                // Aplicar el pago a la deuda de Cuenta Corriente; si sobra, acreditar excedente en Saldo a Favor
-                $aplicadoCtaCte = min($importe, $deudaCtaCteAnterior);
-                $excedenteFavor = round(max(0.0, $importe - $aplicadoCtaCte), 2);
-
-                $nuevoSaldo = round($saldoAnterior + $aplicadoCtaCte, 2);
-                if (abs($nuevoSaldo) < 0.01) {
-                    $nuevoSaldo = 0.00;
-                }
                 $saldoFavorAnt = round((float) ($cliLock->saldo_a_favor ?? 0), 2);
-                $saldoFavorNuevo = round($saldoFavorAnt + $excedenteFavor, 2);
+
+                $usaDineroEnCuenta = ($medioCodigo === 'saldo_a_favor' || $medioModel?->tipo_base === 'saldo_favor');
+                if ($usaDineroEnCuenta) {
+                    if ($importe > ($saldoFavorAnt + 0.01)) {
+                        throw new \RuntimeException('Dinero en Cuenta insuficiente. Disponible: $ ' . number_format($saldoFavorAnt, 2, ',', '.') . '.');
+                    }
+                    $aplicadoCtaCte = min($importe, $deudaCtaCteAnterior);
+                    $excedenteFavor = 0.0;
+                    $nuevoSaldo = round($saldoAnterior + $aplicadoCtaCte, 2);
+                    if (abs($nuevoSaldo) < 0.01) {
+                        $nuevoSaldo = 0.00;
+                    }
+                    $saldoFavorNuevo = max(0, round($saldoFavorAnt - $aplicadoCtaCte, 2));
+                    $importe = $aplicadoCtaCte;
+                    $medioNombre = 'Dinero en Cuenta (Saldo a Favor)';
+                } else {
+                    // Aplicar el pago a la deuda de Cuenta Corriente; si sobra, acreditar excedente en Saldo a Favor
+                    $aplicadoCtaCte = min($importe, $deudaCtaCteAnterior);
+                    $excedenteFavor = round(max(0.0, $importe - $aplicadoCtaCte), 2);
+
+                    $nuevoSaldo = round($saldoAnterior + $aplicadoCtaCte, 2);
+                    if (abs($nuevoSaldo) < 0.01) {
+                        $nuevoSaldo = 0.00;
+                    }
+                    $saldoFavorNuevo = round($saldoFavorAnt + $excedenteFavor, 2);
+                }
 
                 $cliLock->update([
                     'saldo'         => $nuevoSaldo,

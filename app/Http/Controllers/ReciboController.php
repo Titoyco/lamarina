@@ -275,7 +275,35 @@ class ReciboController extends Controller
         $idMedioPago = $mpModel?->id;
         $medioPagoNombre = $mpModel?->nombre ?? $medioPagoInput;
 
-        $recibo = DB::transaction(function () use ($validated, $itemsCuotas, $totalCuotas, $montoAFavor, $importeTotal, $cliente, $sucursal, $fechaCobro, $user, $idMedioPago, $medioPagoNombre) {
+        $usaDineroEnCuenta = ($medioPagoInput === 'saldo_a_favor'
+            || $mpModel?->tipo_base === 'saldo_favor'
+            || str_contains(strtolower((string) $medioPagoNombre), 'saldo a favor')
+            || str_contains(strtolower((string) $medioPagoNombre), 'dinero en cuenta'));
+
+        if ($usaDineroEnCuenta) {
+            if ($montoAFavor > 0) {
+                return back()->withInput()->with('error', 'Cuando paga con Dinero en Cuenta / Saldo a Favor no puede generar un excedente adicional a Saldo a Favor.');
+            }
+            $disponibleCuenta = round((float) ($cliente->saldo_a_favor ?? 0), 2);
+            if ($importeTotal > ($disponibleCuenta + 0.01)) {
+                return back()->withInput()->with('error', 'Dinero en Cuenta insuficiente. Disponible: $ ' . number_format($disponibleCuenta, 2, ',', '.') . ', total del recibo: $ ' . number_format($importeTotal, 2, ',', '.') . '.');
+            }
+            $medioPagoNombre = 'Dinero en Cuenta (Saldo a Favor)';
+        }
+
+        $recibo = DB::transaction(function () use ($validated, $itemsCuotas, $totalCuotas, $montoAFavor, $importeTotal, $cliente, $sucursal, $fechaCobro, $user, $idMedioPago, $medioPagoNombre, $usaDineroEnCuenta) {
+            // 0. Si paga cuotas usando Dinero en Cuenta (saldo_a_favor), descontar con lock pesimista
+            if ($usaDineroEnCuenta) {
+                $cliLock = Cliente::lockForUpdate()->findOrFail($cliente->id);
+                $disp = round((float) ($cliLock->saldo_a_favor ?? 0), 2);
+                if ($importeTotal > ($disp + 0.01)) {
+                    throw new \RuntimeException('Dinero en Cuenta insuficiente para cubrir el recibo.');
+                }
+                $cliLock->update([
+                    'saldo_a_favor' => max(0, round($disp - $importeTotal, 2)),
+                ]);
+            }
+
             // 1. Obtener siguiente número correlativo de recibo
             $numeroRecibo = $sucursal->siguienteNumeroRecibo();
 
@@ -468,6 +496,20 @@ class ReciboController extends Controller
                 $cliente->update([
                     'saldo_a_favor' => max(0, round((float)$cliente->saldo_a_favor - (float)$recibo->saldo_a_favor_generado, 2)),
                 ]);
+            }
+
+            // Si el recibo anulado fue abonado usando Dinero en Cuenta (Saldo a Favor), reintegrarlo al cliente
+            $mpAnulado = $recibo->id_medio_pago ? \App\Models\MedioPago::find($recibo->id_medio_pago) : null;
+            $fueConDineroEnCuenta = ($mpAnulado?->tipo_base === 'saldo_favor'
+                || str_contains(strtolower((string) $recibo->medio_pago), 'saldo a favor')
+                || str_contains(strtolower((string) $recibo->medio_pago), 'dinero en cuenta'));
+            if ($fueConDineroEnCuenta && (float) $recibo->importe_total > 0) {
+                $cliLockFav = Cliente::lockForUpdate()->find($cliente->id);
+                if ($cliLockFav) {
+                    $cliLockFav->update([
+                        'saldo_a_favor' => round((float) ($cliLockFav->saldo_a_favor ?? 0) + (float) $recibo->importe_total, 2),
+                    ]);
+                }
             }
 
             // Revertir abono a Cuenta Corriente si el recibo incluía cobro de Cta. Cte.

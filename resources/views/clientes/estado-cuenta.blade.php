@@ -430,6 +430,98 @@
         </div>
     </div>
 
+    <!-- HISTÓRICO DE ENVÍOS Y DEVOLUCIONES BANCARIAS (BTF / BANCO CHUBUT — MES A MES) -->
+    @php
+        $devBancariasLista = $devolucionesBancarias ?? collect();
+    @endphp
+    <div class="mb-4 bg-white rounded-md border border-slate-300 shadow-sm overflow-hidden">
+        <div class="bg-slate-800 text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <span class="text-xs font-black uppercase tracking-wider">🏦 Histórico de Envíos y Devoluciones Bancarias (Mes a Mes)</span>
+                <span class="bg-white/15 text-white text-[10px] font-mono font-bold px-1.5 py-0.5 rounded">{{ $devBancariasLista->count() }}</span>
+            </div>
+            <a href="{{ route('bancos.envios.index') }}" class="text-[10px] font-bold text-teal-300 hover:text-white underline uppercase">
+                Gestionar Envíos Bancarios →
+            </a>
+        </div>
+
+        <div class="overflow-x-auto max-h-80">
+            <table class="w-full text-left border-collapse font-sans text-xs">
+                <thead>
+                    <tr class="bg-slate-100 text-slate-700 font-bold uppercase tracking-wider text-[10px] border-b border-slate-300 sticky top-0">
+                        <th class="py-1.5 px-3">Período / Banco</th>
+                        <th class="py-1.5 px-3 text-center">Fecha</th>
+                        <th class="py-1.5 px-3">Créditos / Detalle Enviado</th>
+                        <th class="py-1.5 px-3 text-right">Importe</th>
+                        <th class="py-1.5 px-3 text-center">Resultado</th>
+                        <th class="py-1.5 px-3">Motivo de Devolución / Observación</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200">
+                    @forelse($devBancariasLista as $dbItem)
+                        <tr class="hover:bg-slate-50 {{ $dbItem->resultado === 'rechazado' ? 'bg-rose-50/30' : ($dbItem->resultado === 'doble_cobro_favor' ? 'bg-sky-50/40' : '') }}">
+                            <td class="py-1.5 px-3 font-mono whitespace-nowrap">
+                                <strong class="text-slate-900">{{ $dbItem->envio?->periodo ?? ($dbItem->fecha_resultado?->format('Y-m') ?? '-') }}</strong>
+                                <span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black {{ ($dbItem->envio?->banco ?? 'BTF') === 'BTF' ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800' }}">
+                                    {{ $dbItem->envio?->banco ?? 'BTF' }}
+                                </span>
+                            </td>
+                            <td class="py-1.5 px-3 text-center font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                                {{ $dbItem->fecha_resultado ? $dbItem->fecha_resultado->format('d/m/Y') : ($dbItem->envio?->fecha_envio?->format('d/m/Y') ?? '-') }}
+                            </td>
+                            <td class="py-1.5 px-3 text-[11px]">
+                                @if(!empty($dbItem->cuotas_enviadas))
+                                    <div class="flex flex-wrap gap-1">
+                                        @foreach($dbItem->cuotas_enviadas as $ce)
+                                            <span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px]">
+                                                {{ $ce['identificador'] ?? ('#' . ($ce['credito_id'] ?? '')) }} C{{ $ce['num_cuota'] ?? '' }}
+                                            </span>
+                                        @endforeach
+                                    </div>
+                                @elseif($dbItem->credito)
+                                    <span class="font-mono font-bold text-slate-800">{{ $dbItem->credito->full_identificador }}</span>
+                                @else
+                                    <span class="text-slate-500">Débito consolidado del mes</span>
+                                @endif
+                            </td>
+                            <td class="py-1.5 px-3 text-right font-mono font-bold tabular-nums whitespace-nowrap">
+                                $ {{ number_format((float) $dbItem->importe_enviado, 2, ',', '.') }}
+                                @if((float) $dbItem->importe_a_favor_generado > 0)
+                                    <span class="block text-[9.5px] text-emerald-700 font-black">+$ {{ number_format((float) $dbItem->importe_a_favor_generado, 2, ',', '.') }} a Dinero en Cta</span>
+                                @endif
+                            </td>
+                            <td class="py-1.5 px-3 text-center whitespace-nowrap">
+                                @if($dbItem->resultado === 'cobrado')
+                                    <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-black uppercase">✓ COBRADO</span>
+                                @elseif($dbItem->resultado === 'doble_cobro_favor')
+                                    <span class="px-2 py-0.5 rounded bg-sky-100 text-sky-800 border border-sky-300 text-[9.5px] font-black uppercase">💰 DOBLE COBRO → A FAVOR</span>
+                                @elseif($dbItem->resultado === 'rechazado')
+                                    <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[9.5px] font-black uppercase">✕ RECHAZADO</span>
+                                @else
+                                    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9.5px] font-black uppercase">PENDIENTE</span>
+                                @endif
+                            </td>
+                            <td class="py-1.5 px-3 text-[11px]">
+                                @if($dbItem->codigo_motivo)
+                                    <span class="font-mono font-black {{ $dbItem->resultado === 'rechazado' ? 'text-rose-700' : 'text-emerald-700' }}">{{ $dbItem->codigo_motivo }}</span>
+                                    <span class="text-slate-600 ml-1">— {{ $dbItem->motivo_legible }}</span>
+                                @else
+                                    <span class="text-slate-400">-</span>
+                                @endif
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="6" class="py-6 text-center text-slate-400 font-medium text-xs italic bg-slate-50">
+                                No se registran envíos ni devoluciones bancarias para este cliente.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
     <!-- CRÉDITOS CANCELADOS HISTÓRICOS (COLAPSABLE / SECUNDARIO) -->
     @if($creditosCancelados->isNotEmpty())
         <div class="mb-4" x-data="{ abierto: false }">

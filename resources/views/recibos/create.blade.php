@@ -288,7 +288,7 @@
                             </div>
 
                             <div class="bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 px-3 py-1.5 rounded-lg text-right">
-                                <span class="text-[9px] font-bold text-emerald-700 dark:text-emerald-400 uppercase block">Saldo a Favor Actual</span>
+                                <span class="text-[9px] font-bold text-emerald-700 dark:text-emerald-400 uppercase block">💰 Dinero en Cuenta (A Favor)</span>
                                 <span class="font-mono font-black text-emerald-700 dark:text-emerald-400 text-sm tabular-nums">
                                     $ {{ number_format($saldoFavorActual, 2, ',', '.') }}
                                 </span>
@@ -542,12 +542,27 @@
                                 <div>
                                     <label class="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Medio de Pago</label>
                                     <select name="medio_pago" x-model="medio_pago" required class="w-full text-xs font-bold rounded-lg border-slate-300 dark:border-slate-600 focus:border-blue-500 focus:ring-blue-500 py-2 px-2.5 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 shadow-xs">
+                                        @if($saldoFavorActual > 0)
+                                            <option value="saldo_a_favor">💰 Dinero en Cuenta / Saldo a Favor (Disp: ${{ number_format($saldoFavorActual, 2, ',', '.') }})</option>
+                                        @endif
                                         @foreach($mediosPago as $mp)
+                                            @continue($mp->codigo === 'saldo_a_favor' || $mp->codigo === 'credito_personal' || $mp->codigo === 'cuenta_corriente')
                                             <option value="{{ $mp->nombre }}">
                                                 {{ $mp->icono ?: '💳' }} {{ $mp->nombre }}
                                             </option>
                                         @endforeach
                                     </select>
+                                    @if($saldoFavorActual > 0)
+                                        <button type="button"
+                                                @click="medio_pago = 'saldo_a_favor'; montoEntrega = Math.min({{ $saldoFavorActual }}, totalCuotas > 0 ? totalCuotas : {{ $saldoFavorActual }}); distribuirEntrega(); montoAFavor = 0;"
+                                                class="mt-1.5 w-full py-1 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black uppercase transition cursor-pointer">
+                                            💰 Usar Dinero en Cuenta ($ {{ number_format($saldoFavorActual, 2, ',', '.') }})
+                                        </button>
+                                        <div x-show="medio_pago === 'saldo_a_favor' && totalRecibo > ({{ $saldoFavorActual }} + 0.01)"
+                                             class="mt-1.5 p-2 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 text-[10px] font-bold">
+                                            ⚠ El importe supera el Dinero en Cuenta disponible ($ {{ number_format($saldoFavorActual, 2, ',', '.') }}). Ajustá el monto a cobrar o elegí otro medio.
+                                        </div>
+                                    @endif
                                 </div>
 
                                 <!-- Observaciones -->
@@ -599,8 +614,8 @@
 
                                 <!-- Botón Principal de Emisión -->
                                 <button type="submit" 
-                                        :disabled="totalRecibo <= 0"
-                                        :class="totalRecibo <= 0 ? 'bg-slate-300 dark:bg-slate-700 cursor-not-allowed text-slate-500 dark:text-slate-400' : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md hover:shadow-lg'"
+                                        :disabled="totalRecibo <= 0 || (medio_pago === 'saldo_a_favor' && (totalRecibo > ({{ $saldoFavorActual }} + 0.01) || parseFloat(montoAFavor) > 0))"
+                                        :class="(totalRecibo <= 0 || (medio_pago === 'saldo_a_favor' && (totalRecibo > ({{ $saldoFavorActual }} + 0.01) || parseFloat(montoAFavor) > 0))) ? 'bg-slate-300 dark:bg-slate-700 cursor-not-allowed text-slate-500 dark:text-slate-400' : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md hover:shadow-lg'"
                                         class="w-full font-black text-xs uppercase py-3 px-4 rounded-xl transition-all flex items-center justify-center space-x-2">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>

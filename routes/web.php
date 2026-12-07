@@ -236,6 +236,16 @@ Route::middleware('auth')->group(function () {
 
     // --- MÓDULO RECIBOS DE COBRANZA / CUENTA CORRIENTE ---
     Route::get('/recibos', [\App\Http\Controllers\ReciboController::class, 'index'])->name('recibos.index');
+
+    // --- MÓDULO ENVÍOS Y DEVOLUCIONES BANCARIAS (BTF / BANCO DEL CHUBUT) ---
+    Route::prefix('bancos/envios')->group(function () {
+        Route::get('/', [\App\Http\Controllers\DebitoBancarioController::class, 'index'])->name('bancos.envios.index');
+        Route::post('/generar', [\App\Http\Controllers\DebitoBancarioController::class, 'generar'])->name('bancos.envios.generar');
+        Route::get('/{envio}', [\App\Http\Controllers\DebitoBancarioController::class, 'show'])->name('bancos.envios.show');
+        Route::get('/{envio}/exportar', [\App\Http\Controllers\DebitoBancarioController::class, 'exportarCsv'])->name('bancos.envios.exportar');
+        Route::post('/{envio}/importar-devolucion', [\App\Http\Controllers\DebitoBancarioController::class, 'importarDevolucion'])->name('bancos.envios.importar-devolucion');
+        Route::post('/{envio}/items/{item}/resultado', [\App\Http\Controllers\DebitoBancarioController::class, 'imputarItem'])->name('bancos.envios.item.resultado');
+    });
     Route::get('/recibos/nuevo', [\App\Http\Controllers\ReciboController::class, 'create'])->name('recibos.create');
     Route::post('/recibos', [\App\Http\Controllers\ReciboController::class, 'store'])->name('recibos.store');
     Route::get('/recibos/{recibo}', [\App\Http\Controllers\ReciboController::class, 'show'])->name('recibos.show');

@@ -138,6 +138,12 @@ class Cliente extends Model implements Auditable
         return $this->hasMany(Venta::class, 'id_cliente')->latest('fecha');
     }
 
+    // Relación con el histórico de envíos y devoluciones bancarias (BTF / Banco Chubut)
+    public function enviosBancariosItems(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(EnvioBancarioItem::class, 'id_cliente')->orderByDesc('fecha_resultado')->orderByDesc('id');
+    }
+
     /**
      * Evalúa el estado crediticio completo del cliente (mora, suspensión, límite y cuotas).
      */

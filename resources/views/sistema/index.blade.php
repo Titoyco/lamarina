@@ -147,5 +147,18 @@
             </p>
         </a>
 
+        <!-- 10. Envíos y Devoluciones Bancarias (BTF / Chubut) -->
+        <a href="{{ route('bancos.envios.index') }}" class="bg-white dark:bg-slate-800/90 rounded-md border border-slate-300 dark:border-slate-700 shadow-sm p-4 hover:border-teal-500 dark:hover:border-teal-400 hover:ring-1 hover:ring-teal-500 transition-all flex flex-col group">
+            <div class="flex items-center space-x-3 mb-2">
+                <div class="p-2 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 rounded text-teal-600 dark:text-teal-400 group-hover:bg-teal-600 dark:group-hover:bg-teal-600 group-hover:border-teal-600 group-hover:text-white transition-colors">
+                    <span class="text-xl">🏦</span>
+                </div>
+                <h2 class="font-bold text-[11px] text-slate-800 dark:text-slate-100 uppercase tracking-wider group-hover:text-teal-600 dark:group-hover:text-teal-400 transition-colors">Envíos y Devoluciones Bancarias</h2>
+            </div>
+            <p class="text-[10px] text-slate-500 dark:text-slate-400 font-medium leading-tight">
+                Histórico mensual BTF y Banco del Chubut, motivos de rechazo y acreditación automática de dobles cobros a Dinero en Cuenta.
+            </p>
+        </a>
+
     </div>
 </x-app-layout>

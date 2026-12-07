@@ -39,3 +39,4 @@ db.mdb
 /storage/app/private/arca/
 /storage/app/mail_settings.json
 /storage/app/san_martin_sync*.json.gz
+/storage/app/btf_devoluciones*.json.gz
