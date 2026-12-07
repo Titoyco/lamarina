@@ -1,2 +1,97 @@
 @import "tailwindcss";
 @source "../views";
+
+@layer base {
+    /* =====================================================================
+       ALTO CONTRASTE GLOBAL EN FORMULARIOS (MODO CLARO Y MODO OSCURO)
+       Evita inputs blancos con texto blanco cuando una vista omite dark:*
+       ===================================================================== */
+    input:not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not([type='reset']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']),
+    select,
+    textarea {
+        background-color: #ffffff;
+        color: #0f172a;
+        color-scheme: light;
+    }
+
+    input::placeholder,
+    textarea::placeholder {
+        color: #64748b;
+    }
+
+    select option,
+    select optgroup {
+        background-color: #ffffff;
+        color: #0f172a;
+    }
+
+    html.dark input[type='checkbox'],
+    html.dark input[type='radio'] {
+        background-color: #020617;
+        border-color: #64748b;
+        color-scheme: dark;
+    }
+}
+
+/* MODO OSCURO: inputs/selects/textareas en negro profundo con texto blanco de alto contraste */
+html.dark input:not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not([type='reset']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.bg-transparent),
+html.dark select:not(.bg-transparent),
+html.dark textarea:not(.bg-transparent) {
+    background-color: #020617 !important;
+    color: #ffffff !important;
+    border-color: #475569;
+    color-scheme: dark;
+}
+
+html.dark input.bg-transparent,
+html.dark select.bg-transparent,
+html.dark textarea.bg-transparent {
+    color: #ffffff !important;
+    color-scheme: dark;
+}
+
+html.dark input:not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not([type='reset']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):focus,
+html.dark select:focus,
+html.dark textarea:focus {
+    border-color: #60a5fa;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+    color: #94a3b8 !important;
+}
+
+html.dark select option,
+html.dark select optgroup {
+    background-color: #0f172a !important;
+    color: #ffffff !important;
+}
+
+html.dark input:disabled,
+html.dark select:disabled,
+html.dark textarea:disabled,
+html.dark input[readonly],
+html.dark textarea[readonly] {
+    background-color: #1e293b !important;
+    color: #e2e8f0 !important;
+    border-color: #334155 !important;
+}
+
+/* Evita que el autocompletado del navegador pinte los inputs de blanco en modo oscuro */
+html.dark input:-webkit-autofill,
+html.dark input:-webkit-autofill:hover,
+html.dark input:-webkit-autofill:focus,
+html.dark textarea:-webkit-autofill,
+html.dark select:-webkit-autofill {
+    -webkit-text-fill-color: #ffffff !important;
+    -webkit-box-shadow: 0 0 0 1000px #020617 inset !important;
+    box-shadow: 0 0 0 1000px #020617 inset !important;
+    caret-color: #ffffff;
+}
+
+/* MODO CLARO: asegurar texto oscuro en cualquier input que no tenga texto blanco intencional */
+html:not(.dark) input:not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not([type='reset']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.text-white),
+html:not(.dark) select:not(.text-white),
+html:not(.dark) textarea:not(.text-white) {
+    color: #0f172a;
+}

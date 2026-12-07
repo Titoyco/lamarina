@@ -351,13 +351,13 @@
                     @endif
                 </div>
 
-                <div class="border-t border-slate-200 p-2 bg-white">
+                <div class="border-t border-slate-200 dark:border-slate-700 p-2 bg-white dark:bg-slate-800">
                     <form action="{{ route('clientes.novedades.store', $cliente->id) }}" method="POST" class="flex flex-col space-y-1.5">
                         @csrf
                         @if(request()->boolean('embed'))
                             <input type="hidden" name="embed" value="1">
                         @endif
-                        <textarea name="mensaje" rows="2" placeholder="Agregar nota, llamada o acuerdo..." required class="w-full text-xs rounded border-slate-300 focus:border-blue-500 focus:ring-blue-500 p-1.5 resize-none"></textarea>
+                        <textarea name="mensaje" rows="2" placeholder="Agregar nota, llamada o acuerdo..." required class="w-full text-xs rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:border-blue-500 focus:ring-blue-500 p-1.5 resize-none"></textarea>
                         <button type="submit" class="bg-blue-800 hover:bg-blue-900 text-white font-bold text-[10px] py-1.5 px-3 rounded uppercase transition-all shadow-sm w-full">
                             + Registrar Novedad
                         </button>
@@ -379,7 +379,7 @@
         <div class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm transition-opacity" @click="cerrarModal()"></div>
 
         <div class="flex min-h-full items-center justify-center p-3 sm:p-4">
-            <div class="relative bg-white rounded-xl max-w-5xl w-full shadow-2xl border border-slate-300 overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="relative bg-white dark:bg-slate-800 rounded-xl max-w-5xl w-full shadow-2xl border border-slate-300 dark:border-slate-700 overflow-hidden flex flex-col max-h-[90vh]">
 
                 <!-- Header Modal -->
                 <div class="bg-blue-950 text-white px-4 py-3 flex items-center justify-between border-b border-blue-900 shrink-0">
@@ -405,15 +405,15 @@
                 </div>
 
                 <!-- Barra de Consulta CUIT -->
-                <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div class="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
                     <div class="flex flex-wrap items-center gap-2">
-                        <label for="bcra_cuit_input" class="text-[10px] font-bold text-slate-600 uppercase">CUIT / CUIL (11 dígitos):</label>
+                        <label for="bcra_cuit_input" class="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase">CUIT / CUIL (11 dígitos):</label>
                         <input id="bcra_cuit_input" type="text" x-model="cuitInput"
                                @keydown.enter.prevent="consultar(false)"
                                placeholder="Ej: 20114745244" maxlength="14"
-                               class="w-40 text-xs font-mono font-bold py-1 px-2.5 rounded border-slate-300 bg-white text-slate-900 focus:border-indigo-500 focus:ring-indigo-500 shadow-sm tabular-nums">
+                               class="w-40 text-xs font-mono font-bold py-1 px-2.5 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-indigo-500 shadow-sm tabular-nums">
 
-                        <label class="inline-flex items-center space-x-1.5 text-[10px] font-semibold text-slate-600 cursor-pointer select-none">
+                        <label class="inline-flex items-center space-x-1.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
                             <input type="checkbox" x-model="guardarCuit"
                                    class="rounded border-slate-400 text-indigo-600 focus:ring-indigo-500 h-3 w-3">
                             <span>Guardar CUIT en legajo</span>

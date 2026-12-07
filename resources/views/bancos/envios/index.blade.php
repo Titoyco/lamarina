@@ -32,21 +32,21 @@
             <form action="{{ route('bancos.envios.generar') }}" method="POST" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                 @csrf
                 <div class="sm:col-span-3">
-                    <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Banco / Modalidad</label>
-                    <select name="banco" required class="w-full text-xs font-bold rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900">
+                    <label class="block text-[10px] font-bold uppercase text-slate-600 dark:text-slate-300 mb-1">Banco / Modalidad</label>
+                    <select name="banco" required class="w-full text-xs font-bold rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white">
                         <option value="BTF">BTF — Ushuaia (1 envío agrupado por cliente · Lote #{{ $presActivaTdf?->numero ?? '-' }})</option>
                         <option value="BCH">Banco del Chubut (1 envío por cada crédito · Lote #{{ $presActivaChubut?->numero ?? '-' }})</option>
                     </select>
                 </div>
                 <div class="sm:col-span-2">
-                    <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Período (Año-Mes)</label>
+                    <label class="block text-[10px] font-bold uppercase text-slate-600 dark:text-slate-300 mb-1">Período (Año-Mes)</label>
                     <input type="month" name="periodo" value="{{ date('Y-m') }}" required
-                           class="w-full text-xs font-mono font-bold rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900">
+                           class="w-full text-xs font-mono font-bold rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white">
                 </div>
                 <div class="sm:col-span-4">
-                    <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Observaciones (opcional)</label>
+                    <label class="block text-[10px] font-bold uppercase text-slate-600 dark:text-slate-300 mb-1">Observaciones (opcional)</label>
                     <input type="text" name="observaciones" placeholder="Ej: Envío débito automático mensual..."
-                           class="w-full text-xs rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900">
+                           class="w-full text-xs rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white">
                 </div>
                 <div class="sm:col-span-3">
                     <button type="submit"

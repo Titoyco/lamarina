@@ -588,7 +588,7 @@
         <div class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm transition-opacity" @click="cerrarModal()"></div>
 
         <div class="flex min-h-full items-center justify-center p-3 sm:p-4">
-            <div class="relative bg-white rounded-xl max-w-2xl w-full shadow-2xl border border-slate-300 overflow-hidden">
+            <div class="relative bg-white dark:bg-slate-800 rounded-xl max-w-2xl w-full shadow-2xl border border-slate-300 dark:border-slate-700 overflow-hidden">
                 <div class="bg-amber-600 text-white px-4 py-3 flex items-center justify-between">
                     <div>
                         <h3 class="text-sm font-black uppercase tracking-wider">🔄 Refinanciación Libre de Deuda</h3>
@@ -608,16 +608,16 @@
                     </template>
 
                     <!-- Créditos incluidos -->
-                    <div class="bg-slate-50 border border-slate-200 rounded-md p-2.5 space-y-1.5">
-                        <div class="flex items-center justify-between text-[10px] font-bold uppercase text-slate-600">
+                    <div class="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md p-2.5 space-y-1.5">
+                        <div class="flex items-center justify-between text-[10px] font-bold uppercase text-slate-600 dark:text-slate-300">
                             <span>Créditos seleccionados a cancelar y unificar (<span x-text="seleccionados.length"></span>)</span>
-                            <span class="font-mono text-slate-900">Deuda actual: $ <span x-text="formatDinero(deudaSeleccionada)"></span></span>
+                            <span class="font-mono text-slate-900 dark:text-white">Deuda actual: $ <span x-text="formatDinero(deudaSeleccionada)"></span></span>
                         </div>
                         <div class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
                             <template x-for="cr in seleccionados" :key="'chip-' + cr.id">
-                                <span class="inline-flex items-center gap-1 bg-white border border-slate-300 rounded px-2 py-0.5 text-[10px] font-mono">
-                                    <strong class="text-blue-700" x-text="cr.identificador"></strong>
-                                    <span class="text-slate-600" x-text="'$' + formatDinero(cr.saldo)"></span>
+                                <span class="inline-flex items-center gap-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded px-2 py-0.5 text-[10px] font-mono">
+                                    <strong class="text-blue-700 dark:text-blue-400" x-text="cr.identificador"></strong>
+                                    <span class="text-slate-600 dark:text-slate-300" x-text="'$' + formatDinero(cr.saldo)"></span>
                                 </span>
                             </template>
                         </div>
@@ -626,14 +626,14 @@
                     <!-- Condiciones Libres: Valor Total a Cobrar + Cantidad de Cuotas (1 a 20) -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label for="ref_valor_a_cobrar" class="block text-[9px] font-bold text-slate-600 uppercase mb-0.5">
+                            <label for="ref_valor_a_cobrar" class="block text-[9px] font-bold text-slate-600 dark:text-slate-300 uppercase mb-0.5">
                                 Valor Total a Cobrar ($) — Libre *
                             </label>
                             <div class="relative">
                                 <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center text-xs font-black text-slate-400">$</span>
                                 <input id="ref_valor_a_cobrar" type="number" step="0.01" min="1" lang="en-US" required
                                        name="valor_a_cobrar" x-model.number="valorACobrar"
-                                       class="w-full text-sm font-mono font-black py-1.5 pl-6 pr-2 rounded border-slate-300 focus:border-amber-500 focus:ring-amber-500 shadow-sm tabular-nums">
+                                       class="w-full text-sm font-mono font-black py-1.5 pl-6 pr-2 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:border-amber-500 focus:ring-amber-500 shadow-sm tabular-nums">
                             </div>
                             <p class="text-[9px] mt-1 font-semibold"
                                :class="diferenciaDeuda < 0 ? 'text-emerald-700' : (diferenciaDeuda > 0 ? 'text-amber-700' : 'text-slate-400')">
@@ -650,12 +650,12 @@
                         </div>
 
                         <div>
-                            <label for="ref_cantidad_cuotas" class="block text-[9px] font-bold text-slate-600 uppercase mb-0.5">
+                            <label for="ref_cantidad_cuotas" class="block text-[9px] font-bold text-slate-600 dark:text-slate-300 uppercase mb-0.5">
                                 Cantidad de Cuotas (1 a 20) — Libre *
                             </label>
                             <input id="ref_cantidad_cuotas" type="number" step="1" min="1" max="20" required
                                    name="cantidad_cuotas" x-model.number="cantidadCuotas"
-                                   class="w-full text-sm font-mono font-black py-1.5 px-2.5 rounded border-slate-300 focus:border-amber-500 focus:ring-amber-500 shadow-sm tabular-nums">
+                                   class="w-full text-sm font-mono font-black py-1.5 px-2.5 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:border-amber-500 focus:ring-amber-500 shadow-sm tabular-nums">
                             <div class="flex flex-wrap gap-1 mt-1.5">
                                 <template x-for="q in [3, 6, 9, 12, 15, 18, 20]" :key="q">
                                     <button type="button" @click="cantidadCuotas = q"
@@ -681,10 +681,10 @@
 
                     <!-- Observaciones -->
                     <div>
-                        <label for="ref_obs" class="block text-[9px] font-bold text-slate-600 uppercase mb-0.5">Observaciones / Acuerdo (Opcional)</label>
+                        <label for="ref_obs" class="block text-[9px] font-bold text-slate-600 dark:text-slate-300 uppercase mb-0.5">Observaciones / Acuerdo (Opcional)</label>
                         <input id="ref_obs" type="text" name="observaciones" maxlength="500"
                                placeholder="Ej: Acuerdo con quita de intereses por mora y plan especial..."
-                               class="w-full text-xs py-1.5 px-2.5 rounded border-slate-300 focus:border-amber-500 focus:ring-amber-500 shadow-sm">
+                               class="w-full text-xs py-1.5 px-2.5 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:border-amber-500 focus:ring-amber-500 shadow-sm">
                     </div>
 
                     <!-- Footer -->
@@ -707,31 +707,31 @@
     <!-- Modal Cobro / Entrega a Cuenta de Cuenta Corriente -->
     <div x-show="modalCtaCte" x-cloak
          class="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4"
+        <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4"
              @click.away="modalCtaCte = false">
-            <div class="flex items-center justify-between border-b border-slate-200 pb-2.5">
-                <h3 class="text-sm font-black text-violet-800 uppercase">💵 Cobro / Entrega a Cuenta Corriente</h3>
-                <button type="button" @click="modalCtaCte = false" class="text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2.5">
+                <h3 class="text-sm font-black text-violet-800 dark:text-violet-300 uppercase">💵 Cobro / Entrega a Cuenta Corriente</h3>
+                <button type="button" @click="modalCtaCte = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg cursor-pointer">✕</button>
             </div>
 
-            <div class="p-2.5 rounded-lg bg-violet-50 border border-violet-200 text-xs text-violet-900">
+            <div class="p-2.5 rounded-lg bg-violet-50 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800 text-xs text-violet-900 dark:text-violet-100">
                 <div>Cliente: <strong class="uppercase">{{ $cliente->nombre }}</strong></div>
                 <div>Deuda actual en Cta. Cte.: <strong class="font-mono">$ {{ number_format($deudaCtaCte, 2, ',', '.') }}</strong></div>
-                <div class="text-[11px] text-violet-700 mt-0.5">Se emitirá un Recibo oficial imprimible. Si entrega más que la deuda, el excedente queda como Saldo a Favor.</div>
+                <div class="text-[11px] text-violet-700 dark:text-violet-300 mt-0.5">Se emitirá un Recibo oficial imprimible. Si entrega más que la deuda, el excedente queda como Saldo a Favor.</div>
             </div>
 
             <form action="{{ route('clientes.ctacte.cobrar', $cliente->id) }}" method="POST" class="space-y-3">
                 @csrf
                 <div>
-                    <label class="block text-[11px] font-bold text-slate-700 uppercase mb-1">Importe a Cobrar ($):</label>
+                    <label class="block text-[11px] font-bold text-slate-700 dark:text-slate-200 uppercase mb-1">Importe a Cobrar ($):</label>
                     <input type="number" step="0.01" min="0.01" name="importe" x-model="ctaCteImporte" required
-                           class="w-full text-sm font-mono font-black py-2 px-3 rounded-lg border-slate-300 focus:ring-violet-500 focus:border-violet-500">
+                           class="w-full text-sm font-mono font-black py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-violet-500 focus:border-violet-500">
                 </div>
 
                 <div>
-                    <label class="block text-[11px] font-bold text-slate-700 uppercase mb-1">Medio de Pago:</label>
+                    <label class="block text-[11px] font-bold text-slate-700 dark:text-slate-200 uppercase mb-1">Medio de Pago:</label>
                     <select name="medio_pago" x-model="ctaCteMedio" required
-                            class="w-full text-xs font-bold py-2 px-3 rounded-lg border-slate-300 focus:ring-violet-500 focus:border-violet-500">
+                            class="w-full text-xs font-bold py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-violet-500 focus:border-violet-500">
                         @forelse(($mediosPagoCobro ?? collect()) as $mpc)
                             <option value="{{ $mpc->codigo }}">{{ $mpc->icono }} {{ $mpc->nombre }}</option>
                         @empty
@@ -744,15 +744,15 @@
                 </div>
 
                 <div>
-                    <label class="block text-[11px] font-bold text-slate-700 uppercase mb-1">Observaciones (opcional):</label>
+                    <label class="block text-[11px] font-bold text-slate-700 dark:text-slate-200 uppercase mb-1">Observaciones (opcional):</label>
                     <input type="text" name="observaciones" x-model="ctaCteObs"
                            placeholder="Ej: Entrega parcial / cancelación Cta. Cte."
-                           class="w-full text-xs py-2 px-3 rounded-lg border-slate-300 focus:ring-violet-500 focus:border-violet-500">
+                           class="w-full text-xs py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-violet-500 focus:border-violet-500">
                 </div>
 
-                <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
                     <button type="button" @click="modalCtaCte = false"
-                            class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs py-2 px-4 rounded-lg uppercase cursor-pointer">
+                            class="bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold text-xs py-2 px-4 rounded-lg uppercase cursor-pointer">
                         Cancelar
                     </button>
                     <button type="submit"

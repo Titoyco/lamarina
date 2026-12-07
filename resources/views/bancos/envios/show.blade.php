@@ -66,7 +66,7 @@
                 <form action="{{ route('bancos.envios.importar-devolucion', $envio->id) }}" method="POST" enctype="multipart/form-data" class="flex flex-wrap items-center gap-2">
                     @csrf
                     <input type="file" name="archivo" required accept=".csv,.txt" class="text-xs flex-1">
-                    <input type="date" name="fecha_resultado" value="{{ date('Y-m-d') }}" class="text-xs rounded-lg border-slate-300 py-1 px-2">
+                    <input type="date" name="fecha_resultado" value="{{ date('Y-m-d') }}" class="text-xs rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white py-1 px-2">
                     <button type="submit" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs uppercase cursor-pointer">
                         📤 Procesar Devolución
                     </button>
@@ -77,8 +77,8 @@
         <!-- Filtros -->
         <form method="GET" class="flex flex-wrap items-center gap-2 bg-white dark:bg-slate-800 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
             <input type="text" name="search" value="{{ request('search') }}" placeholder="Buscar cliente, DNI o cuenta..."
-                   class="text-xs rounded-lg border-slate-300 py-1.5 px-3 flex-1 min-w-[200px]">
-            <select name="resultado" class="text-xs rounded-lg border-slate-300 py-1.5 px-2.5">
+                   class="text-xs rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white py-1.5 px-3 flex-1 min-w-[200px]">
+            <select name="resultado" class="text-xs rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white py-1.5 px-2.5">
                 <option value="all">Todos los resultados</option>
                 <option value="pendiente" {{ request('resultado') === 'pendiente' ? 'selected' : '' }}>Pendientes</option>
                 <option value="cobrado" {{ request('resultado') === 'cobrado' ? 'selected' : '' }}>Cobrados</option>
@@ -93,7 +93,7 @@
         <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-xs border-collapse">
-                    <thead class="bg-slate-100 dark:bg-slate-900 text-[10px] uppercase font-black text-slate-600 border-b border-slate-200">
+                    <thead class="bg-slate-100 dark:bg-slate-900 text-[10px] uppercase font-black text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
                         <tr>
                             <th class="py-2 px-3">Cliente / Cuenta</th>
                             <th class="py-2 px-3">Créditos / Cuotas Enviadas</th>
@@ -104,13 +104,13 @@
                     </thead>
                     <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
                         @foreach($items as $it)
-                            <tr class="hover:bg-slate-50">
+                            <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/40">
                                 <td class="py-2 px-3">
                                     @if($it->cliente)
-                                        <a href="{{ route('clientes.estado-cuenta', $it->cliente->id) }}" class="font-bold uppercase text-indigo-700 hover:underline block">
+                                        <a href="{{ route('clientes.estado-cuenta', $it->cliente->id) }}" class="font-bold uppercase text-indigo-700 dark:text-indigo-400 hover:underline block">
                                             {{ $it->cliente->nombre }}
                                         </a>
-                                        <span class="text-[10px] font-mono text-slate-500">DNI: {{ $it->cliente->dni }} @if($it->nro_cuenta_banco) • Cta: {{ $it->nro_cuenta_banco }} @endif</span>
+                                        <span class="text-[10px] font-mono text-slate-500 dark:text-slate-400">DNI: {{ $it->cliente->dni }} @if($it->nro_cuenta_banco) • Cta: {{ $it->nro_cuenta_banco }} @endif</span>
                                     @else
                                         <span class="text-slate-400">Cliente #{{ $it->id_cliente }}</span>
                                     @endif
@@ -119,7 +119,7 @@
                                     @if(!empty($it->cuotas_enviadas))
                                         <div class="flex flex-wrap gap-1">
                                             @foreach($it->cuotas_enviadas as $cRow)
-                                                <span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px]">
+                                                <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-mono text-[10px]">
                                                     {{ $cRow['identificador'] ?? ('#' . ($cRow['credito_id'] ?? '')) }} C{{ $cRow['num_cuota'] ?? '' }} (${{ number_format((float) ($cRow['importe'] ?? 0), 0, ',', '.') }})
                                                 </span>
                                             @endforeach
@@ -165,7 +165,7 @@
                                             <form action="{{ route('bancos.envios.item.resultado', [$envio->id, $it->id]) }}" method="POST" class="inline-flex items-center gap-1">
                                                 @csrf
                                                 <input type="hidden" name="resultado" value="rechazado">
-                                                <select name="codigo_motivo" class="text-[10px] font-bold rounded border-rose-300 py-0.5 px-1">
+                                                <select name="codigo_motivo" class="text-[10px] font-bold rounded border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white py-0.5 px-1">
                                                     <option value="S/FONDOS">S/FONDOS</option>
                                                     <option value="S/CONTRATO">S/CONTRATO</option>
                                                     <option value="NO HAY CUENTA">NO HAY CUENTA</option>
