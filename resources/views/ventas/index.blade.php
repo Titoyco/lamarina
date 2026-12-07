@@ -21,7 +21,12 @@
                 </div>
             </div>
 
-            <div class="flex items-center space-x-2">
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="{{ request('tipo_comprobante') === 'PRESUPUESTO' ? route('ventas.index') : route('ventas.index', ['tipo_comprobante' => 'PRESUPUESTO']) }}"
+                   class="{{ request('tipo_comprobante') === 'PRESUPUESTO' ? 'bg-purple-700 text-white' : 'bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-700' }} font-bold text-xs py-2 px-3 rounded-lg shadow-xs transition flex items-center space-x-1.5 uppercase">
+                    <span>📋 {{ request('tipo_comprobante') === 'PRESUPUESTO' ? 'Ver Todas las Ventas' : 'Presupuestos' }}</span>
+                </a>
+
                 <a href="{{ route('ventas.create') }}" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 px-4 rounded-lg shadow-sm transition flex items-center space-x-1.5 uppercase">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
@@ -318,6 +323,9 @@
                     </thead>
                     <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
                         @forelse($ventas as $v)
+                            @php
+                                $resP = ($v->isPresupuesto() && $v->estado !== 'anulada') ? $v->resumenFacturacionPresupuesto() : null;
+                            @endphp
                             <tr class="hover:bg-indigo-50/40 dark:hover:bg-slate-700/40 transition-colors {{ $v->estado === 'anulada' ? 'bg-rose-50/30 dark:bg-rose-950/20 text-rose-700 dark:text-rose-400' : '' }}">
                                 {{-- Comprobante --}}
                                 <td class="py-1.5 px-2 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
@@ -448,9 +456,18 @@
                                             Remito
                                         </span>
                                     @elseif($v->estado === 'presupuesto')
-                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800" title="Cotización / Presupuesto">
-                                            Presupuesto
-                                        </span>
+                                        <div class="inline-flex flex-col items-center gap-0.5">
+                                            <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800" title="Cotización / Presupuesto">
+                                                Presupuesto
+                                            </span>
+                                            @if(($resP['estado_facturacion'] ?? '') === 'completo')
+                                                <span class="text-[8px] font-black uppercase text-emerald-700 dark:text-emerald-400">✓ Facturado</span>
+                                            @elseif(($resP['estado_facturacion'] ?? '') === 'parcial')
+                                                <span class="text-[8px] font-black uppercase text-amber-600 dark:text-amber-400">◐ Parcial</span>
+                                            @else
+                                                <span class="text-[8px] font-bold uppercase text-slate-400">Pendiente</span>
+                                            @endif
+                                        </div>
                                     @else
                                         <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
                                             Anulada
@@ -461,6 +478,12 @@
                                 {{-- Acciones --}}
                                 <td class="py-1.5 px-2 text-right whitespace-nowrap">
                                     <div class="inline-flex items-center gap-1">
+                                        @if($v->isPresupuesto() && $v->estado !== 'anulada' && ($resP['tiene_pendientes'] ?? true))
+                                            <a href="{{ route('ventas.show', $v->id) }}" title="Seleccionar artículos y facturar presupuesto manteniendo precios"
+                                               class="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-black uppercase shadow-sm transition">
+                                                <span>🧾 Facturar</span>
+                                            </a>
+                                        @endif
                                         <a href="{{ route('ventas.show', $v->id) }}" title="Ver Detalle de Venta"
                                            class="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase shadow-sm transition">
                                             <span>👁️ Ver</span>

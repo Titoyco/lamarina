@@ -45,6 +45,32 @@
         ?? $pvArcaLista->first(fn($p) => (int) $p->id_sucursal !== (int) $venta->id_sucursal)
         ?? $pvArcaLista->first();
     $pvArcaDefaultId = $pvArcaDefault ? (int) $pvArcaDefault->id : '';
+
+    // Trazabilidad de Presupuesto (origen en facturas o facturación parcial/total en presupuestos)
+    $presupuestoOrigen = $venta->datos_fiscales['presupuesto_origen'] ?? null;
+    $resumenPresup = $venta->isPresupuesto() ? $venta->resumenFacturacionPresupuesto() : null;
+    $presupTieneDescGeneral = $venta->isPresupuesto() && (float) $venta->descuento > 0 && (float) $venta->subtotal > 0;
+    $presupItemsInit = [];
+    if ($venta->isPresupuesto()) {
+        foreach ($venta->items as $it) {
+            $yaFact = (float) ($resumenPresup['cant_facturada_por_item'][$it->id] ?? 0.0);
+            $pend = max(0.0, round((float) $it->cantidad - $yaFact, 2));
+            $precioNeto = $venta->precioNetoPresupuestadoItem($it);
+            $presupItemsInit[] = [
+                'item_id'       => $it->id,
+                'codigo'        => $it->codigo_producto ?? '-',
+                'descripcion'   => $it->descripcion,
+                'cant_original' => (float) $it->cantidad,
+                'ya_facturada'  => $yaFact,
+                'pendiente'     => $pend,
+                'precio_lista'  => (float) $it->precio_unitario,
+                'desc_porc'     => (float) ($it->descuento_porcentaje ?? 0),
+                'precio_neto'   => $precioNeto,
+                'seleccionado'  => $pend > 0.001,
+                'cantidad'      => $pend,
+            ];
+        }
+    }
 @endphp
 
 <x-app-layout>
@@ -220,6 +246,66 @@
         },
         modalFacturarRemito: false,
         tipoFacturaRemito: 'FACTURA_B',
+        presupItems: @js($presupItemsInit),
+        presupToggle(it) {
+            if (it.pendiente <= 0) return;
+            it.seleccionado = !it.seleccionado;
+            it.cantidad = it.seleccionado ? it.pendiente : 0;
+        },
+        presupSeleccionarTodos() {
+            this.presupItems.forEach(it => {
+                if (it.pendiente > 0) {
+                    it.seleccionado = true;
+                    it.cantidad = it.pendiente;
+                }
+            });
+        },
+        presupLimpiarTodos() {
+            this.presupItems.forEach(it => {
+                it.seleccionado = false;
+                it.cantidad = 0;
+            });
+        },
+        presupNormalizarCantidad(it) {
+            let c = parseFloat(it.cantidad) || 0;
+            if (c <= 0) {
+                it.cantidad = 0;
+                it.seleccionado = false;
+            } else {
+                if (c > it.pendiente) c = it.pendiente;
+                it.cantidad = Math.round(c * 100) / 100;
+                it.seleccionado = true;
+            }
+        },
+        get presupCantidadSeleccionada() {
+            return this.presupItems.filter(it => it.seleccionado && (parseFloat(it.cantidad) || 0) > 0).length;
+        },
+        get presupTotalSeleccionado() {
+            return Math.round(this.presupItems.reduce((acc, it) => {
+                if (!it.seleccionado) return acc;
+                let c = Math.max(0, Math.min(it.pendiente, parseFloat(it.cantidad) || 0));
+                return acc + (c * it.precio_neto);
+            }, 0) * 100) / 100;
+        },
+        facturarPresupuestoSeleccionados() {
+            let params = new URLSearchParams();
+            params.append('presupuesto_id', '{{ $venta->id }}');
+            let count = 0;
+            this.presupItems.forEach(it => {
+                if (it.seleccionado && it.pendiente > 0) {
+                    let c = Math.max(0, Math.min(it.pendiente, parseFloat(it.cantidad) || 0));
+                    if (c > 0) {
+                        params.append(`sel[${it.item_id}]`, c);
+                        count++;
+                    }
+                }
+            });
+            if (count === 0) {
+                alert('Seleccioná al menos un artículo del presupuesto para facturar.');
+                return;
+            }
+            window.location.href = `{{ route('ventas.create') }}?${params.toString()}`;
+        },
         async enviarAHasar() {
             if (!confirm('¿Desea enviar la impresión de este comprobante a la Impresora Fiscal Hasar?')) return;
             try {
@@ -299,6 +385,19 @@
                                 <span class="inline-flex items-center whitespace-nowrap text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 border border-purple-300 dark:bg-purple-950 dark:text-purple-300" title="Cotización previa. No afecta stock ni es fiscal.">
                                     Presupuesto
                                 </span>
+                                @if(($resumenPresup['estado_facturacion'] ?? '') === 'completo')
+                                    <span class="inline-flex items-center whitespace-nowrap text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300">
+                                        ✓ Facturado Completo
+                                    </span>
+                                @elseif(($resumenPresup['estado_facturacion'] ?? '') === 'parcial')
+                                    <span class="inline-flex items-center whitespace-nowrap text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300">
+                                        ◐ Facturado Parcial
+                                    </span>
+                                @else
+                                    <span class="inline-flex items-center whitespace-nowrap text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-300 dark:bg-slate-900 dark:text-slate-300">
+                                        ⏳ Pendiente de Facturar
+                                    </span>
+                                @endif
                             @else
                                 <span class="inline-flex items-center whitespace-nowrap text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 dark:bg-rose-950 dark:text-rose-300">
                                     Anulada
@@ -338,10 +437,15 @@
                     </a>
                 @endif
 
-                @if($venta->isPresupuesto())
+                @if($venta->isPresupuesto() && $venta->estado !== 'anulada' && ($resumenPresup['tiene_pendientes'] ?? false))
+                    <button type="button" @click="facturarPresupuestoSeleccionados()"
+                            class="bg-purple-600 hover:bg-purple-700 text-white font-black text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap cursor-pointer">
+                        <span>🧾 Facturar Seleccionados (<span x-text="presupCantidadSeleccionada"></span>)</span>
+                    </button>
                     <a href="{{ route('ventas.create', ['presupuesto_id' => $venta->id]) }}"
-                       class="bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap">
-                        <span>🛒 Cargar en Facturador</span>
+                       class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap"
+                       title="Cargar todos los ítems pendientes en el POS con los precios del presupuesto">
+                        <span>🛒 Facturar Todo Pendiente</span>
                     </a>
                 @endif
 
@@ -376,7 +480,7 @@
                     </button>
                 @endif
 
-                @if($venta->tipo_emision !== 'arca_wsfe')
+                @if($venta->tipo_emision !== 'arca_wsfe' && !$venta->isPresupuesto())
                     <button type="button" @click="enviarAHasar()"
                             class="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap cursor-pointer"
                             title="Mandar impresión física a la controladora fiscal Hasar">
@@ -453,6 +557,63 @@
                             🛒 Ir al POS a Facturar el Cambio
                         </a>
                     @endif
+                </div>
+            </div>
+        @endif
+
+        @if($presupuestoOrigen)
+            <div class="p-3 bg-purple-50 dark:bg-purple-950/40 border border-purple-300 dark:border-purple-700 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs shadow-xs">
+                <div class="text-purple-900 dark:text-purple-100">
+                    <span class="font-black uppercase">📋 Facturada desde Presupuesto #{{ $presupuestoOrigen['comprobante'] ?? '' }}</span>
+                    @if(!empty($presupuestoOrigen['fecha']))
+                        <span class="text-purple-700 dark:text-purple-300 ml-1">(emitido el {{ $presupuestoOrigen['fecha'] }})</span>
+                    @endif
+                </div>
+                @if(!empty($presupuestoOrigen['id']))
+                    <a href="{{ route('ventas.show', $presupuestoOrigen['id']) }}"
+                       class="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold text-[11px] uppercase transition">
+                        Ver Presupuesto Origen →
+                    </a>
+                @endif
+            </div>
+        @endif
+
+        @if($venta->isPresupuesto() && count($resumenPresup['facturas'] ?? []) > 0)
+            <div class="bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 rounded-xl p-3 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[11px] font-black uppercase text-purple-800 dark:text-purple-300 tracking-wide">
+                        🧾 Facturas emitidas desde este presupuesto ({{ count($resumenPresup['facturas']) }})
+                    </span>
+                    <span class="text-[11px] font-bold text-purple-700 dark:text-purple-300">
+                        Facturadas {{ number_format($resumenPresup['total_unidades_facturadas'], 2, ',', '.') }} de {{ number_format($resumenPresup['total_unidades_presupuestadas'], 2, ',', '.') }} unidades
+                    </span>
+                </div>
+                <div class="space-y-1.5">
+                    @foreach($resumenPresup['facturas'] as $fp)
+                        <div class="bg-white dark:bg-slate-800 border border-purple-200 dark:border-purple-800 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div class="space-y-0.5">
+                                <div class="flex items-center gap-2">
+                                    <a href="{{ route('ventas.show', $fp['venta_id']) }}" class="font-mono font-black text-indigo-600 dark:text-indigo-400 hover:underline">
+                                        {{ $fp['comprobante'] }}
+                                    </a>
+                                    @if(!empty($fp['cae']))
+                                        <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-mono font-bold">CAE: {{ $fp['cae'] }}</span>
+                                    @endif
+                                    <span class="text-[10px] text-slate-500">{{ $fp['fecha'] ?? '' }}</span>
+                                </div>
+                                <div class="text-[11px] text-slate-600 dark:text-slate-300">
+                                    {{ collect($fp['items'] ?? [])->map(fn($x) => ($x['cantidad'] ?? 1) . '× ' . ($x['descripcion'] ?? ''))->implode(' • ') }}
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span class="font-mono font-black text-emerald-700 dark:text-emerald-400">$ {{ number_format((float) ($fp['total'] ?? 0), 2, ',', '.') }}</span>
+                                <a href="{{ route('ventas.imprimir', ['venta' => $fp['venta_id'], 'formato' => 'a5']) }}" target="_blank"
+                                   class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold">
+                                    🖨️ 1/2 A4
+                                </a>
+                            </div>
+                        </div>
+                    @endforeach
                 </div>
             </div>
         @endif
@@ -672,32 +833,95 @@
             </div>
         @endif
 
-        <!-- Tabla de Renglones / Artículos Facturados -->
+        <!-- Tabla de Renglones / Artículos Facturados (con selector interactivo si es Presupuesto) -->
         <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-            <div class="p-3 bg-slate-100 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-700">
-                <h3 class="text-xs font-black uppercase text-slate-700 dark:text-slate-200 tracking-wider">
-                    Detalle de Mercaderías / Ítems Facturados ({{ $venta->items->count() }})
-                </h3>
-            </div>
+            @if($venta->isPresupuesto() && $venta->estado !== 'anulada' && ($resumenPresup['tiene_pendientes'] ?? false))
+                <div class="p-3 bg-purple-50 dark:bg-purple-950/50 border-b border-purple-200 dark:border-purple-800 flex flex-wrap items-center justify-between gap-2.5">
+                    <div>
+                        <h3 class="text-xs font-black uppercase text-purple-900 dark:text-purple-200 tracking-wider">
+                            📋 Seleccioná qué artículos del presupuesto facturar ({{ $venta->items->count() }})
+                        </h3>
+                        <p class="text-[11px] text-purple-700 dark:text-purple-300 mt-0.5">
+                            Tildá los artículos y ajustá la cantidad a facturar. Se mantendrá exactamente el precio presupuestado
+                            @if($presupTieneDescGeneral)
+                                (incluyendo el <strong>-{{ number_format($resumenPresup['porcentaje_descuento_general'], 2, ',', '.') }}% de descuento general</strong>).
+                            @else
+                                (incluyendo los descuentos por artículo).
+                            @endif
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" @click="presupSeleccionarTodos()"
+                                class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300 font-bold text-[10px] uppercase hover:bg-purple-100 cursor-pointer">
+                            ✓ Todos
+                        </button>
+                        <button type="button" @click="presupLimpiarTodos()"
+                                class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 font-bold text-[10px] uppercase hover:bg-slate-100 cursor-pointer">
+                            Limpiar
+                        </button>
+                        <div class="px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-purple-300 dark:border-purple-700 text-xs">
+                            <span class="text-slate-500 text-[10px] uppercase font-bold mr-1">Selección:</span>
+                            <span class="font-mono font-black text-purple-800 dark:text-purple-300" x-text="'$ ' + presupTotalSeleccionado.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></span>
+                        </div>
+                        <button type="button" @click="facturarPresupuestoSeleccionados()"
+                                :disabled="presupCantidadSeleccionada === 0"
+                                :class="presupCantidadSeleccionada === 0 ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-purple-600 hover:bg-purple-700 text-white shadow cursor-pointer'"
+                                class="px-3.5 py-1.5 rounded-lg font-black text-xs uppercase transition">
+                            🧾 Facturar en POS →
+                        </button>
+                    </div>
+                </div>
+            @else
+                <div class="p-3 bg-slate-100 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-700">
+                    <h3 class="text-xs font-black uppercase text-slate-700 dark:text-slate-200 tracking-wider">
+                        {{ $venta->isPresupuesto() ? 'Detalle de Artículos Presupuestados' : 'Detalle de Mercaderías / Ítems Facturados' }} ({{ $venta->items->count() }})
+                    </h3>
+                </div>
+            @endif
 
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-xs border-collapse">
                     <thead>
                         <tr class="bg-slate-50 dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700 text-[10px] uppercase font-bold">
-                            <th class="py-2.5 px-3 w-12">#</th>
+                            @if($venta->isPresupuesto() && $venta->estado !== 'anulada')
+                                <th class="py-2.5 px-2.5 text-center w-10">Fact.</th>
+                            @else
+                                <th class="py-2.5 px-3 w-12">#</th>
+                            @endif
                             <th class="py-2.5 px-3">Código</th>
                             <th class="py-2.5 px-3">Descripción</th>
-                            <th class="py-2.5 px-3 text-center">Cantidad</th>
-                            <th class="py-2.5 px-3 text-right">P. Unitario</th>
+                            <th class="py-2.5 px-3 text-center">{{ $venta->isPresupuesto() ? 'Cant. / A Facturar' : 'Cantidad' }}</th>
+                            <th class="py-2.5 px-3 text-right">{{ $presupTieneDescGeneral ? 'P. Lista / Neto Presup.' : 'P. Unitario' }}</th>
                             <th class="py-2.5 px-3 text-center">Desc / Promo</th>
                             <th class="py-2.5 px-3 text-right">Subtotal</th>
-                            <th class="py-2.5 px-3 text-center">Stock</th>
+                            <th class="py-2.5 px-3 text-center">{{ $venta->isPresupuesto() ? 'Estado' : 'Stock' }}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
                         @foreach($venta->items as $idx => $it)
-                            <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-700/30 transition">
-                                <td class="py-2 px-3 font-mono text-slate-400 text-[10px]">{{ $idx + 1 }}</td>
+                            @php
+                                $yaFactIt = $venta->isPresupuesto() ? (float) ($resumenPresup['cant_facturada_por_item'][$it->id] ?? 0.0) : 0.0;
+                                $pendIt = $venta->isPresupuesto() ? max(0.0, round((float) $it->cantidad - $yaFactIt, 2)) : 0.0;
+                                $precioNetoIt = $venta->isPresupuesto() ? $venta->precioNetoPresupuestadoItem($it) : (float) $it->precio_unitario;
+                            @endphp
+                            <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-700/30 transition"
+                                @if($venta->isPresupuesto() && $venta->estado !== 'anulada')
+                                    :class="presupItems[{{ $idx }}] && presupItems[{{ $idx }}].seleccionado ? 'bg-purple-50/40 dark:bg-purple-950/20' : ''"
+                                @endif>
+                                @if($venta->isPresupuesto() && $venta->estado !== 'anulada')
+                                    <td class="py-2 px-2.5 text-center">
+                                        @if($pendIt > 0.001)
+                                            <input type="checkbox"
+                                                   :checked="presupItems[{{ $idx }}].seleccionado"
+                                                   @change="presupToggle(presupItems[{{ $idx }}])"
+                                                   class="rounded border-purple-400 text-purple-600 focus:ring-purple-500 cursor-pointer">
+                                        @else
+                                            <span class="text-emerald-600 font-black text-xs" title="Ya facturado en su totalidad">✓</span>
+                                        @endif
+                                    </td>
+                                @else
+                                    <td class="py-2 px-3 font-mono text-slate-400 text-[10px]">{{ $idx + 1 }}</td>
+                                @endif
                                 <td class="py-2 px-3 font-mono text-slate-600 dark:text-slate-300 font-bold">
                                     {{ $it->codigo_producto ?? '-' }}
                                 </td>
@@ -710,10 +934,32 @@
                                     @endif
                                 </td>
                                 <td class="py-2 px-3 text-center font-mono font-bold text-slate-900 dark:text-white">
-                                    {{ number_format((float)$it->cantidad, 2, ',', '.') }}
+                                    @if($venta->isPresupuesto() && $venta->estado !== 'anulada' && $pendIt > 0.001)
+                                        <div class="inline-flex flex-col items-center gap-0.5">
+                                            <div class="inline-flex items-center gap-1">
+                                                <input type="number" step="1" min="0" max="{{ $pendIt }}" lang="en-US"
+                                                       x-model.number="presupItems[{{ $idx }}].cantidad"
+                                                       @input="presupNormalizarCantidad(presupItems[{{ $idx }}])"
+                                                       class="w-16 text-center text-xs font-mono font-black py-0.5 px-1 rounded border border-purple-300 dark:border-purple-700 bg-white dark:bg-slate-900 text-purple-900 dark:text-purple-100">
+                                                <span class="text-[10px] text-slate-400">/ {{ number_format($pendIt, 2, ',', '.') }}</span>
+                                            </div>
+                                            @if($yaFactIt > 0)
+                                                <span class="text-[9px] font-sans font-bold text-emerald-700 dark:text-emerald-400">
+                                                    Ya facturado: {{ number_format($yaFactIt, 2, ',', '.') }} de {{ number_format((float)$it->cantidad, 2, ',', '.') }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                    @else
+                                        {{ number_format((float)$it->cantidad, 2, ',', '.') }}
+                                    @endif
                                 </td>
                                 <td class="py-2 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
-                                    $ {{ number_format((float)$it->precio_unitario, 2, ',', '.') }}
+                                    <div>$ {{ number_format((float)$it->precio_unitario, 2, ',', '.') }}</div>
+                                    @if($presupTieneDescGeneral)
+                                        <div class="text-[10px] font-black text-purple-700 dark:text-purple-300" title="Precio unitario neto incluyendo descuento individual y descuento general del presupuesto">
+                                            Neto: $ {{ number_format($precioNetoIt, 2, ',', '.') }}
+                                        </div>
+                                    @endif
                                 </td>
                                 <td class="py-2 px-3 text-center">
                                     @if((float)$it->descuento > 0 || (float)$it->descuento_porcentaje > 0)
@@ -739,8 +985,22 @@
                                     @endif
                                 </td>
                                 <td class="py-2 px-3 text-center">
-                                    @if($it->descuenta_stock)
-                                        <span class="inline-flex items-center text-[10px] font-bold text-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-300" title="Descontado del stock de Ushuaia">
+                                    @if($venta->isPresupuesto())
+                                        @if($pendIt <= 0.001)
+                                            <span class="inline-flex items-center text-[10px] font-black text-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-300">
+                                                ✓ Facturado
+                                            </span>
+                                        @elseif($yaFactIt > 0)
+                                            <span class="inline-flex items-center text-[10px] font-bold text-amber-700 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded border border-amber-300">
+                                                ◐ Parcial
+                                            </span>
+                                        @else
+                                            <span class="inline-flex items-center text-[10px] font-bold text-purple-700 bg-purple-50 dark:bg-purple-950/60 px-2 py-0.5 rounded border border-purple-300">
+                                                Pendiente
+                                            </span>
+                                        @endif
+                                    @elseif($it->descuenta_stock)
+                                        <span class="inline-flex items-center text-[10px] font-bold text-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-300" title="Descontado del stock de la sucursal">
                                             ✓ Descontado
                                         </span>
                                     @else

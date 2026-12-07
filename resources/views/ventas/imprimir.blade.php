@@ -560,7 +560,14 @@
                             <!-- Pie y Totales -->
                             <div class="flex justify-between items-start gap-3 pt-1.5 mt-1 border-t border-slate-300 text-[10px] leading-tight">
                                 <div class="w-[54%] space-y-1">
-                                    <div><strong>Medio de Pago:</strong> {{ $venta->medio_pago_formateado }}</div>
+                                    @if($venta->isPresupuesto())
+                                        <div class="font-bold text-purple-800 uppercase text-[9.5px]">PRESUPUESTO — Documento no válido como factura</div>
+                                        @if($venta->observaciones)
+                                            <div class="text-[9px] text-slate-600"><strong>Obs.:</strong> {{ $venta->observaciones }}</div>
+                                        @endif
+                                    @else
+                                        <div><strong>Medio de Pago:</strong> {{ $venta->medio_pago_formateado }}</div>
+                                    @endif
                                     @if($venta->credito)
                                         <div class="px-2 py-1 bg-indigo-50 border border-indigo-200 rounded text-[9px] flex flex-wrap gap-x-3">
                                             <span><strong>Crédito:</strong> {{ $venta->credito->full_identificador }}</span>
@@ -579,7 +586,18 @@
                                 </div>
 
                                 <div class="w-[44%] space-y-0.5 text-right font-mono text-[9.5px]">
-                                    @if($venta->esExentoIva())
+                                    @if($venta->isPresupuesto())
+                                        <div class="flex justify-between text-slate-600">
+                                            <span>Subtotal:</span>
+                                            <span>${{ number_format((float)$venta->subtotal, 2, ',', '.') }}</span>
+                                        </div>
+                                    @elseif($venta->esExentoIva())
+                                        @if((float)$venta->descuento > 0)
+                                            <div class="flex justify-between text-slate-600">
+                                                <span>Subtotal:</span>
+                                                <span>${{ number_format((float)$venta->subtotal, 2, ',', '.') }}</span>
+                                            </div>
+                                        @endif
                                         <div class="flex justify-between text-slate-600">
                                             <span>Op. Exentas (Ley 19.640):</span>
                                             <span>${{ number_format((float)$venta->total, 2, ',', '.') }}</span>

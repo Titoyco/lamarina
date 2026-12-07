@@ -135,6 +135,7 @@ class Venta extends Model implements Auditable
             return 'Múltiples (' . implode(' + ', array_filter($nombres)) . ')';
         }
         return match ($this->medio_pago) {
+            'presupuesto'      => 'Presupuesto (Sin Cobro)',
             'credito_personal' => 'Crédito Personal',
             'cuenta_corriente' => 'Cuenta Corriente',
             'saldo_a_favor'    => 'Saldo a Favor',
@@ -242,5 +243,88 @@ class Venta extends Model implements Auditable
             return 0.00;
         }
         return round((float) $this->total - $this->netoGravado(), 2);
+    }
+
+    /**
+     * Factor multiplicador del descuento general del comprobante (1.0 si no hay descuento general).
+     */
+    public function factorDescuentoGeneral(): float
+    {
+        $sub = (float) ($this->subtotal ?? 0);
+        $desc = (float) ($this->descuento ?? 0);
+        if ($sub > 0 && $desc > 0) {
+            return max(0.0, (float) $this->total / $sub);
+        }
+        return 1.0;
+    }
+
+    /**
+     * Precio unitario neto presupuestado para un ítem, respetando tanto el descuento individual
+     * del ítem como la proporción exacta del descuento general del presupuesto.
+     */
+    public function precioNetoPresupuestadoItem(VentaItem $item): float
+    {
+        $cant = max(0.0001, (float) $item->cantidad);
+        $unitTrasDescItem = ((float) $item->subtotal) / $cant;
+        return round($unitTrasDescItem * $this->factorDescuentoGeneral(), 2);
+    }
+
+    /**
+     * Resumen consolidado de facturación (pendiente / parcial / completo) de un Presupuesto.
+     */
+    public function resumenFacturacionPresupuesto(): array
+    {
+        $facturasRaw = $this->datos_fiscales['facturas_presupuesto'] ?? [];
+        $facturasActivas = [];
+        $cantPorItem = [];
+
+        foreach ($facturasRaw as $f) {
+            if (!empty($f['anulada'])) {
+                continue;
+            }
+            $facturasActivas[] = $f;
+            foreach ($f['items'] ?? [] as $fi) {
+                $iid = (int) ($fi['presupuesto_item_id'] ?? 0);
+                if ($iid > 0) {
+                    $cantPorItem[$iid] = round(($cantPorItem[$iid] ?? 0.0) + (float) ($fi['cantidad'] ?? 0), 2);
+                }
+            }
+        }
+
+        $items = $this->relationLoaded('items') ? $this->items : $this->items()->get();
+        $totalPresup = 0.0;
+        $totalFact = 0.0;
+        $totalPend = 0.0;
+
+        foreach ($items as $it) {
+            $orig = (float) $it->cantidad;
+            $fact = min($orig, (float) ($cantPorItem[$it->id] ?? 0.0));
+            $pend = max(0.0, round($orig - $fact, 2));
+            $totalPresup += $orig;
+            $totalFact += $fact;
+            $totalPend += $pend;
+        }
+
+        $estadoFact = 'pendiente';
+        if ($totalPresup > 0 && $totalPend <= 0.001) {
+            $estadoFact = 'completo';
+        } elseif ($totalFact > 0.001) {
+            $estadoFact = 'parcial';
+        }
+
+        $sub = (float) ($this->subtotal ?? 0);
+        $desc = (float) ($this->descuento ?? 0);
+
+        return [
+            'facturas'                     => $facturasActivas,
+            'cant_facturada_por_item'      => $cantPorItem,
+            'total_unidades_presupuestadas'=> round($totalPresup, 2),
+            'total_unidades_facturadas'    => round($totalFact, 2),
+            'total_unidades_pendientes'    => round($totalPend, 2),
+            'estado_facturacion'           => $estadoFact,
+            'tiene_pendientes'             => $totalPend > 0.001,
+            'factor_descuento_general'     => $this->factorDescuentoGeneral(),
+            'porcentaje_descuento_general' => ($sub > 0 && $desc > 0) ? round(($desc / $sub) * 100, 2) : 0.0,
+        ];
     }
 }

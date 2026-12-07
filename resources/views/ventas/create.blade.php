@@ -733,12 +733,47 @@
                 </div>
             </div>
 
+            <!-- BANNER DE PRESUPUESTO CARGADO PARA FACTURAR (PRECIOS CONGELADOS) -->
+            <template x-if="!esCambioDirecto && presupuestoCargado">
+                <div class="bg-purple-50 dark:bg-purple-950/50 border border-purple-300 dark:border-purple-700 rounded-xl px-3.5 py-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-8 h-8 rounded-lg bg-purple-600 text-white flex items-center justify-center text-sm font-black shrink-0">📋</span>
+                        <div class="text-xs">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="font-black uppercase text-purple-900 dark:text-purple-100">
+                                    Facturando Presupuesto #<span class="font-mono" x-text="presupuestoCargado.comprobante"></span>
+                                </span>
+                                <span class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-purple-200 dark:bg-purple-900 text-purple-900 dark:text-purple-200"
+                                      x-text="presupuestoCargado.es_parcial ? 'Selección Parcial' : 'Presupuesto Completo'"></span>
+                                <template x-if="presupuestoCargado.tiene_descuento_general">
+                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800"
+                                          x-text="'Incluye desc. general (-' + presupuestoCargado.porcentaje_descuento_general + '%) en cada precio'"></span>
+                                </template>
+                            </div>
+                            <p class="text-[11px] text-purple-700 dark:text-purple-300 mt-0.5">
+                                Los artículos cargaron con el <strong>precio congelado del presupuesto</strong> (emitido el <span x-text="presupuestoCargado.fecha"></span>). Podés agregar otros artículos o cobrar directamente.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <a :href="'{{ url('/ventas') }}/' + presupuestoCargado.id" target="_blank"
+                           class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300 font-bold text-[10px] uppercase hover:bg-purple-100 transition">
+                            Ver Presupuesto ↗
+                        </a>
+                        <button type="button" @click="presupuestoCargado = null"
+                                class="px-2 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 dark:bg-purple-900/70 text-purple-800 dark:text-purple-200 font-bold text-[10px] uppercase cursor-pointer">
+                            ✕ Desvincular
+                        </button>
+                    </div>
+                </div>
+            </template>
+
             <!-- 2. TABLA DE ARTÍCULOS A ANCHO COMPLETO (COMPACT DATA-GRID) -->
             <div x-show="!esCambioDirecto" class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
                 <div class="p-2.5 bg-slate-100 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
                     <span class="text-xs font-black uppercase text-slate-700 dark:text-slate-300 tracking-wider flex items-center gap-1.5">
-                        <span>🛒</span>
-                        <span>Detalle de Factura (<span x-text="items.length"></span> artículos cargados)</span>
+                        <span x-text="esPresupuesto ? '📋' : '🛒'"></span>
+                        <span x-text="(esPresupuesto ? 'Detalle de Presupuesto (' : 'Detalle de Factura (') + items.length + ' artículos cargados)'"></span>
                     </span>
                     <span class="text-xs text-slate-500 dark:text-slate-400 font-bold" x-text="items.length > 0 ? 'Subtotal parcial: $ ' + formatDinero(calcularSubtotal()) : ''"></span>
                 </div>
@@ -768,10 +803,18 @@
 
                                     {{-- Descripción --}}
                                     <td class="py-1.5 px-3">
-                                        <div class="flex items-center gap-2">
+                                        <div class="flex flex-wrap items-center gap-1.5">
                                             <span class="font-bold text-slate-900 dark:text-white text-xs" x-text="item.descripcion"></span>
+                                            <template x-if="item.desde_presupuesto">
+                                                <span class="text-[9px] font-black px-1.5 py-0.2 rounded bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-700"
+                                                      :title="item.precio_catalogo_actual && Math.abs(item.precio_catalogo_actual - item.precio_lista_presupuesto) > 0.01 ? ('Precio catálogo actual: $ ' + formatDinero(item.precio_catalogo_actual) + ' — Se respeta precio del presupuesto') : 'Precio congelado del presupuesto'">
+                                                    📌 Precio Presup.
+                                                </span>
+                                            </template>
                                             <template x-if="item.controla_stock">
-                                                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800" x-text="'Stock: ' + item.stock"></span>
+                                                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded border"
+                                                      :class="item.stock >= item.cantidad ? 'bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800' : 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-700'"
+                                                      x-text="'Stock: ' + item.stock"></span>
                                             </template>
                                         </div>
                                     </td>
@@ -1369,7 +1412,46 @@
                     </template>
                 </div>
 
-                <!-- Visor Métrico de Cobro (3 Tarjetas Compactas) -->
+                <!-- Panel Simplificado para PRESUPUESTO (No exige medios de pago ni afecta caja/stock) -->
+                <template x-if="esPresupuesto">
+                    <div class="space-y-3">
+                        <div class="p-3.5 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-300 dark:border-purple-700 space-y-2">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="font-black uppercase text-purple-900 dark:text-purple-200">📋 Resumen del Presupuesto</span>
+                                <span class="font-bold text-purple-700 dark:text-purple-300" x-text="items.length + ' artículo(s)'"></span>
+                            </div>
+                            <div class="grid grid-cols-3 gap-2 pt-1">
+                                <div class="bg-white dark:bg-slate-900 p-2 rounded-lg border border-purple-200 dark:border-purple-800 text-center">
+                                    <span class="text-[9px] font-bold uppercase text-slate-500 block">Subtotal Ítems</span>
+                                    <span class="text-sm font-mono font-bold text-slate-800 dark:text-white" x-text="'$ ' + formatDinero(calcularSubtotal())"></span>
+                                </div>
+                                <div class="bg-white dark:bg-slate-900 p-2 rounded-lg border border-purple-200 dark:border-purple-800 text-center">
+                                    <span class="text-[9px] font-bold uppercase text-emerald-600 block">Desc. General</span>
+                                    <span class="text-sm font-mono font-bold text-emerald-600" x-text="'-$ ' + formatDinero(calcularDescuentoManual())"></span>
+                                </div>
+                                <div class="bg-purple-600 p-2 rounded-lg text-center text-white">
+                                    <span class="text-[9px] font-bold uppercase text-purple-100 block">Total Presupuesto</span>
+                                    <span class="text-base font-mono font-black" x-text="'$ ' + formatDinero(calcularTotal())"></span>
+                                </div>
+                            </div>
+                            <p class="text-[11px] text-purple-800 dark:text-purple-200 pt-1">
+                                ✓ No descuenta stock ni registra ingreso en caja. Quedará guardado en <strong>Ventas</strong> para facturar total o parcialmente manteniendo estos precios.
+                            </p>
+                        </div>
+
+                        <div>
+                            <label class="block text-[10px] font-black uppercase text-slate-600 dark:text-slate-300 mb-1">
+                                Observaciones / Validez (opcional)
+                            </label>
+                            <input type="text" x-model="observacionesPresupuesto"
+                                   placeholder="Ej: Presupuesto válido por 7 días / Pago contado o cuotas..."
+                                   class="w-full text-xs py-1.5 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                        </div>
+                    </div>
+                </template>
+
+                <!-- Visor Métrico de Cobro (3 Tarjetas Compactas — Oculto en Presupuesto) -->
+                <div x-show="!esPresupuesto" class="space-y-3">
                 <div class="grid grid-cols-3 gap-2">
                     <div class="bg-slate-50 dark:bg-slate-800/80 p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-center">
                         <span class="text-[9px] font-black uppercase text-slate-500 block">Total a Pagar</span>
@@ -1563,6 +1645,7 @@
                         Ajustar
                     </button>
                 </div>
+                </div><!-- /x-show="!esPresupuesto" -->
 
                 <!-- Opción para acreditar Nota de Crédito directa al Saldo a Favor del cliente -->
                 <template x-if="esNotaCredito && clienteSeleccionado">
@@ -1582,8 +1665,8 @@
                     </button>
 
                     <button type="button" @click="enviarVenta()"
-                            :disabled="procesando || calcularSaldoRestante() > 0 || excedeSaldoAFavor()"
-                            :class="procesando || calcularSaldoRestante() > 0 || excedeSaldoAFavor() ? 'bg-slate-300 dark:bg-slate-700 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg active:scale-98 cursor-pointer'"
+                            :disabled="procesando || (!esPresupuesto && (calcularSaldoRestante() > 0 || excedeSaldoAFavor()))"
+                            :class="procesando || (!esPresupuesto && (calcularSaldoRestante() > 0 || excedeSaldoAFavor())) ? 'bg-slate-300 dark:bg-slate-700 text-slate-400 cursor-not-allowed' : (esPresupuesto ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-lg active:scale-98 cursor-pointer' : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg active:scale-98 cursor-pointer')"
                             class="py-2.5 px-6 rounded-xl font-black text-xs uppercase tracking-wide transition flex items-center gap-2">
                         <span x-text="procesando ? 'Procesando Emisión...' : (esPresupuesto ? 'Confirmar Presupuesto' : (esRemito ? 'Confirmar Remito' : (esNotaCredito ? 'Confirmar Nota Crédito' : 'Confirmar y Facturar (ENTER)')))"></span>
                         <span class="text-[10px] bg-black/20 text-white px-1.5 py-0.5 rounded font-mono">↵</span>
@@ -1611,7 +1694,9 @@
                         </div>
                         <div>
                             <div class="flex items-center gap-2">
-                                <span class="text-xs font-black text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">¡Venta y Pagaré Generados Exitosamente!</span>
+                                <span class="text-xs font-black uppercase tracking-wider"
+                                      :class="ventaExitosa.es_presupuesto ? 'text-purple-700 dark:text-purple-300' : 'text-emerald-700 dark:text-emerald-400'"
+                                      x-text="ventaExitosa.es_presupuesto ? '¡Presupuesto Registrado Exitosamente!' : (ventaExitosa.id_credito ? '¡Venta y Pagaré Generados Exitosamente!' : '¡Comprobante Emitido Exitosamente!')"></span>
                                 <span class="font-mono font-black text-sm text-slate-900 dark:text-white" x-text="'#' + ventaExitosa.comprobante"></span>
                                 <template x-if="ventaExitosa.cae">
                                     <span class="inline-flex items-center gap-1 bg-sky-100 text-sky-800 text-[10px] font-mono font-bold px-2 py-0.5 rounded border border-sky-300 dark:bg-sky-950/60 dark:text-sky-300">
@@ -2470,6 +2555,7 @@
                     this.tipoComprobante = tipo;
                 },
                 presupuestoCargado: @json($presupuestoInicial ?? null),
+                observacionesPresupuesto: '',
                 items: [],
                 barcodeQuery: '',
                 sugerenciasProductos: [],
@@ -3524,9 +3610,11 @@
                 calcularDescuento() {
                     let sub = this.calcularSubtotal();
                     let descMedio = 0;
-                    let mp = this.medioPagoActual;
-                    if (mp && Number(mp.descuento_porcentaje) > 0) {
-                        descMedio = Math.round(sub * (Number(mp.descuento_porcentaje) / 100) * 100) / 100;
+                    if (!this.esPresupuesto) {
+                        let mp = this.medioPagoActual;
+                        if (mp && Number(mp.descuento_porcentaje) > 0) {
+                            descMedio = Math.round(sub * (Number(mp.descuento_porcentaje) / 100) * 100) / 100;
+                        }
                     }
                     let totalDesc = descMedio + this.calcularDescuentoManual();
                     return Math.min(sub, Math.round(totalDesc * 100) / 100);
@@ -4191,14 +4279,16 @@
                         return;
                     }
 
-                    // Guardia de Control de Caja
-                    if (this.cajaEstado === 'cerrada') {
-                        this.modalAbrirCaja = true;
-                        return;
-                    }
-                    if (this.cajaEstado === 'cierre_anterior') {
-                        this.modalCierreAnterior = true;
-                        return;
+                    // Guardia de Control de Caja (los Presupuestos no mueven caja y pueden emitirse sin caja abierta)
+                    if (!this.esPresupuesto) {
+                        if (this.cajaEstado === 'cerrada') {
+                            this.modalAbrirCaja = true;
+                            return;
+                        }
+                        if (this.cajaEstado === 'cierre_anterior') {
+                            this.modalCierreAnterior = true;
+                            return;
+                        }
                     }
 
                     // Inicializar o sincronizar medios de pago
@@ -4403,11 +4493,12 @@
                         id_sucursal: {{ $sucursalActiva->id ?? 1 }},
                         id_punto_venta: localStorage.getItem('lamarina_terminal_pv_id') || null,
                         tipo_comprobante: this.tipoComprobante,
+                        id_presupuesto_origen: (!this.esPresupuesto && this.presupuestoCargado) ? this.presupuestoCargado.id : null,
                         id_cliente: this.clienteSeleccionado ? this.clienteSeleccionado.id : null,
                         cliente_nombre: this.clienteSeleccionado ? String(this.clienteSeleccionado.nombre) : 'CONSUMIDOR FINAL',
                         cliente_documento: (this.clienteSeleccionado && this.clienteSeleccionado.dni) ? String(this.clienteSeleccionado.dni) : null,
-                        medio_pago: (listPagos.length > 1) ? 'multipago' : (listPagos[0]?.medio_pago || this.medioPago),
-                        pagos: listPagos.map(p => ({
+                        medio_pago: this.esPresupuesto ? 'presupuesto' : ((listPagos.length > 1) ? 'multipago' : (listPagos[0]?.medio_pago || this.medioPago)),
+                        pagos: this.esPresupuesto ? [] : listPagos.map(p => ({
                             id_medio_pago: p.id_medio_pago || null,
                             medio_pago: p.medio_pago || 'efectivo',
                             nombre: p.nombre || 'Efectivo',
@@ -4416,13 +4507,16 @@
                             tipo_base: p.tipo_base || 'efectivo',
                             codigo_forma: p.codigo_forma || null
                         })),
-                        numero_cupon: this.obtenerCuponesStr(),
-                        descuento: this.calcularDescuento(),
-                        cuotas: this.tienePagoCreditoPersonal() ? parseInt(this.cuotasPlan || 1) : null,
-                        autorizado_vendedor: this.tienePagoCreditoPersonal() ? (this.autorizadoPorVendedor ? true : false) : false,
+                        numero_cupon: this.esPresupuesto ? null : this.obtenerCuponesStr(),
+                        descuento: this.calcularDescuentoManual(),
+                        cuotas: (!this.esPresupuesto && this.tienePagoCreditoPersonal()) ? parseInt(this.cuotasPlan || 1) : null,
+                        autorizado_vendedor: (!this.esPresupuesto && this.tienePagoCreditoPersonal()) ? (this.autorizadoPorVendedor ? true : false) : false,
                         acreditar_saldo_favor: this.esNotaCredito ? (this.acreditarSaldoFavorNc ? true : false) : false,
-                        observaciones: this.obtenerCuponesStr() ? ('[Ref: ' + this.obtenerCuponesStr() + ']') : null,
+                        observaciones: this.esPresupuesto
+                            ? (this.observacionesPresupuesto ? String(this.observacionesPresupuesto).trim() : null)
+                            : (this.obtenerCuponesStr() ? ('[Ref: ' + this.obtenerCuponesStr() + ']') : null),
                         items: this.items.map(it => ({
+                            id_presupuesto_item: it.id_presupuesto_item || null,
                             id_producto: it.id_producto || null,
                             codigo_producto: it.codigo_producto ? String(it.codigo_producto) : (it.codigo ? String(it.codigo) : null),
                             descripcion: String(it.descripcion || 'ARTICULO GENERAL'),
@@ -4432,8 +4526,8 @@
                         }))
                     };
 
-                    // Consultar número oficial previo a la controladora fiscal Hasar
-                    let hasarInfo = await this.consultarProximoNumeroHasar();
+                    // Consultar número oficial previo a la controladora fiscal Hasar (solo comprobantes fiscales)
+                    let hasarInfo = this.esPresupuesto ? null : await this.consultarProximoNumeroHasar();
                     if (hasarInfo && hasarInfo.exito) {
                         payload.hasar_ticket_numero = hasarInfo.proximo_comprobante;
                         payload.hasar_pv_numero = hasarInfo.punto_venta;
@@ -4525,6 +4619,7 @@
                         this.ventaExitosa = {
                             id: data.venta_id,
                             comprobante: (hasarInfo && hasarInfo.exito && data.tipo_emision === 'fiscal_hasar') ? hasarInfo.comprobante_formateado : data.comprobante,
+                            es_presupuesto: !!data.es_presupuesto,
                             total: data.total,
                             tipo_emision: data.tipo_emision,
                             hasar_payload: (data.tipo_emision === 'fiscal_hasar') ? data.hasar_payload : null,
@@ -4543,7 +4638,7 @@
                         this.emailFacturaEstadoMsg = '';
                         this.emailFacturaEstadoOk = false;
                         this.enviandoEmailFactura = false;
-                        const formatoDefault = data.formato_impresion || (data.tipo_emision === 'arca_wsfe' ? 'a4' : 'ticket');
+                        const formatoDefault = data.es_presupuesto ? 'a5' : (data.formato_impresion || (data.tipo_emision === 'arca_wsfe' ? 'a4' : 'ticket'));
                         this.documentoExitoTipo = (data.id_credito && data.pagare_url) ? 'pagare' : formatoDefault;
                         this.modalExito = true;
                         this.focusBtnImprimirExito();
@@ -4557,6 +4652,8 @@
 
                 iniciarNuevaVenta() {
                     this.items = [];
+                    this.presupuestoCargado = null;
+                    this.observacionesPresupuesto = '';
                     this.limpiarCambioDirecto();
                     this.descuentoManual = 0;
                     this.tipoDescuentoManual = 'monto';

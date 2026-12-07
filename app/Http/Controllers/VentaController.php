@@ -92,7 +92,7 @@ class VentaController extends Controller
         $provinciaActivaId = $sucursalActiva?->id_provincia ?? 2;
         $provinciaActivaNombre = $provinciaActivaId === 2 ? 'Tierra del Fuego' : 'Chubut';
 
-        $query = Venta::with(['sucursal', 'cliente', 'credito', 'usuario']);
+        $query = Venta::with(['sucursal', 'cliente', 'credito', 'usuario', 'items']);
 
         // 1. Filtro por Sucursal o Jurisdicción Provincial
         $filtroSucursal = $request->get('sucursal');
@@ -187,15 +187,17 @@ class VentaController extends Controller
         $totalFiltrado = (float) $kpisQuery->sum('total');
         $cantidadFiltrada = $kpisQuery->count();
 
-        // Totales globales de la sucursal activa
+        // Totales globales de la sucursal activa (excluye anuladas, presupuestos, remitos y notas de crédito)
         $facturadoHoy = (float) Venta::where('id_sucursal', $sucursalActiva?->id)
             ->whereDate('fecha', $hoy)
-            ->where('estado', '!=', 'anulada')
+            ->where('estado', 'completada')
+            ->whereNotIn('tipo_comprobante', ['PRESUPUESTO', 'REMITO', 'NOTA_CREDITO', 'NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'])
             ->sum('total');
 
         $facturadoMes = (float) Venta::where('id_sucursal', $sucursalActiva?->id)
             ->whereDate('fecha', '>=', $mesInicio)
-            ->where('estado', '!=', 'anulada')
+            ->where('estado', 'completada')
+            ->whereNotIn('tipo_comprobante', ['PRESUPUESTO', 'REMITO', 'NOTA_CREDITO', 'NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'])
             ->sum('total');
 
         $ventas = $query->paginate(20)->withQueryString();
@@ -272,28 +274,99 @@ class VentaController extends Controller
         // Medios de pago activos para el mostrador
         $mediosPago = \App\Models\MedioPago::activos()->get();
 
-        // Carga opcional de presupuesto existente para facturar o transformar
+        // Carga opcional de presupuesto existente (completo o selección parcial de artículos) respetando precios congelados
         $presupuestoInicial = null;
         if ($request->filled('presupuesto_id')) {
             $presupuestoModel = Venta::with(['items.producto', 'cliente'])->find($request->presupuesto_id);
-            if ($presupuestoModel) {
+            if ($presupuestoModel && $presupuestoModel->isPresupuesto() && $presupuestoModel->estado !== 'anulada') {
                 $clienteInicial = $clienteInicial ?: $presupuestoModel->cliente;
-                $presupuestoInicial = [
-                    'id'          => $presupuestoModel->id,
-                    'comprobante' => $presupuestoModel->comprobante,
-                    'items'       => $presupuestoModel->items->map(function ($it) {
-                        return [
-                            'id_producto'          => $it->id_producto,
-                            'codigo_producto'      => $it->codigo_producto,
-                            'codigo_barra'         => $it->producto?->codigo_barra ?? $it->codigo_producto,
-                            'descripcion'          => $it->descripcion,
-                            'cantidad'             => (float) $it->cantidad,
-                            'precio_unitario'      => (float) $it->precio_unitario,
-                            'descuento_porcentaje' => (float) ($it->descuento_porcentaje ?? 0),
-                            'subtotal'             => (float) $it->subtotal,
-                        ];
-                    })->values()->all(),
-                ];
+                $resumenPresup = $presupuestoModel->resumenFacturacionPresupuesto();
+                $selInput = $request->input('sel', []);
+                $haySeleccion = is_array($selInput) && count($selInput) > 0;
+                $tieneDescGeneral = ((float) $presupuestoModel->descuento > 0 && (float) $presupuestoModel->subtotal > 0);
+                $pctDescGeneral = (float) ($resumenPresup['porcentaje_descuento_general'] ?? 0);
+
+                // Stock vigente en la sucursal activa para los productos del presupuesto
+                $prodIdsPresup = $presupuestoModel->items->pluck('id_producto')->filter()->unique()->values()->all();
+                $stocksSucursal = !empty($prodIdsPresup)
+                    ? ProductoStock::where('sucursal_id', $sucursalId)
+                        ->whereIn('producto_id', $prodIdsPresup)
+                        ->pluck('stock', 'producto_id')
+                        ->all()
+                    : [];
+
+                $itemsCargados = [];
+                foreach ($presupuestoModel->items as $it) {
+                    $yaFact = (float) ($resumenPresup['cant_facturada_por_item'][$it->id] ?? 0.0);
+                    $cantPendiente = max(0.0, round((float) $it->cantidad - $yaFact, 2));
+                    if ($cantPendiente <= 0.001) {
+                        continue;
+                    }
+
+                    if ($haySeleccion) {
+                        if (!array_key_exists((string) $it->id, $selInput) && !array_key_exists((int) $it->id, $selInput)) {
+                            continue;
+                        }
+                        $cantPedida = round((float) ($selInput[$it->id] ?? $selInput[(string) $it->id] ?? 0), 2);
+                        if ($cantPedida <= 0) {
+                            continue;
+                        }
+                        $cantACargar = min($cantPendiente, $cantPedida);
+                    } else {
+                        $cantACargar = $cantPendiente;
+                    }
+
+                    $precioNetoPresup = $presupuestoModel->precioNetoPresupuestadoItem($it);
+                    if ($tieneDescGeneral) {
+                        // Consolidar el precio unitario neto presupuestado (incluye desc. individual + desc. general proporcional)
+                        // para que tanto en facturación parcial como completa el precio por unidad sea exacto e inalterable.
+                        $precioUnitCargar = $precioNetoPresup;
+                        $descPorcCargar = 0.0;
+                    } else {
+                        // Sin descuento general: mantener precio unitario y % descuento individual del presupuesto exactos.
+                        $precioUnitCargar = (float) $it->precio_unitario;
+                        $descPorcCargar = (float) ($it->descuento_porcentaje ?? 0);
+                    }
+
+                    $stockActual = $it->id_producto ? (float) ($stocksSucursal[$it->id_producto] ?? 0) : 0.0;
+                    $controlaStock = (bool) ($it->producto?->controla_stock ?? false);
+                    $precioCatalogoActual = $it->producto ? (float) $it->producto->precio_venta : (float) $it->precio_unitario;
+
+                    $itemsCargados[] = [
+                        'id_presupuesto_item'      => $it->id,
+                        'id_producto'              => $it->id_producto,
+                        'codigo'                   => $it->codigo_producto ?? $it->producto?->codigo,
+                        'codigo_producto'          => $it->codigo_producto,
+                        'codigo_barra'             => $it->producto?->codigo_barra ?? $it->codigo_producto,
+                        'descripcion'              => $it->descripcion,
+                        'cantidad'                 => $cantACargar,
+                        'cantidad_max_presupuesto' => $cantPendiente,
+                        'precio_unitario'          => $precioUnitCargar,
+                        'descuento_porcentaje'     => $descPorcCargar,
+                        'precio_presupuesto_neto'  => $precioNetoPresup,
+                        'precio_lista_presupuesto' => (float) $it->precio_unitario,
+                        'desc_item_presupuesto'    => (float) ($it->descuento_porcentaje ?? 0),
+                        'precio_catalogo_actual'   => $precioCatalogoActual,
+                        'controla_stock'           => $controlaStock,
+                        'stock'                    => $stockActual,
+                        'desde_presupuesto'        => true,
+                        'subtotal'                 => round($cantACargar * $precioNetoPresup, 2),
+                    ];
+                }
+
+                if (!empty($itemsCargados)) {
+                    $presupuestoInicial = [
+                        'id'                           => $presupuestoModel->id,
+                        'comprobante'                  => $presupuestoModel->comprobante,
+                        'fecha'                        => $presupuestoModel->fecha ? $presupuestoModel->fecha->format('d/m/Y H:i') : '',
+                        'total_original'               => (float) $presupuestoModel->total,
+                        'descuento_general'            => (float) $presupuestoModel->descuento,
+                        'porcentaje_descuento_general' => $pctDescGeneral,
+                        'tiene_descuento_general'      => $tieneDescGeneral,
+                        'es_parcial'                   => $haySeleccion,
+                        'items'                        => $itemsCargados,
+                    ];
+                }
             }
         }
 
@@ -665,6 +738,7 @@ class VentaController extends Controller
                 'cuotas'                  => 'nullable|integer|min:1|max:12',
                 'autorizado_vendedor'     => 'nullable|boolean',
                 'observaciones'           => 'nullable|string|max:1000',
+                'id_presupuesto_origen'   => 'nullable|integer|exists:ventas,id',
                 'items'                   => 'required|array|min:1',
                 'items.*.descripcion'          => 'required|string|max:255',
                 'items.*.cantidad'             => 'required|numeric|min:0.01',
@@ -672,6 +746,7 @@ class VentaController extends Controller
                 'items.*.descuento_porcentaje' => 'nullable|numeric|min:0|max:100',
                 'items.*.id_producto'          => 'nullable|exists:productos,id',
                 'items.*.codigo_producto'      => 'nullable|string|max:50',
+                'items.*.id_presupuesto_item'  => 'nullable|integer',
                 'hasar_ticket_numero'          => 'nullable|integer',
                 'hasar_pv_numero'              => 'nullable|integer',
             ]);
@@ -691,27 +766,33 @@ class VentaController extends Controller
         $sucursal = Sucursal::findOrFail($sucursalId);
         $user = auth()->user();
 
-        // Verificación estricta de Apertura y Control de Caja
-        $cajaActiva = CajaSesion::activaParaSucursal($sucursalId);
-        if (!$cajaActiva) {
-            $msg = 'No hay una caja abierta para esta sucursal. Debe realizar la Apertura de Caja antes de emitir la primera factura.';
-            if ($request->wantsJson()) {
-                return response()->json(['error' => $msg, 'requiere_apertura' => true], 422);
-            }
-            return back()->with('error', $msg);
-        }
+        $tipoCbtePrev = strtoupper((string) ($validated['tipo_comprobante'] ?? 'FACTURA_B'));
+        $esPresupuestoPrev = ($tipoCbtePrev === 'PRESUPUESTO');
+        $esNotaCreditoPrev = in_array($tipoCbtePrev, ['NOTA_CREDITO', 'NOTA_CREDITO_B', 'NOTA_CREDITO_A', 'NOTA_CREDITO_C'], true);
 
-        if (!$cajaActiva->esDeHoy()) {
-            $fechaAperturaStr = $cajaActiva->fecha_apertura->format('d/m/Y');
-            $msg = "La caja abierta pertenece a una jornada anterior ({$fechaAperturaStr}). Debe realizar el Cierre Z de la jornada previa e ingresar el dinero antes de continuar facturando.";
-            if ($request->wantsJson()) {
-                return response()->json([
-                    'error' => $msg,
-                    'requiere_cierre_anterior' => true,
-                    'caja_anterior_id' => $cajaActiva->id
-                ], 422);
+        // Verificación estricta de Apertura y Control de Caja (los Presupuestos no mueven caja y pueden emitirse siempre)
+        $cajaActiva = CajaSesion::activaParaSucursal($sucursalId);
+        if (!$esPresupuestoPrev) {
+            if (!$cajaActiva) {
+                $msg = 'No hay una caja abierta para esta sucursal. Debe realizar la Apertura de Caja antes de emitir la primera factura.';
+                if ($request->wantsJson()) {
+                    return response()->json(['error' => $msg, 'requiere_apertura' => true], 422);
+                }
+                return back()->with('error', $msg);
             }
-            return back()->with('error', $msg);
+
+            if (!$cajaActiva->esDeHoy()) {
+                $fechaAperturaStr = $cajaActiva->fecha_apertura->format('d/m/Y');
+                $msg = "La caja abierta pertenece a una jornada anterior ({$fechaAperturaStr}). Debe realizar el Cierre Z de la jornada previa e ingresar el dinero antes de continuar facturando.";
+                if ($request->wantsJson()) {
+                    return response()->json([
+                        'error' => $msg,
+                        'requiere_cierre_anterior' => true,
+                        'caja_anterior_id' => $cajaActiva->id
+                    ], 422);
+                }
+                return back()->with('error', $msg);
+            }
         }
 
         // Cálculo de subtotal a partir de los renglones (neto de descuentos por ítem / promos)
@@ -764,7 +845,13 @@ class VentaController extends Controller
 
         $numeroCuponFinal = !empty($cuponesArray) ? implode(', ', array_unique($cuponesArray)) : null;
 
-        if (count($pagosLista) > 1) {
+        if ($esPresupuestoPrev) {
+            $medioPago = 'presupuesto';
+            $idMedioPago = null;
+            $medioPagoModel = null;
+            $esCreditoPersonal = false;
+            $pagosLista = [];
+        } elseif (count($pagosLista) > 1) {
             $medioPago = 'multipago';
             $idMedioPago = null;
             $medioPagoModel = null;
@@ -796,10 +883,6 @@ class VentaController extends Controller
         $recargoFinanciacion = 0;
         $cuotasNum = 1;
         $valorCuotaRef = $subtotal;
-
-        $tipoCbtePrev = strtoupper((string) ($validated['tipo_comprobante'] ?? 'FACTURA_B'));
-        $esPresupuestoPrev = ($tipoCbtePrev === 'PRESUPUESTO');
-        $esNotaCreditoPrev = in_array($tipoCbtePrev, ['NOTA_CREDITO', 'NOTA_CREDITO_B', 'NOTA_CREDITO_A', 'NOTA_CREDITO_C'], true);
 
         // Detectar uso de Saldo a Favor y Cuenta Corriente en la lista de pagos
         $montoSaldoAFavor = round(collect($pagosLista)->sum(function ($p) {
@@ -1185,7 +1268,7 @@ class VentaController extends Controller
                     'tipo_emision'        => $tipoEmision,
                     'id_usuario'          => $user?->id ?? 1,
                     'id_cliente'          => $cliente?->id,
-                    'id_caja_sesion'      => $cajaActiva->id,
+                    'id_caja_sesion'      => $cajaActiva?->id,
                     'cliente_nombre'      => $clienteNombre,
                     'cliente_documento'   => $clienteDoc,
                     'punto_venta'         => $pvNumero,
@@ -1352,6 +1435,67 @@ class VentaController extends Controller
                     $venta->update([
                         'tipo_emision' => null,
                     ]);
+                }
+
+                // 6. Trazabilidad de Presupuesto de Origen (facturación parcial o completa manteniendo precios)
+                $idPresupuestoOrigen = !empty($validated['id_presupuesto_origen']) ? (int) $validated['id_presupuesto_origen'] : null;
+                if ($idPresupuestoOrigen && !$esPresupuesto && !$esNotaCredito) {
+                    $presupuestoOrigen = Venta::with('items')->lockForUpdate()->find($idPresupuestoOrigen);
+                    if ($presupuestoOrigen && $presupuestoOrigen->isPresupuesto()) {
+                        $itemsFacturadosPresup = [];
+                        foreach ($validated['items'] as $itemData) {
+                            $pItemId = !empty($itemData['id_presupuesto_item']) ? (int) $itemData['id_presupuesto_item'] : null;
+                            if (!$pItemId && !empty($itemData['id_producto'])) {
+                                $matchIt = $presupuestoOrigen->items->firstWhere('id_producto', (int) $itemData['id_producto']);
+                                $pItemId = $matchIt?->id;
+                            }
+                            if (!$pItemId) {
+                                continue;
+                            }
+                            $cFact = (float) $itemData['cantidad'];
+                            $uFact = (float) $itemData['precio_unitario'];
+                            $dPorc = max(0, min(100, (float) ($itemData['descuento_porcentaje'] ?? 0)));
+                            $sFact = max(0, round(($cFact * $uFact) - round($cFact * $uFact * ($dPorc / 100), 2), 2));
+                            $itemsFacturadosPresup[] = [
+                                'presupuesto_item_id' => $pItemId,
+                                'id_producto'         => $itemData['id_producto'] ?? null,
+                                'descripcion'         => $itemData['descripcion'],
+                                'cantidad'            => $cFact,
+                                'precio_unitario'     => $uFact,
+                                'subtotal'            => $sFact,
+                            ];
+                        }
+
+                        // Guardar referencia en el Presupuesto
+                        $dfPresup = $presupuestoOrigen->datos_fiscales ?? [];
+                        if (!isset($dfPresup['facturas_presupuesto']) || !is_array($dfPresup['facturas_presupuesto'])) {
+                            $dfPresup['facturas_presupuesto'] = [];
+                        }
+                        $dfPresup['facturas_presupuesto'][] = [
+                            'venta_id'    => $venta->id,
+                            'comprobante' => $venta->comprobante,
+                            'tipo'        => $venta->tipo_comprobante,
+                            'cae'         => $venta->cae,
+                            'fecha'       => now()->format('d/m/Y H:i'),
+                            'total'       => (float) $venta->total,
+                            'anulada'     => false,
+                            'items'       => $itemsFacturadosPresup,
+                        ];
+                        $presupuestoOrigen->update(['datos_fiscales' => $dfPresup]);
+
+                        // Guardar referencia inversa en la Factura emitida
+                        $dfVenta = $venta->datos_fiscales ?? [];
+                        $dfVenta['presupuesto_origen'] = [
+                            'id'          => $presupuestoOrigen->id,
+                            'comprobante' => $presupuestoOrigen->comprobante,
+                            'fecha'       => $presupuestoOrigen->fecha ? $presupuestoOrigen->fecha->format('d/m/Y H:i') : null,
+                        ];
+                        $obsNueva = trim(($venta->observaciones ? $venta->observaciones . ' | ' : '') . "Presupuesto origen: {$presupuestoOrigen->comprobante}");
+                        $venta->update([
+                            'datos_fiscales' => $dfVenta,
+                            'observaciones'  => $obsNueva,
+                        ]);
+                    }
                 }
 
                 return $venta;
@@ -2243,6 +2387,23 @@ class VentaController extends Controller
                 'estado'        => 'anulada',
                 'observaciones' => trim(($venta->observaciones ? $venta->observaciones . " | " : "") . "ANULADA: " . $request->motivo . $mensajeFiscal . $mensajeSaldoFavor),
             ]);
+
+            // 5. Si esta factura provino de un Presupuesto, liberar las cantidades facturadas en el presupuesto origen
+            $idPresupOrig = $venta->datos_fiscales['presupuesto_origen']['id'] ?? null;
+            if ($idPresupOrig) {
+                $presupOrig = Venta::lockForUpdate()->find((int) $idPresupOrig);
+                if ($presupOrig && !empty($presupOrig->datos_fiscales['facturas_presupuesto'])) {
+                    $dfP = $presupOrig->datos_fiscales;
+                    foreach ($dfP['facturas_presupuesto'] as &$fp) {
+                        if ((int) ($fp['venta_id'] ?? 0) === (int) $venta->id) {
+                            $fp['anulada'] = true;
+                            $fp['fecha_anulacion'] = now()->format('d/m/Y H:i');
+                        }
+                    }
+                    unset($fp);
+                    $presupOrig->update(['datos_fiscales' => $dfP]);
+                }
+            }
         });
 
         return back()->with('success', "Venta #{$venta->comprobante} anulada correctamente.");
