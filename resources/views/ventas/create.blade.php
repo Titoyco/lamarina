@@ -45,7 +45,7 @@
         </div>
 
         <!-- =================================================================== -->
-        <!-- BANNER DE CONTROL DE CAJA / ESTADO DEL TURNO                        -->
+        <!-- ALERTAS DE CONTROL DE CAJA (SOLO SI ESTÁ CERRADA O PENDIENTE Z)     -->
         <!-- =================================================================== -->
         @if($requiereCierreAnterior && $cajaActiva)
             <div class="mb-3 p-3.5 bg-amber-50 dark:bg-amber-950/70 border-2 border-amber-500 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-sm">
@@ -78,54 +78,7 @@
                     </a>
                 </div>
             </div>
-        @elseif($cajaActiva && $cajaActiva->esDeHoy())
-            <div class="mb-3 p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-2xs">
-                <div class="flex items-center gap-3">
-                    <span class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-sm font-black shrink-0 shadow-sm">
-                        ✓
-                    </span>
-                    <div>
-                        <div class="flex items-center gap-2">
-                            <span class="text-xs font-black uppercase tracking-wider text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
-                                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-                                <span>Caja Abierta (Turno #{{ $cajaActiva->id }})</span>
-                            </span>
-                            <span class="text-[10px] bg-emerald-200 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-200 font-bold px-2 py-0.5 rounded-full">
-                                Hoy {{ $cajaActiva->fecha_apertura->format('H:i') }} hs
-                            </span>
-                            <span class="text-[11px] text-slate-500 dark:text-slate-400">
-                                • Operador: <strong>{{ $cajaActiva->usuarioApertura?->name ?? 'Usuario' }}</strong>
-                            </span>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                            <span>Fondo Inicial: <strong class="text-slate-900 dark:text-white font-mono">${{ number_format($cajaActiva->monto_inicial_efectivo, 2, ',', '.') }}</strong></span>
-                            <span>•</span>
-                            <span>Ingresos (+): <strong class="text-emerald-700 dark:text-emerald-400 font-mono">+$<span x-text="formatDinero(totalIngresosCaja)">{{ number_format($totalesCajaActiva['total_ingresos'] ?? 0, 2, ',', '.') }}</span></strong></span>
-                            <span>•</span>
-                            <span>Retiros (-): <strong class="text-rose-700 dark:text-rose-400 font-mono">-$<span x-text="formatDinero(totalRetirosCaja)">{{ number_format($totalesCajaActiva['total_retiros'] ?? 0, 2, ',', '.') }}</span></strong></span>
-                            <span>•</span>
-                            <span>Efectivo en Caja: <strong class="text-emerald-700 dark:text-emerald-400 font-mono text-sm">$<span x-text="formatDinero(efectivoEsperadoCaja)">{{ number_format($totalesCajaActiva['efectivo_esperado'] ?? 0, 2, ',', '.') }}</span></strong></span>
-                            <span>•</span>
-                            <span>Total Facturado: <strong class="text-indigo-700 dark:text-indigo-400 font-mono">${{ number_format($totalesCajaActiva['total_general'] ?? 0, 2, ',', '.') }}</strong> ({{ $totalesCajaActiva['ventas_count'] ?? 0 }} ventas)</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="flex items-center gap-2 w-full md:w-auto shrink-0 justify-end">
-                    <button type="button" @click="abrirModalMovimiento()" 
-                            class="bg-blue-600 hover:bg-blue-700 text-white font-black text-xs py-2 px-3.5 rounded-xl shadow transition uppercase flex items-center gap-1.5 cursor-pointer">
-                        <span>💸 Ingreso / Retiro</span>
-                    </button>
-                    <a href="{{ route('cajas.cerrar', $cajaActiva->id) }}" 
-                       class="bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-white font-black text-xs py-2 px-3.5 rounded-xl shadow transition uppercase flex items-center gap-1.5">
-                        <span>🔒 Cierre Z</span>
-                    </a>
-                    <a href="{{ route('cajas.index') }}" 
-                       class="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-600 font-bold text-xs py-2 px-3 rounded-xl transition hover:bg-slate-50">
-                        <span>📋 Control Cajas</span>
-                    </a>
-                </div>
-            </div>
-        @else
+        @elseif(!$cajaActiva)
             <div class="mb-3 p-3.5 bg-rose-50 dark:bg-rose-950/60 border-2 border-rose-400 dark:border-rose-700 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-sm">
                 <div class="flex items-center gap-3">
                     <span class="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center text-lg font-black shrink-0 shadow-sm animate-pulse">
@@ -966,6 +919,58 @@
             </div>
 
         </div>
+
+        <!-- =================================================================== -->
+        <!-- RESUMEN DE CAJA ABIERTA (AL FINAL DE LA PÁGINA)                     -->
+        <!-- =================================================================== -->
+        @if(!$requiereCierreAnterior && $cajaActiva && $cajaActiva->esDeHoy())
+            <div class="mt-4 p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-2xs">
+                <div class="flex items-center gap-3">
+                    <span class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-sm font-black shrink-0 shadow-sm">
+                        ✓
+                    </span>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-black uppercase tracking-wider text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+                                <span>Caja Abierta (Turno #{{ $cajaActiva->id }})</span>
+                            </span>
+                            <span class="text-[10px] bg-emerald-200 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-200 font-bold px-2 py-0.5 rounded-full">
+                                Hoy {{ $cajaActiva->fecha_apertura->format('H:i') }} hs
+                            </span>
+                            <span class="text-[11px] text-slate-500 dark:text-slate-400">
+                                • Operador: <strong>{{ $cajaActiva->usuarioApertura?->name ?? 'Usuario' }}</strong>
+                            </span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                            <span>Fondo Inicial: <strong class="text-slate-900 dark:text-white font-mono">${{ number_format($cajaActiva->monto_inicial_efectivo, 2, ',', '.') }}</strong></span>
+                            <span>•</span>
+                            <span>Ingresos (+): <strong class="text-emerald-700 dark:text-emerald-400 font-mono">+$<span x-text="formatDinero(totalIngresosCaja)">{{ number_format($totalesCajaActiva['total_ingresos'] ?? 0, 2, ',', '.') }}</span></strong></span>
+                            <span>•</span>
+                            <span>Retiros (-): <strong class="text-rose-700 dark:text-rose-400 font-mono">-$<span x-text="formatDinero(totalRetirosCaja)">{{ number_format($totalesCajaActiva['total_retiros'] ?? 0, 2, ',', '.') }}</span></strong></span>
+                            <span>•</span>
+                            <span>Efectivo en Caja: <strong class="text-emerald-700 dark:text-emerald-400 font-mono text-sm">$<span x-text="formatDinero(efectivoEsperadoCaja)">{{ number_format($totalesCajaActiva['efectivo_esperado'] ?? 0, 2, ',', '.') }}</span></strong></span>
+                            <span>•</span>
+                            <span>Total Facturado: <strong class="text-indigo-700 dark:text-indigo-400 font-mono">${{ number_format($totalesCajaActiva['total_general'] ?? 0, 2, ',', '.') }}</strong> ({{ $totalesCajaActiva['ventas_count'] ?? 0 }} ventas)</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 w-full md:w-auto shrink-0 justify-end">
+                    <button type="button" @click="abrirModalMovimiento()" 
+                            class="bg-blue-600 hover:bg-blue-700 text-white font-black text-xs py-2 px-3.5 rounded-xl shadow transition uppercase flex items-center gap-1.5 cursor-pointer">
+                        <span>💸 Ingreso / Retiro</span>
+                    </button>
+                    <a href="{{ route('cajas.cerrar', $cajaActiva->id) }}" 
+                       class="bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-white font-black text-xs py-2 px-3.5 rounded-xl shadow transition uppercase flex items-center gap-1.5">
+                        <span>🔒 Cierre Z</span>
+                    </a>
+                    <a href="{{ route('cajas.index') }}" 
+                       class="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-600 font-bold text-xs py-2 px-3 rounded-xl transition hover:bg-slate-50">
+                        <span>📋 Control Cajas</span>
+                    </a>
+                </div>
+            </div>
+        @endif
 
         <!-- =================================================================== -->
         <!-- MODAL 1: ESTADO DE CUENTA Y AUTORIZACIÓN DE CRÉDITO PERSONAL        -->
