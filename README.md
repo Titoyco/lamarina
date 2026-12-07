@@ -33,16 +33,14 @@ Para la capacitación del personal de caja, administración y mostrador, consult
 
 ## 🚀 Módulos Principales del Sistema
 
-### 1. Punto de Venta (POS) & Facturación
-- Emisión ágil de comprobantes (Factura B, Ticket, etc.) con selección de medios de pago:
-  - Efectivo
-  - Tarjeta de Débito
-  - Tarjeta de Crédito
-  - Crédito Personal / Cuenta Corriente
-  - Transferencia Bancaria / QR
-  - Otros
-- **Integración con Caja:** Obliga a que la caja de la sucursal esté abierta en el día. Si no está abierta o quedó una sesión de jornada anterior pendiente, bloquea la venta preventivamente.
-- **Prevención de Stock Negativo:** Bloquea ventas de artículos con stock en cero y ofrece ventana de recuento rápido físico en mostrador para regularizar el inventario sin interrumpir la operación.
+### 1. Punto de Venta (POS) & Comprobantes
+- Emisión ágil de comprobantes (Factura A/B/C, Ticket, Remito, Presupuesto, Nota de Crédito y Cambio Directo) con selección de medios de pago:
+  - Efectivo, Tarjeta de Débito, Tarjeta de Crédito, Crédito Personal, Cuenta Corriente, Dinero en Cuenta (Saldo a Favor), Transferencia Bancaria / QR y Multipago.
+- **Layout Optimizado para Mostrador:** Al ingresar al POS se visualiza directamente el área de facturación; el resumen de **Caja Abierta** queda al pie de la página (manteniendo arriba solo las alertas bloqueantes cuando la caja está cerrada o tiene un Cierre Z anterior pendiente).
+- **Faltantes de Stock sin Interrupciones y Alta/Baja Automática:** Al escanear artículos sin stock suficiente en facturación normal, el POS los carga marcándolos visualmente como `⚠️ FALTANTE` sin frenar prenda por prenda. Al presionar **Facturar**, presenta un único resumen para revisar todo y, al confirmar (`auto_ajustar_stock`), registra atómicamente el alta por recuento y la baja por venta en los movimientos de stock.
+- **Presupuestos con Precios Congelados y Facturación Selectiva:** Permite emitir presupuestos con descuentos por artículo y descuento general (sin exigir caja ni mover stock), y luego seleccionar desde **Comprobantes** qué artículos y cantidades facturar manteniendo exactamente los precios presupuestados, con trazabilidad parcial/completa y liberación automática al anular.
+- **Cambio / Devolución Directo en POS:** Opera tanto con clientes registrados como **Consumidor Final** (sin cargar cliente), registrando siempre **dos comprobantes vinculados** (Nota de Crédito por lo devuelto + Nueva Venta por lo llevado) y facturando ante ARCA/Hasar **únicamente la diferencia** sin duplicar caja.
+- **Navegación Cruzada en Comprobantes:** El menú principal agrupa facturas, remitos, presupuestos y devoluciones bajo **🧾 Comprobantes**, con enlaces clickeables desde cada comprobante hacia productos, legajo del cliente, **Estado de Cuenta** (especialmente en Crédito Personal / Cta. Cte. / Saldo a Favor) y turno de caja.
 
 ### 2. Control de Cajas, Turnos y Cierres Z
 - **Apertura de Jornada:** Ingreso obligatorio del fondo inicial en efectivo antes de operar.
@@ -56,14 +54,16 @@ Para la capacitación del personal de caja, administración y mostrador, consult
 - **Comprobantes Imprimibles:** Emisión de Cierre Z en formato **Ticket Térmico de 80mm** y hoja **A4**.
 - **Histórico por Medios de Pago:** Reporte consolidado por rango de fechas y sucursal.
 
-### 3. Créditos Personales & Cuentas Corrientes
-- Registro y evaluación crediticia de clientes (titulares y autorizados).
-- Control de límites disponibles, cálculo de cuotas e intereses de financiación.
-- Cobranza de cuotas con recibos oficiales, compensación de saldos y auto-cancelación.
+### 3. Créditos Personales, Cuentas Corrientes y Débitos Bancarios
+- Registro y evaluación crediticia de clientes (titulares y autorizados), con límite consolidado entre Créditos Personales y Cuenta Corriente (`clientes.saldo`).
+- Control de límites disponibles, cálculo de cuotas e intereses de financiación, y cierre de presentaciones (corte Ushuaia día 19 / apertura día 20).
+- Cobranza de cuotas y Cuenta Corriente con recibos oficiales, permitiendo abonar con **Dinero en Cuenta (`saldo_a_favor`)** con reversión automática al anular recibos.
+- **Envíos y Devoluciones Bancarias (`/bancos/envios`):** Histórico mes a mes diferenciado para **BTF** (1 envío agrupado por cliente, propagando el motivo de rechazo a todos sus créditos enviados) y **Banco del Chubut** (1 envío por crédito), acreditación automática a **Dinero en Cuenta** ante dobles cobros banco+sucursal, y visualización completa en el Estado de Cuenta del cliente.
 
-### 4. Control de Inventario y Stock Multiesucursal
+### 4. Control de Inventario, Stock Multiesucursal y Accesibilidad Visual
 - Catálogo de productos, códigos de barra, categorías y subcategorías.
-- Control de stock por sucursal con traslados inter-sucursales, remitos de proveedor y ajustes por recuento.
+- Control de stock por sucursal con traslados inter-sucursales, remitos de proveedor y menú contextual rápido por prenda para **Ajustar Stock por Recuento** (`Fijar` / `Sumar` / `Descontar`) y **Ver Historial de Movimientos** (enlaces directos a cada comprobante y remito).
+- **Alto Contraste en Modo Claro y Modo Oscuro:** Reglas globales en `resources/css/app.css` garantizan en todos los formularios del sistema campos oscuros (`#020617`) con texto blanco en modo oscuro y texto oscuro (`#0f172a`) sobre fondo blanco en modo claro.
 
 ### 5. Copias de Seguridad (Backup y Restauración)
 - Generación de respaldos íntegros de la base de datos descargables en `.zip`.

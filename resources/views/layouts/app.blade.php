@@ -169,6 +169,10 @@
                                class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('creditos.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
                                 <span>💳 Créditos</span>
                             </a>
+                            <a href="{{ route('recibos.index') }}"
+                               class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('recibos.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
+                                <span>📑 Recibos</span>
+                            </a>
                             <a href="{{ route('productos.index') }}"
                                class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('productos.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
                                 <span>📦 Stock</span>
@@ -180,6 +184,10 @@
                             <a href="{{ route('metricas.index') }}"
                                class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('metricas.*') ? 'bg-amber-400 text-slate-950 font-black ring-2 ring-amber-300 shadow-md' : 'text-amber-300 hover:bg-blue-800/80 dark:hover:bg-slate-800 font-extrabold' }}">
                                 <span>📊 Métricas</span>
+                            </a>
+                            <a href="{{ route('sistema.index') }}"
+                               class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('sistema.*') || request()->routeIs('usuarios.*') || request()->routeIs('permisos.*') || request()->routeIs('bancos.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
+                                <span>⚙️ Sistema</span>
                             </a>
                         </div>
 

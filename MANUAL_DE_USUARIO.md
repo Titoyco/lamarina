@@ -8,7 +8,7 @@ Bienvenido al **Manual de Usuario Operativo de Tiendas La Marina**. Esta guía h
 
 1. [Guía Rápida y Navegación General](#guía-rápida-y-navegación-general)
 2. [Capítulo 1: Módulo Facturación y Punto de Venta (POS) — [Facturar]](#capítulo-1-módulo-facturación-y-punto-de-venta-pos--facturar)
-3. [Capítulo 2: Módulo Ventas e Historial de Operaciones — [Ventas]](#capítulo-2-módulo-ventas-e-historial-de-operaciones--ventas)
+3. [Capítulo 2: Módulo Comprobantes e Historial de Operaciones — [Comprobantes]](#capítulo-2-módulo-comprobantes-e-historial-de-operaciones--comprobantes)
 4. [Capítulo 3: Módulo Control de Cajas, Turnos y Cierres Z — [Cajas]](#capítulo-3-módulo-control-de-cajas-turnos-y-cierres-z--cajas)
 5. [Capítulo 4: Módulo Clientes, Cuentas Corrientes y Legajos — [Clientes]](#capítulo-4-módulo-clientes-cuentas-corrientes-y-legajos--clientes)
 6. [Capítulo 5: Módulo Créditos Personales y Lotes de Presentación — [Créditos]](#capítulo-5-módulo-créditos-personales-y-lotes-de-presentación--créditos)
@@ -33,6 +33,7 @@ Bienvenido al **Manual de Usuario Operativo de Tiendas La Marina**. Esta guía h
 
 ### 2. Elementos de la Barra Superior de Navegación
 - **Logo Institucional (Inicio):** Al presionar el logo de La Marina regresa a la pantalla principal.
+- **Sub-barra de Accesos Rápidos (10 módulos):** `🛒 POS`, `🧾 Comprobantes`, `💵 Cajas`, `👥 Clientes`, `💳 Créditos`, `📑 Recibos`, `📦 Stock`, `📄 Compras`, `📊 Métricas` y `⚙️ Sistema`.
 - **Reloj Operativo:** Muestra la fecha y hora oficial del servidor en tiempo real.
 - **Mi Perfil:** Muestra su nombre de usuario. Al hacer clic puede cambiar su clave o actualizar sus datos personales.
 - **Sucursal Activa:** 
@@ -66,10 +67,11 @@ El módulo de Punto de Venta está optimizado para la velocidad en mostrador. Pe
 - **Ubicación:** Menú principal > **Facturar** (`/ventas/crear`).
 - **Paso a Paso:**
   1. Al ingresar a la pantalla, el sistema sitúa automáticamente el cursor en el buscador de productos (código de barras).
-  2. En el encabezado superior observará los datos de la sucursal activa, la fecha del día y el estado de la caja.
+  2. Al ingresar, lo primero que verá es el área de facturación propiamente dicha. El resumen de **Caja Abierta (Turno)** queda ubicado al final de la página para consulta rápida sin ocupar espacio superior (salvo si la caja está cerrada o tiene un Cierre Z anterior pendiente, en cuyo caso la alerta bloqueante se muestra arriba).
   3. Por defecto, la venta se inicia configurada para **Consumidor Final (CF)** y con comprobante predeterminado **Factura B**.
 - **Regla de Negocio:**
-  - El sistema exige que la **Caja de la Sucursal esté Abierta** en la jornada de hoy. Si la caja está cerrada, se desplegará automáticamente la ventana para ingresar el fondo inicial antes de permitir la primera factura (ver Tarea 3.1).
+  - El sistema exige que la **Caja de la Sucursal esté Abierta** en la jornada de hoy para emitir Facturas, Remitos o Notas de Crédito (los **Presupuestos** pueden emitirse en cualquier momento sin afectar caja ni stock).
+  - **Faltantes de Stock sin Interrupciones:** Si carga uno o más artículos con stock insuficiente en facturación normal, el POS los agrega sin frenar prenda por prenda y los marca visualmente como `⚠️ FALTANTE`. Al presionar **Facturar (F8 / ENTER)** se abre una ventana única de revisión con todos los faltantes; al confirmar, el sistema ejecuta automáticamente y en la misma transacción el **alta por recuento** y la **baja por venta**.
 
 ---
 
@@ -196,17 +198,38 @@ El módulo de Punto de Venta está optimizado para la velocidad en mostrador. Pe
 
 ---
 
-## Capítulo 2: Módulo Ventas e Historial de Operaciones — [Ventas]
-
-Permite auditar todas las operaciones comerciales, aplicar filtros multidimensionales, exportar a Excel, ver comprobantes y anular transacciones.
+### Tarea 1.12: Realizar un Cambio o Devolución Directa en Mostrador (`🔄 Cambio / Devolución`)
+- **Ubicación:** Menú principal > **POS** (`/ventas/crear`) > botón **`🔄 Cambio / Devolución`**.
+- **Objetivo:** Resolver en un solo paso el reingreso de prendas devueltas y la entrega de prendas nuevas, facturando ante ARCA únicamente la diferencia (si existe), tanto para **Consumidor Final** (sin cargar cliente) como para clientes registrados.
+- **Paso a Paso:**
+  1. Presione el botón **`🔄 Cambio / Devolución`** en la botonera superior de comprobantes.
+     - Si la persona **no es cliente registrado**, no necesita buscar ni cargar ningún cliente: el sistema opera automáticamente como **`Factura B — CONSUMIDOR FINAL`**.
+     - Si desea abonar la diferencia con *Crédito Personal*, *Cuenta Corriente* o *Saldo a Favor* (o acreditar un sobrante en cuenta), busque y seleccione el cliente arriba con `F2`.
+  2. En el panel izquierdo (**1. Mercadería que DEVUELVE**), escanee o busque la(s) prenda(s) que reingresan al stock (no exige stock previo).
+  3. En el panel derecho (**2. Mercadería que LLEVA**), escanee o busque la(s) prenda(s) nueva(s) que retira (opcional si es solo devolución).
+     - **Si la prenda que lleva figura sin stock (0) o insuficiente:** igual que al vender, se abrirá automáticamente la ventana de **Corrección por Recuento Físico en Mostrador**. Autorice la cantidad encontrada para ajustar el stock al instante y continuar con el cambio sin generar stock negativo.
+  4. Verifique el resumen de la diferencia:
+     - **Diferencia a cobrar (`Lleva > Devuelve`):** elija el medio de pago (para Consumidor Final: Efectivo, Débito, Crédito, Transferencia/QR, Cheque u Otros, con campo opcional de cupón) y presione **`✓ Facturar Diferencia`**.
+     - **Diferencia a favor del comprador (`Devuelve > Lleva`):** elija el destino (*Devolver en Efectivo* o *Solo Nota de Crédito* para Consumidor Final; además *Saldo a Favor* o *Cuenta Corriente* si hay cliente cargado) y presione **`✓ Emitir NC`**.
+     - **Sin diferencia (`$0`):** presione **`✓ Confirmar Cambio ($ 0)`** (no factura en ARCA).
+- **Cómo queda registrado en el sistema (Trazabilidad Dual):**
+  - **Lo devuelto** siempre queda registrado como una **Nota de Crédito (`NC-...`)** con los artículos devueltos y su reingreso al stock.
+  - **Lo llevado** siempre queda registrado como una **Nueva Venta** (`FACTURA_B` si hubo diferencia a cobrar, o comprobante de cambio `CAM-...` si quedó cubierto por la devolución) con todos los artículos vendidos visibles en el listado de Ventas.
+  - **ARCA solo factura la diferencia** (nunca duplica la facturación ni los totales de Caja), y ambos comprobantes quedan vinculados con un acceso directo desde el detalle de cada operación (`🔄 CAMBIO`).
 
 ---
 
-### Tarea 2.1: Consultar el Historial de Ventas
-- **Ubicación:** Menú principal > **Ventas** (`/ventas`).
+## Capítulo 2: Módulo Comprobantes e Historial de Operaciones — [Comprobantes]
+
+Agrupa y permite auditar todos los comprobantes comerciales (Facturas A/B/C, Remitos, Presupuestos, Devoluciones y Notas de Crédito), aplicar filtros multidimensionales, exportar a Excel, navegar a productos o cuentas corrientes asociadas y anular transacciones.
+
+---
+
+### Tarea 2.1: Consultar el Historial de Comprobantes
+- **Ubicación:** Menú principal > **Comprobantes** (`/ventas`).
 - **Descripción:**
-  - En la parte superior visualizará tarjetas con los totales del período en consulta: **Total Facturado en Pesos** y **Cantidad de Operaciones**.
-  - La grilla muestra: Número de Comprobante, Fecha y Hora, Sucursal, Cliente, Medio de Pago, Crédito Asociado, Monto Total, Estado (`Completada`, `Remito`, `Presupuesto`, `Anulada`) y accesos de impresión.
+  - En la parte superior dispone del acceso rápido **`📋 Presupuestos`** y tarjetas con los totales facturados reales del día/mes (excluyendo presupuestos y anuladas).
+  - La grilla muestra: Número de Comprobante, Fecha y Hora, Sucursal, Cliente (con enlace al **Legajo** y acceso rápido **`📊 Estado Cta`**), Medio de Pago (en Crédito Personal, Cuenta Corriente o Saldo a Favor enlaza directo al **Estado de Cuenta**), Crédito Asociado, Monto Total, Estado (`Completada`, `Remito`, `Presupuesto` con avance `Pendiente`/`Parcial`/`Facturado`, `Anulada`) y accesos de impresión.
 
 ---
 
@@ -239,15 +262,14 @@ Permite auditar todas las operaciones comerciales, aplicar filtros multidimensio
 
 ---
 
-### Tarea 2.5: Ver el Detalle Completo de una Venta (`ventas.show`)
+### Tarea 2.5: Ver el Detalle Completo de un Comprobante y Navegar a Referencias (`ventas.show`)
 - **Paso a Paso:**
-  1. En la fila de la venta deseada, haga clic sobre el icono de ojo `👁️` o sobre el número de comprobante.
-  2. Accederá a la ficha completa de la venta, donde se detallan:
-     - Datos fiscales del emisor y receptor.
-     - Si posee CAE de ARCA, su código de 14 dígitos y fecha de vencimiento.
-     - Lista completa de artículos con cantidades, precios unitarios, descuentos aplicados y subtotales.
-     - Desglose de impuestos (Neto Gravado, IVA 21% o Exención Ley 19.640).
-     - Datos del crédito y cuotas asociadas si fue abonada a crédito.
+  1. En la fila deseada de **Comprobantes**, haga clic sobre el botón `👁️ Ver` o sobre el número de comprobante.
+  2. Desde la ficha del comprobante puede navegar directamente haciendo clic en cualquier referencia vinculada:
+     - **Productos:** clic en el código o la descripción de cualquier artículo para abrir su ficha de stock y movimientos (`productos.show`).
+     - **Cliente:** clic en el nombre para abrir su **Legajo** (`clientes.show`) o en **`📊 Estado de Cuenta →`** para consultar deudas, cuotas, pagos y devoluciones bancarias (`clientes.estado-cuenta`).
+     - **Crédito Personal / Cuenta Corriente / Saldo a Favor:** clic sobre el badge del medio de pago o sobre el bloque de Crédito Asociado para acceder al **Estado de Cuenta** o a la **Ficha del Crédito**.
+     - **Turno de Caja:** clic en **`💵 Caja #... ↗`** para abrir el arqueo de caja correspondiente.
 
 ---
 
@@ -265,13 +287,14 @@ Permite auditar todas las operaciones comerciales, aplicar filtros multidimensio
 
 ---
 
-### Tarea 2.7: Cargar un Presupuesto al Facturador
-- **Objetivo:** Concretar la venta de una cotización entregada con anterioridad a un cliente.
+### Tarea 2.7: Emitir y Facturar Presupuestos (Total o Parcial Manteniendo Precios)
+- **Objetivo:** Cotizar mercadería con descuentos individuales y/o generales y facturar posteriormente todos o solo algunos artículos respetando exactamente el precio presupuestado.
 - **Paso a Paso:**
-  1. Ubique el comprobante del presupuesto en el listado de ventas.
-  2. Ingrese al detalle y presione el botón violeta **`🛒 Cargar en Facturador`**.
-  3. El sistema lo redirigirá a la pantalla de cobro del POS (`/ventas/crear`) con **todos los productos, cantidades y el cliente cargados automáticamente**.
-  4. Seleccione el medio de pago y emita la factura.
+  1. En **POS (`/ventas/crear`)**, elija el comprobante **Presupuesto**, cargue los artículos (sin exigir stock) y aplique los descuentos por ítem (`% Desc.`) y/o el descuento general (`Desc. Factura`). Presione **EMITIR PRESUPUESTO**: se guarda en **Comprobantes** sin mover stock ni caja.
+  2. Para facturarlo, ingrese a **Comprobantes → `📋 Presupuestos`** y abra el presupuesto (o presione **`🧾 Facturar`**).
+  3. En la tabla de artículos del presupuesto, **tilde los artículos que desea facturar** y ajuste la cantidad pendiente de cada uno (o deje todos tildados para facturar el presupuesto completo).
+  4. Presione **`🧾 Facturar en POS →`**. El POS abrirá automáticamente los artículos seleccionados con el **precio congelado del presupuesto** (incluyendo descuentos individuales y la proporción del descuento general, aunque el precio de catálogo haya cambiado).
+  5. Al emitir la factura, el presupuesto registra la factura emitida y actualiza su estado (`◐ Facturado Parcial` o `✓ Facturado Completo`). Si la factura se anula posteriormente, las unidades vuelven a quedar disponibles en el presupuesto.
 
 ---
 
@@ -553,6 +576,33 @@ Control integral de mercaderías, costos, precios de venta al público, categor�
 
 ---
 
+### Tarea 6.6: Ajustar Stock por Recuento Físico desde el Buscador de Stock
+- **Objetivo:** Corregir rápidamente el stock de una prenda encontrada en salón que no estaba cargada en el sistema o presenta diferencia de inventario, sin abandonar la búsqueda.
+- **Paso a Paso:**
+  1. En **Stock** (`/productos`), busque la prenda por código, código de barras o descripción.
+  2. Haga clic sobre la fila de la prenda para abrir el **menú desplegable contextual**.
+  3. En la sección *Operaciones de Stock*, seleccione **`Ajustar Stock por Recuento`**.
+  4. En la ventana modal:
+     - Verifique la **Sucursal** y el **Stock actual en sistema**.
+     - Elija el modo de recuento: **Fijar Stock Real** (ingresa la cantidad exacta contada en salón y el sistema calcula la diferencia automáticamente), **Sumar (+)** o **Descontar (-)**.
+     - Revise la vista previa del movimiento (`0 → 4`, etc.) y el motivo del recuento.
+  5. Presione **`✓ Confirmar Recuento`**. El stock se actualiza de inmediato y queda auditado como movimiento de tipo **`Recuento / Ajuste`** (`RECUENTO-STOCK`).
+
+---
+
+### Tarea 6.7: Consultar el Historial Completo de Movimientos de una Prenda
+- **Objetivo:** Auditar todo el ciclo de vida de un artículo: cuándo y en qué factura se vendió, cuándo ingresó por remito/alta, devoluciones, traslados y recuentos físicos realizados.
+- **Paso a Paso:**
+  1. En **Stock** (`/productos`), busque la prenda y haga clic sobre la fila para abrir el **menú desplegable**.
+  2. Seleccione **`Ver Historial de Movimientos`**.
+  3. En la ventana emergente visualizará:
+     - **Stock actual en cada sucursal** y **resumen acumulado** (Vendidas, Ingresadas, Recuentos y Devoluciones).
+     - **Filtros instantáneos** por Sucursal y por Tipo (*Todos*, *Ventas*, *Ingresos*, *Recuentos*, *Devoluciones*, *Traslados*).
+     - **Tabla cronológica completa** con fecha/hora, sucursal, tipo de operación, cantidad (`+`/`-`), stock anterior → nuevo, usuario y **enlace directo a cada factura o remito** para abrir el comprobante en un clic.
+  4. Desde la misma ventana puede abrir directamente **`⚖️ Ajustar por Recuento`** o ir a **`Auditoría Completa →`**.
+
+---
+
 ## Capítulo 7: Módulo Compras y Remitos de Proveedores — [Compras]
 
 Ingreso formal de mercaderías enviadas por proveedores mayoristas, actualización de costos e incremento automático del inventario.
@@ -745,5 +795,6 @@ Ajustes individuales de la cuenta del operador y ergonomía de trabajo.
 
 ---
 
-*Manual de Usuario de Tiendas La Marina — Versión 4.2.*  
+*Manual de Usuario de Tiendas La Marina — Versión 4.3.*  
 *Sistema de Gestión Comercial, Facturación Digital ARCA (WSFEv1), Control de Cajas y Cartera de Créditos.*
+

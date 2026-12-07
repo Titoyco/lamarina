@@ -349,6 +349,11 @@
                                                 EX
                                             </span>
                                         @endif
+                                        @if($v->datos_fiscales['es_cambio_directo'] ?? false)
+                                            <span class="text-[9px] bg-teal-100 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-300 dark:border-teal-800 font-bold px-1 rounded" title="{{ $v->isNotaCredito() ? 'Nota de Crédito por Devolución en Cambio' : 'Nueva Venta generada en Cambio' }}">
+                                                🔄 CAMBIO
+                                            </span>
+                                        @endif
                                         @if($v->cae)
                                             <span class="text-[9px] bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono font-bold px-1 rounded" title="Factura Digital ARCA - CAE: {{ $v->cae }}">
                                                 ARCA
@@ -478,6 +483,11 @@
                                 {{-- Total --}}
                                 <td class="py-1.5 px-2 text-right font-mono font-black text-slate-900 dark:text-white tabular-nums whitespace-nowrap text-[11px]">
                                     $ {{ number_format((float)$v->total, 2, ',', '.') }}
+                                    @if(($v->datos_fiscales['es_cambio_directo'] ?? false) && (float)$v->subtotal > 0 && abs((float)$v->total - (float)$v->subtotal) > 0.01)
+                                        <span class="block text-[9px] font-bold text-slate-500 dark:text-slate-400">
+                                            {{ $v->isNotaCredito() ? 'Dev.:' : 'Merc.:' }} $ {{ number_format((float)$v->subtotal, 2, ',', '.') }}
+                                        </span>
+                                    @endif
                                 </td>
 
                                 {{-- Estado --}}

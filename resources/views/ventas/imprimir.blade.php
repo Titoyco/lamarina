@@ -238,8 +238,16 @@
                     <span>${{ number_format((float)$venta->subtotal, 2, ',', '.') }}</span>
                 </div>
                 @if((float)$venta->descuento > 0)
+                    @php
+                        $labelDescCambio = 'Descuento:';
+                        if ($venta->datos_fiscales['es_cambio_directo'] ?? false) {
+                            $labelDescCambio = ($venta->datos_fiscales['rol_cambio'] ?? '') === 'nota_credito_devolucion'
+                                ? 'Aplicado a Venta por Cambio:'
+                                : 'Mercadería devuelta (Cambio):';
+                        }
+                    @endphp
                     <div class="flex justify-between text-emerald-800 font-bold">
-                        <span>Descuento:</span>
+                        <span>{{ $labelDescCambio }}</span>
                         <span>-${{ number_format((float)$venta->descuento, 2, ',', '.') }}</span>
                     </div>
                 @endif
@@ -622,8 +630,18 @@
                                         </div>
                                     @endif
                                     @if((float)$venta->descuento > 0)
+                                        @php
+                                            $esCambioImp = (bool) ($venta->datos_fiscales['es_cambio_directo'] ?? false);
+                                            $esNcCambioImp = ($venta->datos_fiscales['rol_cambio'] ?? '') === 'nota_credito_devolucion';
+                                        @endphp
+                                        @if($venta->esExentoIva() && $esCambioImp)
+                                            <div class="flex justify-between text-slate-600">
+                                                <span>{{ $esNcCambioImp ? 'Subtotal mercadería devuelta:' : 'Subtotal mercadería nueva:' }}</span>
+                                                <span>${{ number_format((float)$venta->subtotal, 2, ',', '.') }}</span>
+                                            </div>
+                                        @endif
                                         <div class="flex justify-between text-emerald-700 font-bold">
-                                            <span>Descuento / Bonificación:</span>
+                                            <span>{{ $esCambioImp ? ($esNcCambioImp ? 'Aplicado a Venta por Cambio:' : 'Mercadería devuelta (Cambio):') : 'Descuento / Bonificación:' }}</span>
                                             <span>-${{ number_format((float)$venta->descuento, 2, ',', '.') }}</span>
                                         </div>
                                     @endif

@@ -1206,20 +1206,22 @@ Todas las tablas operativas del sistema implementan el patrón interactivo de ca
 ## 23. Arquitectura de Navegación y Menú Principal
 
 ### 23.1 Sub-barra de Navegación Superior (`layouts/app.blade.php`)
-Barra horizontal responsiva con acceso inmediato y resaltado de ruta activa (`routeIs`):
-- `🛒 POS Mostrador` (`ventas.create`)
-- `🧾 Ventas` (`ventas.index`)
-- `💵 Cajas & Turnos` (`cajas.index`)
-- `👥 Clientes` (`clientes.index`)
-- `💳 Créditos` (`creditos.index`)
-- `📦 Stock & Catálogo` (`productos.index`)
-- `📄 Compras & Remitos` (`remitos.index`)
-- `📊 Métricas BI` (`metricas.index`)
+Barra horizontal responsiva (`flex-wrap`, sin scroll horizontal) con acceso inmediato a los **10 módulos** del sistema y resaltado de ruta activa (`routeIs`):
+- `🛒 POS` (`ventas.create`)
+- `🧾 Comprobantes` (`ventas.index`, `ventas.show`)
+- `💵 Cajas` (`cajas.*`)
+- `👥 Clientes` (`clientes.*`)
+- `💳 Créditos` (`creditos.*`)
+- `📑 Recibos` (`recibos.*`)
+- `📦 Stock` (`productos.*`)
+- `📄 Compras` (`remitos.*`)
+- `📊 Métricas` (`metricas.*`)
+- `⚙️ Sistema` (`sistema.*`, `usuarios.*`, `permisos.*`, `bancos.*`)
 
 ### 23.2 Panel de Control de Inicio (`dashboard.blade.php`)
 Cuadrícula de tarjetas operativas para acceso a todos los módulos:
 - Punto de Venta (POS)
-- **Ventas y Facturación** (Histórico y reimpresión de facturas)
+- **Comprobantes** (Facturas A/B/C, remitos, presupuestos, devoluciones y notas de crédito)
 - Control de Caja (Cierre Z)
 - Catálogo y Stock Multi-Sede
 - Compras y Remitos de Proveedores
@@ -1245,3 +1247,53 @@ Cuadrícula de tarjetas operativas para acceso a todos los módulos:
 - **Visor Registradora y Totales de Factura**:
   - Discrimina claramente: `PROMOS: -$ [Total Items]` y `DESC FACT: -$ [Total Factura]`.
   - El gran total refleja con exactitud matemática el importe a cobrar al cliente.
+
+---
+
+## 25. Componentes de UI: Cambio / Devolución Directo en POS y Menú Contextual de Stock
+
+### 25.1 Módulo Cambio / Devolución Directo (`ventas/create.blade.php`, `ventas/index.blade.php`, `ventas/show.blade.php`)
+- **Panel Dual en POS (`CAMBIO_DIRECTO`):**
+  - Columna izquierda (borde `rose`): **1. Mercadería que DEVUELVE** (reingresa stock, no exige disponibilidad).
+  - Columna derecha (borde `emerald`): **2. Mercadería que LLEVA** (descuenta stock; muestra badge `⚠️ SIN STOCK (0) — Recuento` y dispara el modal `modalRecuento` con `recuentoDestino = 'cambio_lleva'` si el artículo no tiene stock suficiente al escanear, seleccionar o modificar cantidad).
+- **Indicador Consumidor Final y Medios de Pago:**
+  - Sin cliente cargado, muestra el aviso `🧾 Factura B — CONSUMIDOR FINAL (no requiere cargar cliente)`, filtra `mediosPagoCambioDisponibles` excluyendo medios de cuenta (`credito_personal`, `cuenta_corriente`, `saldo_a_favor`), habilita campo de cupón/referencia cuando aplica y fija `cambioDestinoFavor = 'efectivo'` si la diferencia es `< 0`.
+  - Al operar en modo `CAMBIO_DIRECTO`, se oculta la barra de flujo de crédito de Trelew (`!esCambioDirecto`).
+- **Trazabilidad Visual de Comprobantes Vinculados:**
+  - **`modalExito` (POS):** exhibe el enlace directo al comprobante compañero (`Nota de Crédito` o `Venta de Cambio`).
+  - **`ventas/index.blade.php`:** badge `🔄 CAMBIO` en la columna Comprobante y subtítulo `Merc.: $...` / `Dev.: $...` bajo el total cuando el importe facturado difiere del subtotal de mercadería.
+  - **`ventas/show.blade.php`:** banner teal superior con el resumen de montos (`Devuelto`, `Llevado`) y botones directos para abrir o imprimir el comprobante vinculado. En devoluciones desde factura Consumidor Final (`modalDevolver`), el destino inicial por defecto es `'efectivo'`.
+  - **`ventas/imprimir.blade.php`:** rotula la compensación como `Mercadería devuelta (Cambio):` en la venta y `Aplicado a Venta por Cambio:` en la Nota de Crédito.
+
+### 25.2 Menú Desplegable y Modales Operativos de Stock (`productos/index.blade.php`, `productos/show.blade.php`, `productos/movimientos.blade.php`)
+- **Menú Contextual de Fila (`<x-context-menu>` en `productos/index.blade.php` → grupo *Operaciones de Stock*):**
+  1. **`Ajustar Stock por Recuento`** (`color="emerald"`, visible si `controla_stock`): abre modal reactivo Alpine.js con selector de sucursal, stock actual en sistema, conmutador de 3 modos (**Fijar Stock Real**, **Sumar (+)**, **Descontar (-)**), vista previa en vivo de la diferencia (`stock_anterior → stock_resultante`) y motivo. Envía `POST productos.recuento` vía JSON.
+  2. **`Ver Historial de Movimientos`** (`color="blue"`): abre modal ancho (`max-w-5xl`) conectado a `GET productos.historial-movimientos` con existencias actuales multi-sucursal, cinta de KPIs (Vendidas, Ingresadas, Recuentos, Devoluciones), filtros por sucursal y tipo (*Todos / Ventas / Ingresos / Recuentos / Devoluciones / Traslados*), tabla cronológica con **enlaces clickeables a cada factura (`ventas.show`) y remito (`remitos.show`)**, y acceso directo a *Ajustar por Recuento* y *Auditoría Completa*.
+  3. **`Ver Ficha y Stock Multi-Sede`** (`productos.show`) y **`Trasladar entre Sucursales`** (`productos.traslado`).
+- **Enlaces y Badges Unificados en Auditoría (`productos/show.blade.php` y `productos/movimientos.blade.php`):**
+  - Todo movimiento con `referencia_type === App\Models\Venta` renderiza su comprobante como link directo a `ventas.show`.
+  - Badges dedicados para `correccion` (`Recuento / Ajuste`, `amber`) y `devolucion` (`Devolución / NC`, `teal`).
+
+---
+
+## 26. Presupuestos Selectivos, Stock Consolidado en POS, Alto Contraste Dark Mode y Navegación Cruzada
+
+### 26.1 Alto Contraste Global de Formularios (`resources/css/app.css`)
+- Para prevenir campos ilegibles (texto blanco heredado de `body.dark` sobre fondo blanco por defecto de `@tailwindcss/forms`), `resources/css/app.css` define reglas globales obligatorias:
+  - **Modo claro (`html:not(.dark)`):** fondo `#ffffff` y texto `#0f172a` (`color-scheme: light`) en todos los `input`, `select`, `option` y `textarea`.
+  - **Modo oscuro (`html.dark`):** fondo negro `#020617` y texto blanco `#ffffff` (`border-color: #475569`, `color-scheme: dark`, `placeholder: #94a3b8`, `disabled/readonly: #1e293b/#e2e8f0`, `option: #0f172a/#ffffff` y bloqueo de `:-webkit-autofill`).
+- Además, `components/text-input.blade.php`, `components/input-label.blade.php`, `clientes/{form,edit,create,show,estado-cuenta}.blade.php`, `productos/edit.blade.php`, `profile/partials/delete-user-form.blade.php` y `bancos/envios/*` incorporan estilos explícitos `dark:*`.
+
+### 26.2 Layout POS: Caja Abierta al Final y Faltantes Consolidados (`ventas/create.blade.php`)
+- **Ubicación del Resumen de Caja:** El bloque verde `CAJA ABIERTA (TURNO #...)` se renderiza al final de la página para priorizar la zona de facturación al abrir el POS; las alertas bloqueantes (`caja cerrada` / `cierre Z pendiente`) se mantienen en la parte superior.
+- **Marcado de Faltantes sin Interrupciones:** En facturación normal, agregar o incrementar cantidades por encima del stock disponible no abre `modalRecuento` artículo por artículo; marca la fila en ámbar con badge `⚠️ FALTANTE` y muestra un contador en la cabecera de la grilla.
+- **Revisión Única al Facturar (`modalFaltanteStock`):** Al presionar **Facturar (F8 / ENTER)**, si `itemsConFaltanteStock.length > 0`, abre una tabla consolidada con todos los faltantes y, al confirmar (`ENTER`), activa `auto_ajustar_stock = true` antes de abrir el modal de cobro.
+
+### 26.3 Presupuestos y Navegación Cruzada Universal
+- **Presupuestos (`ventas/create.blade.php`, `ventas/show.blade.php`, `ventas/index.blade.php`, `ventas/imprimir.blade.php`):**
+  - Confirmación simplificada en POS (sin medios de pago ni vuelto ni consulta Hasar).
+  - Selector interactivo por checkbox + cantidad pendiente en `ventas/show.blade.php`, banner morado de precios congelados (`📌 Precio Presup.`) en el POS y acceso rápido `📋 Presupuestos` en el listado.
+- **Navegación Cruzada (`↗`):**
+  - En **`ventas/show.blade.php`**: código y descripción de producto → `productos.show`; nombre del cliente → `clientes.show`; botón **`📊 Estado de Cuenta`** y badges de `Crédito Personal` / `Cuenta Corriente` / `Saldo a Favor` → `clientes.estado-cuenta`; turno de caja → `cajas.show`.
+  - En **`ventas/index.blade.php`**: enlace rápido `📊 Estado Cta` en cada cliente y pastillas de `Crédito` / `Cta. Cte.` / `Saldo Favor` clickeables hacia `clientes.estado-cuenta`.
+  - En **`productos/show.blade.php`**, **`productos/movimientos.blade.php`**, **`proveedores/remitos/show.blade.php`** y **`cajas/show.blade.php`**: enlaces directos a comprobantes (`ventas.show`), remitos (`remitos.show`), proveedores (`proveedores.show`), productos (`productos.show`) y estado de cuenta (`clientes.estado-cuenta`).

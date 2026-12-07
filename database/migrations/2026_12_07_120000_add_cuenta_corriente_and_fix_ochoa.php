@@ -33,7 +33,7 @@ return new class extends Migration
         }
 
         // 2. Eliminar cliente de prueba "IRMA SANCHEZ" (MDB IDPERSONA: 1574) y restaurar "OCHOA ERIKA VANINA" (MDB IDPERSONA: 1288)
-        if (Schema::hasTable('clientes')) {
+        if (Schema::hasTable('clientes') && DB::table('sucursales')->exists() && DB::table('localidades')->exists()) {
             $sucursalSM = (int) (DB::table('sucursales')->where('codigo_sucursal', 'US')->value('id') ?: 1);
             $locUshuaia = (int) (DB::table('localidades')->where('id', 310)->value('id')
                 ?: DB::table('localidades')->where('nombre', 'LIKE', '%Ushuaia%')->value('id')

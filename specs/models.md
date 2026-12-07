@@ -442,10 +442,16 @@ protected $fillable = [
 
 ### 8.1 Atributos e Integridad
 - **`id_caja_sesion`**: FK relacional mandatoria hacia `cajas_sesiones.id`. Ninguna venta puede emitirse si la caja de la sucursal no se encuentra abierta y al día.
-- **`medio_pago`**: Valores tipificados: `efectivo`, `tarjeta_debito`, `tarjeta_credito`, `credito_personal`, `transferencia`, `otros`.
-- **`descuento` (Venta)**: DECIMAL(12, 2). Descuento o bonificación comercial global aplicado en la factura de venta (equivalente a `MOVIMIENTO.descuento` de Access).
+- **`medio_pago`**: Valores tipificados: `efectivo`, `tarjeta_debito`, `tarjeta_credito`, `credito_personal`, `cuenta_corriente`, `saldo_a_favor`, `cambio`, `transferencia`, `multipago`, `otros`.
+- **`descuento` (Venta)**: DECIMAL(12, 2). Descuento o bonificación comercial global aplicado en la factura de venta (equivalente a `MOVIMIENTO.descuento` de Access). En operaciones de **Cambio Directo**, almacena el valor de mercadería compensada entre la Nota de Crédito y la Nueva Venta.
 - **`id_credito`**: FK relacional opcional hacia `creditos.id` generada automáticamente cuando la venta se cobra mediante `credito_personal`.
-- **`estado`**: `completada` o `anulada`. Al anularse una venta, el stock reservado se repone de inmediato y, si generó crédito personal, dicho crédito se cancela.
+- **`estado`**: `completada`, `remito`, `presupuesto` o `anulada`. Al anularse una venta, el stock reservado se repone de inmediato y, si generó crédito personal, dicho crédito se cancela.
+- **Metadatos de Cambio / Devolución Directo en `datos_fiscales` (JSON):**
+  - `es_cambio_directo` (`bool`): identifica comprobantes nacidos del módulo de cambio rápido en POS.
+  - `rol_cambio` (`'nota_credito_devolucion'` | `'venta_cambio'`): distingue la Nota de Crédito que registra lo devuelto de la Nueva Venta que registra lo llevado.
+  - `cambio_nc_vinculada_id` / `cambio_nc_vinculada_comprobante`: presentes en la Nueva Venta apuntando a su Nota de Crédito asociada.
+  - `cambio_venta_vinculada_id` / `cambio_venta_vinculada_comprobante`: presentes en la Nota de Crédito apuntando a su Nueva Venta asociada.
+  - `total_devuelve`, `total_lleva`, `diferencia`, `destino_favor`, `items_devuelve`, `items_lleva`, `recuperada_automaticamente`.
 
 ### 8.2 Estructura del Renglón de Factura (`VentaItem`)
 - **`id_venta`**: FK obligatoria a `ventas.id` con eliminación en cascada.
@@ -504,8 +510,11 @@ $$\mathbf{CODE128} = \underbrace{\text{cod.prov}}_{3\text{ dígitos}} + \underbr
 
 ### 9.4 Control de Stock por Sucursal y Prevención de Stock Negativo
 - Cada producto registra stock diferenciado por sucursal (`sucursal_id`, `producto_id`, `stock`, `stock_minimo`, `precio_venta` específico opcional).
-- **Validación en Facturación:** Si el producto tiene habilitado `controla_stock = true` y su stock disponible en la sucursal es `0` (o inferior a la cantidad solicitada), el sistema bloquea la emisión para evitar saldos negativos.
-- **Corrección Rápida por Recuento Físico:** El POS permite que el operador, previa confirmación por recuento en mostrador, ejecute una corrección en el acto registrando un `StockMovimiento` de tipo `recuento_fisico` para regularizar el inventario y continuar con la venta.
+- **Validación en Facturación y Cambios:** Si el producto tiene habilitado `controla_stock = true` y su stock disponible en la sucursal es `0` (o inferior a la cantidad solicitada), el sistema bloquea la emisión para evitar saldos negativos tanto en ventas normales como en la mercadería llevada durante un Cambio Directo.
+- **Corrección Rápida por Recuento Físico:**
+  - En el **POS** (venta normal y Cambio / Devolución): el operador puede autorizar en el acto un recuento (`POST /ventas/ajuste-recuento-rapido`), registrando un `ProductoMovimiento` de tipo `correccion` (comprobante `RECUENTO-POS`) para que al facturar/entregar el stock quede en `0` sin generar negativos.
+  - En el **Módulo Stock** (`POST /productos/{producto}/recuento`): permite ajustar stock mediante recuento en modo `fijar` (stock real contado), `sumar` o `restar`, asentando `ProductoMovimiento` con `tipo = 'correccion'` y comprobante `RECUENTO-STOCK`.
+- **Trazabilidad Completa de Movimientos (`productos_movimientos` + `venta_items`):** Cada movimiento guarda `referencia_type` / `referencia_id` (enlazable a `Venta` o `RemitoProveedor`), `stock_anterior`, `stock_nuevo`, `cantidad`, `comprobante`, `motivo` y `usuario_id`. El endpoint `productos.historial-movimientos` unifica además las ventas históricas presentes en `venta_items`.
 - **Etiquetas Térmicas (50×25mm):** Impresión directa con cabecera de variantes (`T: [Talle] • C: [Color] • Fab: [Cód. Fab]`), código de barras en formato SVG CODE128 e impresión automática (`autoprint=1`).
 
 ---
@@ -641,8 +650,9 @@ Todas las transacciones de ingresos, ventas, cobranzas y cuotas se vinculan a la
 | **Factura A** (`FACTURA_A`) | ✅ Sí | ✅ Sí (Cód. 01) | `completada` | Responsable Inscripto. Exige CUIT de 11 dígitos y discrimina IVA 21%. |
 | **Factura C** (`FACTURA_C`) | ✅ Sí | ✅ Sí (Cód. 11) | `completada` | Monotributo / Régimen Simplificado. |
 | **Remito** (`REMITO`) | ✅ Sí | ❌ No fiscal | `remito` | Descuenta inventario físico (`tipo='remito'`). Se factura posteriormente mediante `ventas.facturar-remito` sin duplicar descuento de stock. |
+| **Venta por Cambio cubierta por NC** (`REMITO`, `CAM-...`) | ✅ Sí | ❌ No fiscal | `completada` | Registra los artículos llevados en un cambio cuando `diferencia <= 0` (`subtotal = totalLleva`, `descuento = totalLleva`, `total = 0.00`), vinculada a su Nota de Crédito sin duplicar facturación ni caja. |
 | **Presupuesto** (`PRESUPUESTO`) | ❌ No | ❌ No fiscal | `presupuesto` | Cotización. No afecta stock ni valida disponibilidad. Puede cargarse al facturador (`ventas.create?presupuesto_id=...`). |
-| **Nota de Crédito** (`NOTA_CREDITO_B/A`) | 🔄 Reingresa (+) | ✅ Sí (Cód. 08/03) | `completada` | Incrementa stock (`tipo='devolucion'`). Impacta fiscalmente si el punto de venta lo requiere. |
+| **Nota de Crédito** (`NOTA_CREDITO_B/A/C`) | 🔄 Reingresa (+) | ✅ Solo si `total > 0` | `completada` | Incrementa stock (`tipo='devolucion'`). En Cambio Directo con `diferencia >= 0` se registra internamente (`total = 0.00`, `tipo_emision = null`) vinculada a la nueva venta; con `diferencia < 0` emite en ARCA solo por la diferencia. |
 
 ### 13.2 Tratamiento Impositivo por Jurisdicción
 - **Ushuaia (Tierra del Fuego - Ley 19.640)**:
@@ -668,3 +678,29 @@ Todas las transacciones de ingresos, ventas, cobranzas y cuotas se vinculan a la
 - **`esExentoIva()`**: Retorna verdadero si la sucursal emisora pertenece a Tierra del Fuego (`$this->sucursal?->isTdf()`).
 - **`netoGravado()`**: Retorna el importe neto gravado ($0.00$ si es exento por Ley 19.640, o `$total / 1.21$` si está gravado en Chubut).
 - **`ivaLiquidado()`**: Retorna el IVA liquidado al 21% ($0.00$ si es exento por Ley 19.640, o `$total - netoGravado()`$ en Chubut).
+- **`factorDescuentoGeneral()`**: Retorna `total / subtotal` cuando el comprobante posee descuento general (`descuento > 0`), o `1.0` en caso contrario.
+- **`precioNetoPresupuestadoItem(VentaItem $item)`**: Calcula el precio unitario neto congelado de un renglón del presupuesto aplicando tanto el descuento individual del ítem como la proporción exacta del descuento general.
+- **`resumenFacturacionPresupuesto()`**: Analiza `datos_fiscales['facturas_presupuesto']` (descartando entradas marcadas con `anulada => true`) y retorna el estado de facturación (`pendiente` | `parcial` | `completo`), cantidades facturadas/pendientes por `venta_item_id`, y porcentaje de descuento general.
+
+---
+
+## 14. Modelos de Envíos y Devoluciones Bancarias (`EnvioBancario` y `EnvioBancarioItem`)
+
+Migraciones:
+- `2026_12_07_140000_create_envios_y_devoluciones_bancarias_tables.php`
+- `2026_12_07_141000_widen_estado_banco_columns.php` (amplía `clientes.estado_banco` y `cuotas.estado_bancario` a `VARCHAR(30)` para soportar códigos textuales de BTF sin truncamiento).
+
+### 14.1 `EnvioBancario` (`envios_bancarios`)
+Representa un lote mensual enviado a una entidad bancaria:
+- `banco`: `'BTF'` (Banco de Tierra del Fuego) o `'BCH'` (Banco del Chubut).
+- `modalidad`: `'agrupado_cliente'` (BTF: 1 débito consolidado por cliente) o `'por_credito'` (BCH: 1 débito por crédito/cuota).
+- `periodo`: `YYYY-MM`, `id_presentacion`, `lote_numero`, `fecha_envio`, totales (`total_registros`, `total_enviado`, `total_cobrado`, `total_rechazado`, `estado`).
+- Método **`recalcularTotales()`**: recalcula contadores e importes agregados desde `items()`.
+
+### 14.2 `EnvioBancarioItem` (`envios_bancarios_items`)
+Detalle de cada registro enviado y su devolución bancaria:
+- `id_envio_bancario`, `id_cliente`, `id_credito` (nullable en BTF consolidado), `nro_cuenta_banco`, `importe_enviado`.
+- `cuotas_enviadas` (JSON): snapshot inmutable de todas las cuotas/créditos incluidos en el envío (permite propagar el mismo motivo de rechazo a todos los créditos enviados en BTF).
+- `resultado`: `'pendiente'` | `'cobrado'` | `'rechazado'` | `'doble_cobro_favor'`.
+- `codigo_motivo` (`PAGADO`, `S/FONDOS`, `S/CONTRATO`, `NO HAY CUENTA`, `S/CUOTA`, `BLOQUEO`, `R10`, `R08`, `R02`, `R15`, etc.), `motivo_descripcion`, `fecha_resultado`, `importe_a_favor_generado`.
+- Relación en `Cliente`: `enviosBancariosItems()`.

@@ -171,6 +171,8 @@ Route::middleware('auth')->group(function () {
         Route::put('/{producto}', [\App\Http\Controllers\ProductoController::class, 'update'])->name('productos.update');
         Route::delete('/{producto}', [\App\Http\Controllers\ProductoController::class, 'destroy'])->name('productos.destroy');
         Route::post('/{producto}/ajuste', [\App\Http\Controllers\ProductoController::class, 'ajusteStock'])->name('productos.ajuste');
+        Route::post('/{producto}/recuento', [\App\Http\Controllers\ProductoController::class, 'recuentoStock'])->name('productos.recuento');
+        Route::get('/{producto}/historial-movimientos', [\App\Http\Controllers\ProductoController::class, 'historialMovimientos'])->name('productos.historial-movimientos');
         Route::post('/{producto}/traslado', [\App\Http\Controllers\ProductoController::class, 'trasladarStock'])->name('productos.trasladar');
         Route::get('/{producto}/etiqueta', [\App\Http\Controllers\ProductoController::class, 'imprimirEtiqueta'])->name('productos.etiqueta');
     });

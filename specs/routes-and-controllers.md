@@ -756,9 +756,12 @@ Implementa la comunicación directa oficial con ARCA (ex-AFIP) mediante los web 
 | Método | URI | Name | Controlador@Método | Middleware | Descripción |
 |---|---|---|---|---|---|
 | GET | `/ventas` | `ventas.index` | `VentaController@index` | `auth` | Historial completo de ventas con filtros avanzados y orden interactivo |
-| GET | `/ventas/crear` | `ventas.create` | `VentaController@create` | `auth` | Punto de Venta (POS Mostrador) para escaneo y cobro ágil |
+| GET | `/ventas/crear` | `ventas.create` | `VentaController@create` | `auth` | Punto de Venta (POS Mostrador) para escaneo, cobro ágil y Cambio/Devolución directo |
 | POST | `/ventas` | `ventas.store` | `VentaController@store` | `auth` | Registro de venta atómica, persistencia de `descuento`, stock y crédito |
-| GET | `/ventas/{venta}` | `ventas.show` | `VentaController@show` | `auth` | Detalle modal/completo de venta con ítems y pagos |
+| POST | `/ventas/cambio-directo` | `ventas.cambio-directo` | `VentaController@cambioDirecto` | `auth` | Cambio / Devolución directo en 1 paso (registra NC por devuelto + Nueva Venta por llevado, facturando solo la diferencia) |
+| POST | `/ventas/ajuste-recuento-rapido` | `ventas.ajuste-recuento-rapido` | `VentaController@ajusteRecuentoRapido` | `auth` | Corrección rápida de stock por recuento físico en mostrador (válido tanto en venta normal como en Cambio / Devolución) |
+| GET | `/ventas/{venta}` | `ventas.show` | `VentaController@show` | `auth` | Detalle completo de venta/NC con ítems, pagos y vínculo cruzado de cambio |
+| POST | `/ventas/{venta}/devolver` | `ventas.devolver` | `VentaController@devolver` | `auth` | Devolución parcial o total sobre factura emitida (emite NC vinculada, reingresa stock; soporta Consumidor Final) |
 | GET | `/ventas/exportar` | `ventas.exportar` | `VentaController@exportar` | `auth` | Exportación a Excel con respeto estricto de filtros aplicados y orden |
 
 ### 12.2 Descuentos por Artículo, Promociones 2x1 y Descuento Global
@@ -771,6 +774,45 @@ Implementa la comunicación directa oficial con ARCA (ex-AFIP) mediante los web 
   - Persiste en `ventas.descuento` (equivalente a `MOVIMIENTO.descuento` de Access).
 - **Cálculo Financiero:** $\text{Total Neto} = \text{Subtotal} + \text{Recargo} - \text{Descuento}$. Si la venta se abona con Crédito Personal, las cuotas se generan sobre el saldo neto resultante.
 - **Comprobantes e Impresión:** Se visualiza discriminado en mostrador, en el visor de registradora, en el ticket térmico y en la factura fiscal A4.
+
+### 12.3 Módulo de Cambio y Devolución Directo en POS (`VentaController@cambioDirecto`)
+- **Operación como Consumidor Final (sin cargar cliente):**
+  - No exige seleccionar un cliente registrado cuando la diferencia se abona con medios de mostrador (`efectivo`, `tarjeta_debito`, `tarjeta_credito`, `transferencia`, `cheque`, `otros`) o se devuelve en efectivo / sin movimiento.
+  - Emite automáticamente como `CONSUMIDOR FINAL` (`id_cliente = null`, `tipo_comprobante = FACTURA_B` / `NOTA_CREDITO_B`, ARCA `DocTipo = 99`, `DocNro = 0`, `CondicionIVAReceptorId = 5`).
+  - Los medios de cuenta (`credito_personal`, `cuenta_corriente`, `saldo_a_favor`) quedan restringidos exclusivamente a clientes registrados; si no hay cliente, `destino_favor` adopta `'efectivo'` por defecto (nunca `'saldo_a_favor'`).
+- **Registro Dual Vinculado (Nota de Crédito + Nueva Venta) facturando solo la diferencia:**
+  1. **Lo devuelto (`items_devuelve`)** siempre se registra como **Nota de Crédito** (`NC-XXXXX-XXXXXXXX`, `rol_cambio = 'nota_credito_devolucion'`) con todos los ítems devueltos en `venta_items` y movimientos `ProductoMovimiento` de tipo `devolucion`.
+  2. **Lo llevado (`items_lleva`)**, siempre que exista al menos un artículo, se registra como **Nueva Venta** (`rol_cambio = 'venta_cambio'`) con todos los ítems llevados en `venta_items`, movimientos `ProductoMovimiento` de tipo `venta` y actualización de estadísticas de venta del producto.
+  3. **Regla Fiscal ARCA / Hasar (solo la diferencia) y Caja sin duplicación:**
+     - **Diferencia > 0 (`totalLleva > totalDevuelve`):** solo la Nueva Venta (`FACTURA_B`/`A`/`C`) emite en ARCA/Hasar por `$diferencia` y suma a Caja; la NC queda interna (`tipo_emision = null`, `subtotal = totalDevuelve`, `descuento = totalDevuelve`, `total = 0.00`).
+     - **Diferencia < 0 (`totalDevuelve > totalLleva`):** solo la NC (`NOTA_CREDITO_B`/`A`/`C`) emite en ARCA por `abs($diferencia)` y aplica `destino_favor` (ej. retiro en efectivo de Caja); la Nueva Venta (`CAM-XXXXX-XXXXXXXX`, `tipo_comprobante = 'REMITO'`, `estado = 'completada'`, `tipo_emision = null`) queda registrada con `subtotal = totalLleva`, `descuento = totalLleva`, `total = 0.00`.
+     - **Diferencia = $0:** ambos comprobantes quedan registrados y cruzados con `total = 0.00` sin emitir en ARCA.
+     - **Solo devolución (`items_lleva` vacío):** registra únicamente la NC emitiendo en ARCA por `totalDevuelve`.
+  4. Ambos comprobantes se enlazan bidireccionalmente en `datos_fiscales` (`cambio_nc_vinculada_id`/`comprobante` y `cambio_venta_vinculada_id`/`comprobante`). En `hasarPayload()`, si es cambio directo con diferencia, envía un renglón neto por `$venta->total`.
+- **Recuento Físico en el Momento para Artículos sin Stock:**
+  - Al agregar o subir cantidad de un artículo sin stock en *Mercadería que LLEVA*, el POS abre el mismo modal de recuento que al vender (`POST /ventas/ajuste-recuento-rapido` → movimiento `correccion` `+N`, luego `venta` `-N`, stock final `0`).
+  - Además, `cambioDirecto` admite `reajustar_stock_faltante` (o `items_lleva.*.reajustar_recuento`) para registrar atómicamente `correccion` + `venta`, y devuelve `producto_sin_stock` en respuestas 422 por concurrencia para abrir el modal automáticamente.
+- **Recuperación de Cambios Previos:** La migración idempotente `2026_12_07_150000_recover_cambio_directo_ventas.php` regenera de forma segura la Nueva Venta (`CAM-...`) para Notas de Crédito de cambio directo anteriores que contenían `items_lleva` sin venta vinculada (sin volver a descontar stock).
+
+---
+
+## 15. Módulo de Stock: Recuento Rápido e Historial de Movimientos (`ProductoController`)
+
+### 15.1 Tabla de Rutas Nuevas
+
+| Método | URI | Name | Controlador@Método | Middleware | Descripción |
+|---|---|---|---|---|---|
+| POST | `/productos/{producto}/recuento` | `productos.recuento` | `ProductoController@recuentoStock` | `auth` | Ajuste rápido de stock por recuento físico desde el buscador de Stock (`modo`: `fijar`, `sumar` o `restar`) |
+| GET | `/productos/{producto}/historial-movimientos` | `productos.historial-movimientos` | `ProductoController@historialMovimientos` | `auth` | API JSON con historial cronológico consolidado (ventas con enlace a factura, ingresos/remitos, recuentos, devoluciones y traslados) |
+
+### 15.2 Lógica de Negocio
+- **`recuentoStock(Request $request, Producto $producto)`:**
+  - Valida `sucursal_id`, `modo` (`fijar` | `sumar` | `restar`), `cantidad >= 0` y `motivo`.
+  - En modo `fijar`, calcula la diferencia exacta $\Delta = \text{cantidad\_contada} - \text{stock\_actual}$ (rechazando si $\Delta = 0$). En `restar`, impide saldos negativos.
+  - Ejecuta `$producto->ajustarStock($sucursalId, 'correccion', $delta, $motivo, Auth::id(), 'RECUENTO-STOCK', ...)` actualizando `productos.fecha_modificacion`.
+- **`historialMovimientos(Request $request, Producto $producto)`:**
+  - Combina los registros formales de `productos_movimientos` (enriquecidos con `Venta` y `RemitoProveedor` para generar enlaces `comprobante_url`) con ventas históricas de `venta_items` no presentes en `productos_movimientos`.
+  - Retorna stock actual multi-sucursal, KPIs (`total_vendido`, `total_ingresado`, `total_recuentos`, `neto_recuentos`, `total_devoluciones`) y línea de tiempo filtrable por `sucursal_id` y `tipo` (`venta`, `ingreso`, `correccion`, `devolucion`, `traslado`, `baja`).
 
 ---
 
@@ -808,3 +850,33 @@ Implementado de forma homogénea en todos los controladores de listado del siste
 - **Regla Estricta:** La descarga refleja con exactitud el resultado de la consulta visible en pantalla.
 - **Backend:** Clonación de consulta (`clone $query`) antes de paginar, aplicando idénticas cláusulas `WHERE`, `JOIN` y `ORDER BY`.
 - **Formato:** Archivos CSV delimitados por punto y coma (`;`), cabeceras en español y cabecera BOM UTF-8 (`\xEF\xBB\xBF`) para compatibilidad nativa e instantánea con Microsoft Excel.
+
+---
+
+## 15. Presupuestos Selectivos, Alta/Baja Automática de Stock y Envíos Bancarios
+
+### 15.1 Extensiones en `VentaController` (Presupuestos y Stock Faltante)
+- **`create(Request $request)`:**
+  - Acepta `presupuesto_id` y parámetro opcional `sel[venta_item_id]=cantidad` para cargar en el POS únicamente los artículos y cantidades pendientes seleccionados del presupuesto.
+  - Respeta los precios congelados del presupuesto (con `descuento_porcentaje` individual si `descuento == 0`, o consolidando `precioNetoPresupuestadoItem()` en `precio_unitario` si existió descuento general) e inyecta `stock` y `controla_stock` vigentes de la sucursal activa.
+- **`store(Request $request)`:**
+  - **`PRESUPUESTO`:** no requiere caja abierta, no aplica descuentos de medio de pago (`medio_pago = 'presupuesto'`, `pagos = []`), no descuenta stock ni suma a KPIs de facturación del día/mes.
+  - **`id_presupuesto_origen` + `items.*.id_presupuesto_item`:** vincula bidireccionalmente la factura emitida con el presupuesto en `datos_fiscales['facturas_presupuesto']` y `datos_fiscales['presupuesto_origen']`.
+  - **`auto_ajustar_stock` (boolean):** cuando el operador confirma la revisión consolidada de faltantes al presionar Facturar, `store()` ejecuta atómicamente dentro de la misma `DB::transaction` el movimiento de alta por faltante (`ProductoMovimiento` tipo `'correccion'`, `+faltante`) seguido inmediatamente de la baja por venta/remito (`-cantidad`), dejando stock final `0`. Sin esta bandera explícita, continúa rechazando con HTTP `422`.
+- **`anular(Request $request, Venta $venta)`:**
+  - Si la factura anulada posee `datos_fiscales['presupuesto_origen']['id']`, marca su entrada en `facturas_presupuesto` como `anulada => true`, liberando automáticamente las cantidades para volver a facturarse desde el presupuesto.
+
+### 15.2 Módulo Envíos y Devoluciones Bancarias (`DebitoBancarioController` + `DebitoBancarioService`)
+
+| Método | URI | Name | Controlador@Método | Middleware | Descripción |
+|---|---|---|---|---|---|
+| GET | `/bancos/envios` | `bancos.envios.index` | `DebitoBancarioController@index` | `auth` | Listado mensual histórico de envíos y devoluciones (BTF / Chubut) |
+| POST | `/bancos/envios/generar` | `bancos.envios.generar` | `DebitoBancarioController@generar` | `auth` | Genera lote mensual (BTF agrupado por cliente o BCH por crédito) |
+| GET | `/bancos/envios/{envio}` | `bancos.envios.show` | `DebitoBancarioController@show` | `auth` | Detalle del lote, filtros, desglose de motivos e imputación |
+| GET | `/bancos/envios/{envio}/exportar` | `bancos.envios.exportar` | `DebitoBancarioController@exportarCsv` | `auth` | Exporta archivo CSV del lote para enviar al banco |
+| POST | `/bancos/envios/{envio}/importar-devolucion` | `bancos.envios.importar-devolucion` | `DebitoBancarioController@importarDevolucion` | `auth` | Carga masiva CSV/TXT de resultados y motivos devueltos por el banco |
+| POST | `/bancos/envios/{envio}/items/{item}/resultado` | `bancos.envios.item.resultado` | `DebitoBancarioController@imputarItem` | `auth` | Imputa cobrado/rechazado a un ítem (propaga motivo a todas las cuotas enviadas y acredita doble cobro a `saldo_a_favor`) |
+
+- **Regla Doble Cobro → Dinero en Cuenta:** al imputar `cobrado` sobre cuotas cuyo `saldo_actual <= 0` (ya cobradas en sucursal), `DebitoBancarioService::imputarDevolucionItem()` acredita el importe en `clientes.saldo_a_favor` (`resultado = 'doble_cobro_favor'`) y registra novedad en el legajo.
+- **Cobro con Dinero en Cuenta:** `ReciboController::store()` / `anular()` y `ClienteController::cobrarCuentaCorriente()` soportan `medio_pago = 'saldo_a_favor'` con bloqueo pesimista `lockForUpdate()` y restitución automática al anular el recibo.
+- **Comandos Artisan portables:** `app:export-btf-devoluciones` y `app:import-btf-devoluciones` (importación idempotente de devoluciones BTF 2026 desde `db.mdb`).

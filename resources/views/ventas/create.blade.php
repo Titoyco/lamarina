@@ -114,7 +114,7 @@
         <!-- =================================================================== -->
         <!-- BARRA GUÍA DE FLUJO DINÁMICO POR TECLADO (MODO CRÉDITO / TRELEW)    -->
         <!-- =================================================================== -->
-        <div x-show="esTrelew || esCredito" x-cloak
+        <div x-show="(esTrelew || esCredito) && !esCambioDirecto" x-cloak
              class="mb-3 p-2.5 bg-indigo-950 text-white rounded-xl border border-indigo-700/80 shadow-md flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
                 <span class="text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded bg-indigo-800 text-indigo-200 flex items-center gap-1">
@@ -558,12 +558,19 @@
                                  class="absolute left-2.5 right-2.5 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg shadow-xl z-40 max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
                                 <template x-for="p in cambioLlevaSugerencias" :key="'cl-' + p.id">
                                     <button type="button" @click="agregarItemCambio('lleva', p)"
-                                            class="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center justify-between text-xs cursor-pointer">
+                                            class="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 text-xs cursor-pointer">
                                         <div>
                                             <div class="font-bold text-slate-900 dark:text-white" x-text="p.descripcion"></div>
-                                            <div class="text-[10px] font-mono" :class="p.stock > 0 ? 'text-emerald-600' : 'text-rose-600 font-bold'" x-text="'Cód: ' + p.codigo + ' • Stock: ' + p.stock"></div>
+                                            <div class="text-[10px] font-mono text-slate-500" x-text="'Cód: ' + p.codigo + ' | EAN: ' + (p.codigo_barra || '-')"></div>
                                         </div>
-                                        <span class="font-mono font-black text-emerald-700 dark:text-emerald-300" x-text="'$' + formatDinero(p.precio_venta)"></span>
+                                        <div class="text-right flex flex-col items-end shrink-0">
+                                            <span class="font-mono font-black text-emerald-700 dark:text-emerald-300" x-text="'$' + formatDinero(p.precio_venta)"></span>
+                                            <template x-if="p.controla_stock">
+                                                <span class="text-[9px] font-black px-1.5 py-0.5 rounded mt-0.5 inline-block"
+                                                      :class="(Number(p.stock) || 0) > 0 ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800' : 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800'"
+                                                      x-text="(Number(p.stock) || 0) > 0 ? 'Stock: ' + p.stock : '⚠️ SIN STOCK (0) — Recuento'"></span>
+                                            </template>
+                                        </div>
                                     </button>
                                 </template>
                             </div>
@@ -576,6 +583,7 @@
                                         <div class="text-[10px] font-mono text-slate-500" x-text="'Cód: ' + (it.codigo_producto || '-') + (it.controla_stock ? ' • Stock: ' + it.stock : '')"></div>
                                     </div>
                                     <input type="number" min="1" step="1" x-model.number="it.cantidad"
+                                           @change="validarItemCambioLleva(idx)"
                                            class="w-14 text-center font-mono font-bold text-xs py-1 px-1 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900">
                                     <div class="relative w-24">
                                         <span class="absolute left-1.5 top-1 text-[10px] text-slate-400">$</span>
@@ -602,13 +610,29 @@
 
                 <!-- Barra Resumen de Diferencia & Confirmación de Cambio Directo -->
                 <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-3.5 space-y-3">
+                    <!-- Indicador de Facturación (Consumidor Final vs Cliente Registrado) -->
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-700/60 text-xs">
+                        <template x-if="!clienteSeleccionado">
+                            <div class="flex items-center gap-2 text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 px-2.5 py-1 rounded-lg">
+                                <span class="font-black uppercase text-[10px]">🧾 Factura B — CONSUMIDOR FINAL</span>
+                                <span class="text-[11px] text-teal-700 dark:text-teal-300">No requiere cargar cliente para abonar la diferencia ni emitir comprobante.</span>
+                            </div>
+                        </template>
+                        <template x-if="clienteSeleccionado">
+                            <div class="flex items-center gap-2 text-indigo-800 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 px-2.5 py-1 rounded-lg">
+                                <span class="font-black uppercase text-[10px]">👤 Cliente cargado:</span>
+                                <span class="font-bold uppercase text-xs" x-text="clienteSeleccionado.nombre + (clienteSeleccionado.dni ? ' (DNI ' + clienteSeleccionado.dni + ')' : '')"></span>
+                            </div>
+                        </template>
+                    </div>
+
                     <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
                         <!-- Indicador de Diferencia -->
                         <div class="md:col-span-4 p-2.5 rounded-xl border"
                              :class="cambioDiferencia > 0 ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-300' : (cambioDiferencia < 0 ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300' : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300')">
                             <span class="text-[10px] font-black uppercase block"
                                   :class="cambioDiferencia > 0 ? 'text-indigo-700' : (cambioDiferencia < 0 ? 'text-amber-800' : 'text-emerald-800')"
-                                  x-text="cambioDiferencia > 0 ? 'DIFERENCIA A FACTURAR Y COBRAR' : (cambioDiferencia < 0 ? 'DIFERENCIA A FAVOR DE LA CLIENTA (NC)' : 'CAMBIO SIN DIFERENCIA ($0)')"></span>
+                                  x-text="cambioDiferencia > 0 ? (clienteSeleccionado ? 'DIFERENCIA A FACTURAR Y COBRAR' : 'DIFERENCIA A FACTURAR (CONSUMIDOR FINAL)') : (cambioDiferencia < 0 ? 'DIFERENCIA A FAVOR DEL CLIENTE (NC)' : 'CAMBIO SIN DIFERENCIA ($0)')"></span>
                             <span class="font-mono font-black text-2xl tabular-nums"
                                   :class="cambioDiferencia > 0 ? 'text-indigo-900 dark:text-indigo-200' : (cambioDiferencia < 0 ? 'text-amber-800 dark:text-amber-200' : 'text-emerald-700 dark:text-emerald-300')"
                                   x-text="'$ ' + formatDinero(Math.abs(cambioDiferencia))"></span>
@@ -623,19 +647,27 @@
                                     <div class="flex flex-wrap gap-1.5">
                                         <select x-model="cambioMedioPago"
                                                 class="flex-1 text-xs font-bold py-1.5 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
-                                            <template x-for="mp in mediosPagoLista" :key="'cmp-' + mp.codigo">
-                                                <option :value="mp.codigo" x-text="(mp.icono || '') + ' ' + mp.nombre"></option>
+                                            <template x-for="mp in mediosPagoCambioDisponibles" :key="'cmp-' + mp.codigo">
+                                                <option :value="mp.codigo"
+                                                        :selected="mp.codigo === cambioMedioPago"
+                                                        x-text="(mp.icono || '') + ' ' + mp.nombre"></option>
                                             </template>
                                         </select>
-                                        <select x-show="cambioMedioPago === 'credito_personal'" x-model.number="cambioCuotas"
+                                        <select x-show="clienteSeleccionado && cambioMedioPago === 'credito_personal'" x-model.number="cambioCuotas"
                                                 class="w-28 text-xs font-bold py-1.5 px-2 rounded-lg border-amber-300 bg-amber-50 text-amber-900">
                                             <template x-for="n in [1,2,3,4,5,6,9,12]" :key="'cc-' + n">
                                                 <option :value="n" x-text="n + ' cuota(s)'"></option>
                                             </template>
                                         </select>
                                     </div>
+                                    <input x-show="cambioMedioRequiereReferencia" type="text" x-model="cambioNumeroCupon"
+                                           placeholder="N° de cupón / referencia / operación (opcional)..."
+                                           class="w-full text-xs font-mono py-1 px-2.5 rounded-lg border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                                     <input type="text" x-model="cambioObs" placeholder="Observación opcional (ej: cambio de talle)..."
                                            class="w-full text-xs py-1 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                                    <p x-show="!clienteSeleccionado" class="text-[10px] text-slate-500 dark:text-slate-400">
+                                        Para abonar con Crédito Personal, Cta. Cte. o Saldo a Favor, seleccione un cliente arriba.
+                                    </p>
                                 </div>
                             </template>
 
@@ -645,8 +677,8 @@
                                     <label class="block text-[10px] font-black uppercase text-slate-600 dark:text-slate-300">Destino del importe a favor (Nota de Crédito):</label>
                                     <select x-model="cambioDestinoFavor"
                                             class="w-full text-xs font-bold py-1.5 px-2.5 rounded-lg border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
-                                        <option value="saldo_a_favor">💰 Acreditar en Saldo a Favor del cliente</option>
-                                        <option value="cuenta_corriente">📒 Descontar de Cuenta Corriente del cliente</option>
+                                        <option value="saldo_a_favor" :disabled="!clienteSeleccionado" x-text="'💰 Acreditar en Saldo a Favor del cliente' + (!clienteSeleccionado ? ' (requiere cliente)' : '')"></option>
+                                        <option value="cuenta_corriente" :disabled="!clienteSeleccionado" x-text="'📒 Descontar de Cuenta Corriente del cliente' + (!clienteSeleccionado ? ' (requiere cliente)' : '')"></option>
                                         <option value="efectivo">💵 Devolver en Efectivo (egreso de caja)</option>
                                         <option value="sin_movimiento">📝 Solo emitir Nota de Crédito (sin movimiento)</option>
                                     </select>
@@ -1812,7 +1844,16 @@
                                     </span>
                                 </template>
                             </div>
-                            <span class="text-xs text-slate-600 dark:text-slate-300 font-bold" x-text="'Total Facturado: $ ' + formatDinero(ventaExitosa.total)"></span>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="text-xs text-slate-600 dark:text-slate-300 font-bold" x-text="'Total Facturado: $ ' + formatDinero(ventaExitosa.total)"></span>
+                                <template x-if="ventaExitosa.comprobante_vinculado_url">
+                                    <a :href="ventaExitosa.comprobante_vinculado_url" target="_blank"
+                                       class="inline-flex items-center gap-1 bg-teal-100 hover:bg-teal-200 text-teal-900 dark:bg-teal-950/70 dark:text-teal-200 border border-teal-300 dark:border-teal-700 text-[10px] font-black px-2 py-0.5 rounded-md transition">
+                                        <span>🔄</span>
+                                        <span x-text="(ventaExitosa.comprobante_vinculado_label || 'Comprobante vinculado') + ': #' + ventaExitosa.comprobante_vinculado_numero"></span>
+                                    </a>
+                                </template>
+                            </div>
                         </div>
                     </div>
 
@@ -1939,7 +1980,7 @@
              class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4"
              x-cloak>
             <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl border-2 border-amber-500/80 dark:border-amber-500/60 space-y-4"
-                 @click.away="modalRecuento = false; focusBarcode();">
+                 @click.away="cerrarModalRecuento()">
                 
                 <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
                     <div class="flex items-center gap-2">
@@ -1955,7 +1996,7 @@
                             </span>
                         </div>
                     </div>
-                    <button type="button" @click="modalRecuento = false; focusBarcode();" class="text-slate-400 hover:text-slate-600 text-lg">✕</button>
+                    <button type="button" @click="cerrarModalRecuento()" class="text-slate-400 hover:text-slate-600 text-lg">✕</button>
                 </div>
 
                 <!-- Detalle del Producto -->
@@ -2026,7 +2067,7 @@
 
                 <!-- Botones de Acción -->
                 <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
-                    <button type="button" @click="modalRecuento = false; focusBarcode();"
+                    <button type="button" @click="cerrarModalRecuento()"
                             class="bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold text-xs py-2 px-4 rounded-xl transition uppercase">
                         Cancelar (No Cargar)
                     </button>
@@ -2465,8 +2506,51 @@
                 cambioLlevados: [],
                 cambioMedioPago: 'efectivo',
                 cambioCuotas: 1,
-                cambioDestinoFavor: 'saldo_a_favor',
+                cambioNumeroCupon: '',
+                cambioDestinoFavor: 'efectivo',
                 cambioObs: '',
+                esMedioSoloCliente(mp) {
+                    if (!mp) return false;
+                    return ['credito_personal', 'cuenta_corriente', 'saldo_a_favor'].includes(mp.codigo)
+                        || ['credito', 'ctacte', 'saldo_favor'].includes(mp.tipo_base);
+                },
+                get mediosPagoCambioDisponibles() {
+                    let lista = this.mediosPagoLista || [];
+                    if (this.clienteSeleccionado) {
+                        return lista;
+                    }
+                    return lista.filter(mp => !this.esMedioSoloCliente(mp));
+                },
+                get cambioMedioRequiereReferencia() {
+                    let mp = (this.mediosPagoLista || []).find(m => m.codigo === this.cambioMedioPago);
+                    if (!mp) return false;
+                    return !!mp.requiere_referencia || ['tarjeta', 'banco'].includes(mp.tipo_base);
+                },
+                normalizarOpcionesCambioSegunCliente() {
+                    if (!this.clienteSeleccionado) {
+                        let mpSel = (this.mediosPagoLista || []).find(m => m.codigo === this.cambioMedioPago);
+                        if (!mpSel || this.esMedioSoloCliente(mpSel)) {
+                            let def = this.mediosPagoCambioDisponibles.find(m => m.codigo === 'efectivo')
+                                || this.mediosPagoCambioDisponibles[0];
+                            this.cambioMedioPago = def ? def.codigo : 'efectivo';
+                        }
+                        if (this.cambioDestinoFavor === 'saldo_a_favor' || this.cambioDestinoFavor === 'cuenta_corriente') {
+                            this.cambioDestinoFavor = 'efectivo';
+                        }
+                    } else {
+                        if (this.deudaCtaCteCliente > 0 && (this.cambioDestinoFavor === 'saldo_a_favor' || this.cambioDestinoFavor === 'efectivo')) {
+                            this.cambioDestinoFavor = 'cuenta_corriente';
+                        } else if (this.cambioDestinoFavor === 'efectivo') {
+                            this.cambioDestinoFavor = 'saldo_a_favor';
+                        }
+                    }
+                },
+                stockEfectivoCambioLleva(prodId, stockBase) {
+                    let cantDevuelta = this.cambioDevoluciones
+                        .filter(i => i.id_producto === prodId)
+                        .reduce((acc, i) => acc + (Number(i.cantidad) || 0), 0);
+                    return Math.max(0, Number(stockBase) || 0) + cantDevuelta;
+                },
                 get cambioTotalDevuelve() {
                     return Math.round(this.cambioDevoluciones.reduce((acc, it) => acc + ((Number(it.cantidad) || 0) * (Number(it.precio_unitario) || 0)), 0) * 100) / 100;
                 },
@@ -2509,23 +2593,38 @@
                         else this.cambioLlevaSugerencias = data.productos || [];
                     } catch (e) {}
                 },
-                agregarItemCambio(lado, prod) {
+                agregarItemCambio(lado, prod, cantidadDeseada = 1, omitirControlStock = false) {
                     if (!prod) return;
-                    if (lado === 'lleva' && prod.controla_stock && (Number(prod.stock) || 0) <= 0) {
-                        alert(`El artículo "${prod.descripcion}" no tiene stock disponible en esta sucursal.`);
-                        return;
-                    }
+                    let prodId = prod.id || prod.id_producto;
                     let lista = (lado === 'devuelve') ? this.cambioDevoluciones : this.cambioLlevados;
-                    let ex = lista.find(i => i.id_producto === prod.id);
+
+                    if (lado === 'lleva' && !omitirControlStock && prod.controla_stock) {
+                        let cantActual = lista
+                            .filter(i => i.id_producto === prodId)
+                            .reduce((acc, i) => acc + (Number(i.cantidad) || 0), 0);
+                        let cantFinal = cantActual + cantidadDeseada;
+                        let stockDisp = this.stockEfectivoCambioLleva(prodId, prod.stock);
+                        if (cantFinal > stockDisp) {
+                            let faltante = Math.max(1, Math.ceil(cantFinal - stockDisp));
+                            this.abrirModalRecuento(prod, cantFinal, faltante, 'cambio_lleva');
+                            return;
+                        }
+                    }
+
+                    let ex = lista.find(i => i.id_producto === prodId);
                     if (ex) {
-                        ex.cantidad = (Number(ex.cantidad) || 0) + 1;
+                        ex.cantidad = (Number(ex.cantidad) || 0) + cantidadDeseada;
+                        if (prod.stock !== undefined) {
+                            ex.stock = Number(prod.stock) || 0;
+                        }
                     } else {
                         lista.push({
-                            id_producto: prod.id,
-                            codigo_producto: prod.codigo || prod.codigo_barra || '',
+                            id_producto: prodId,
+                            codigo_producto: prod.codigo || prod.codigo_producto || prod.codigo_barra || '',
+                            codigo_barra: prod.codigo_barra || prod.codigo || '',
                             descripcion: prod.descripcion,
-                            cantidad: 1,
-                            precio_unitario: Number(prod.precio_venta) || 0,
+                            cantidad: cantidadDeseada,
+                            precio_unitario: Number(prod.precio_venta !== undefined ? prod.precio_venta : prod.precio_unitario) || 0,
                             controla_stock: !!prod.controla_stock,
                             stock: Number(prod.stock) || 0,
                         });
@@ -2537,8 +2636,21 @@
                         this.cambioLlevaQuery = '';
                         this.cambioLlevaSugerencias = [];
                     }
-                    if (this.deudaCtaCteCliente > 0 && this.cambioDestinoFavor === 'saldo_a_favor') {
-                        this.cambioDestinoFavor = 'cuenta_corriente';
+                    this.normalizarOpcionesCambioSegunCliente();
+                },
+                validarItemCambioLleva(idx) {
+                    let it = this.cambioLlevados[idx];
+                    if (!it) return;
+                    if (!it.cantidad || it.cantidad <= 0) it.cantidad = 1;
+                    if (it.precio_unitario < 0) it.precio_unitario = 0;
+                    if (it.controla_stock) {
+                        let stockDisp = this.stockEfectivoCambioLleva(it.id_producto, it.stock);
+                        if (Number(it.cantidad) > stockDisp) {
+                            let solicitada = Number(it.cantidad);
+                            let faltante = Math.max(1, Math.ceil(solicitada - stockDisp));
+                            it.cantidad = Math.max(1, Math.min(solicitada - 1, Math.floor(stockDisp)));
+                            this.abrirModalRecuento(it, solicitada, faltante, 'cambio_lleva');
+                        }
                     }
                 },
                 limpiarCambioDirecto() {
@@ -2550,12 +2662,33 @@
                     this.cambioLlevados = [];
                     this.cambioMedioPago = 'efectivo';
                     this.cambioCuotas = 1;
+                    this.cambioNumeroCupon = '';
+                    this.cambioDestinoFavor = this.clienteSeleccionado ? 'saldo_a_favor' : 'efectivo';
                     this.cambioObs = '';
+                    this.normalizarOpcionesCambioSegunCliente();
                 },
                 async enviarCambioDirecto() {
                     if (this.procesando || this.cambioDevoluciones.length === 0) return;
+
+                    this.normalizarOpcionesCambioSegunCliente();
+
+                    // Verificar antes de enviar si algún artículo que lleva supera el stock disponible → abrir recuento
+                    for (let it of this.cambioLlevados) {
+                        if (it.controla_stock) {
+                            let stockDisp = this.stockEfectivoCambioLleva(it.id_producto, it.stock);
+                            if (Number(it.cantidad) > stockDisp) {
+                                let faltante = Math.max(1, Math.ceil(Number(it.cantidad) - stockDisp));
+                                this.abrirModalRecuento(it, Number(it.cantidad), faltante, 'cambio_lleva');
+                                return;
+                            }
+                        }
+                    }
+
                     this.procesando = true;
                     try {
+                        let docCliente = this.clienteSeleccionado
+                            ? (this.clienteSeleccionado.cuit || this.clienteSeleccionado.dni || null)
+                            : null;
                         let res = await fetch('{{ route("ventas.cambio-directo") }}', {
                             method: 'POST',
                             headers: {
@@ -2566,12 +2699,13 @@
                             body: JSON.stringify({
                                 id_sucursal: {{ $sucursalActiva->id ?? 1 }},
                                 id_cliente: this.clienteSeleccionado ? this.clienteSeleccionado.id : null,
-                                cliente_nombre: this.clienteSeleccionado ? this.clienteSeleccionado.nombre : 'CONSUMIDOR FINAL',
-                                cliente_documento: this.clienteSeleccionado ? (this.clienteSeleccionado.dni || this.clienteSeleccionado.cuit) : null,
+                                cliente_nombre: this.clienteSeleccionado ? String(this.clienteSeleccionado.nombre) : 'CONSUMIDOR FINAL',
+                                cliente_documento: docCliente ? String(docCliente) : null,
                                 tipo_factura: 'FACTURA_B',
-                                medio_pago: this.cambioMedioPago,
+                                medio_pago: this.cambioMedioPago || 'efectivo',
                                 cuotas: this.cambioCuotas,
-                                destino_favor: this.cambioDestinoFavor,
+                                numero_cupon: this.cambioNumeroCupon ? String(this.cambioNumeroCupon).trim() : null,
+                                destino_favor: this.cambioDestinoFavor || (this.clienteSeleccionado ? 'saldo_a_favor' : 'efectivo'),
                                 observaciones: this.cambioObs,
                                 items_devuelve: this.cambioDevoluciones,
                                 items_lleva: this.cambioLlevados,
@@ -2579,14 +2713,63 @@
                         });
                         let data = await res.json();
                         if (!res.ok || !data.success) {
-                            alert(data.error || 'No se pudo procesar el cambio de mercadería.');
+                            if (data.requiere_apertura) {
+                                this.modalAbrirCaja = true;
+                            } else if (data.producto_sin_stock) {
+                                let ps = data.producto_sin_stock;
+                                this.abrirModalRecuento(ps, ps.solicitado || 1, ps.faltante || 1, 'cambio_lleva');
+                            } else {
+                                alert(data.error || 'No se pudo procesar el cambio de mercadería.');
+                            }
                             return;
                         }
+
+                        // Si el punto de venta es Controlador Fiscal Hasar y hubo diferencia fiscal
+                        if (data.tipo_emision === 'fiscal_hasar' && Math.abs(Number(data.diferencia) || 0) >= 0.01) {
+                            let hasarIp = (data.hasar_config && data.hasar_config.hasar_ip) ? data.hasar_config.hasar_ip : undefined;
+                            let hasarPuerto = (data.hasar_config && data.hasar_config.hasar_puerto) ? parseInt(data.hasar_config.hasar_puerto) : 80;
+                            let mpObj = (this.mediosPagoLista || []).find(m => m.codigo === this.cambioMedioPago);
+                            let bodyHasar = {
+                                accion: data.es_nota_credito ? 'nota_credito' : 'factura',
+                                hasar_ip: hasarIp,
+                                hasar_puerto: hasarPuerto,
+                                tipo_comprobante: 'B',
+                                cliente: {
+                                    nombre: this.clienteSeleccionado ? (this.clienteSeleccionado.nombre || this.clienteSeleccionado.razon_social) : 'CONSUMIDOR FINAL',
+                                    tipo_documento: (this.clienteSeleccionado && this.clienteSeleccionado.cuit && String(this.clienteSeleccionado.cuit).length > 8) ? 'CUIT' : 'DNI',
+                                    numero_documento: this.clienteSeleccionado ? String(this.clienteSeleccionado.cuit || this.clienteSeleccionado.dni || '0').trim() : '0',
+                                    responsabilidad: 'C',
+                                    domicilio: (this.clienteSeleccionado && this.clienteSeleccionado.domicilio) ? this.clienteSeleccionado.domicilio : 'Av. Fontana 123'
+                                },
+                                items: [{
+                                    id: 'CAMBIO',
+                                    codigo: 'CAMBIO',
+                                    descripcion: data.es_nota_credito ? 'Nota de Crédito por Cambio de Mercadería' : 'Diferencia por Cambio de Mercadería',
+                                    cantidad: 1,
+                                    precio_unitario: Number(data.total) || 0,
+                                    alicuota_iva: this.esTdf ? 0.0 : 21.0
+                                }],
+                                pagos: [{
+                                    descripcion: mpObj ? mpObj.nombre : 'Efectivo',
+                                    monto: Number(data.total) || 0,
+                                    codigo_forma: this.mapearCodigoFormaHasar(mpObj?.tipo_base || 'efectivo'),
+                                    cupon: this.cambioNumeroCupon ? String(this.cambioNumeroCupon).trim() : null
+                                }]
+                            };
+                            data.hasar_payload = bodyHasar;
+                            await this.enviarAHasarBridge(bodyHasar, false);
+                        }
+
+                        this.yaImprimioExito = false;
+                        this.iframeExitoCargado = false;
+                        this.impresionPendienteExito = false;
+                        this.enviandoEmailFactura = false;
                         this.ventaExitosa = {
                             id: data.venta_id,
                             comprobante: data.comprobante,
                             total: data.total,
                             tipo_emision: data.tipo_emision,
+                            hasar_payload: (data.tipo_emision === 'fiscal_hasar') ? (data.hasar_payload || null) : null,
                             cae: data.cae,
                             cae_vencimiento: data.cae_vencimiento,
                             afip_qr: data.afip_qr,
@@ -2596,7 +2779,12 @@
                             enviar_email_url: data.enviar_email_url || null,
                             redirect_url: data.redirect_url,
                             id_credito: data.id_credito || null,
-                            pagare_url: data.pagare_url || null
+                            pagare_url: data.pagare_url || null,
+                            comprobante_vinculado_id: data.comprobante_vinculado_id || null,
+                            comprobante_vinculado_numero: data.comprobante_vinculado_numero || null,
+                            comprobante_vinculado_label: data.comprobante_vinculado_label || null,
+                            comprobante_vinculado_url: data.comprobante_vinculado_url || null,
+                            comprobante_vinculado_imprimir_url: data.comprobante_vinculado_imprimir_url || null
                         };
                         this.emailFacturaDestino = (data.cliente_email || this.clienteSeleccionado?.email || '').trim();
                         this.emailFacturaEstadoMsg = '';
@@ -2654,6 +2842,14 @@
                         }
                     }
                     this.tipoComprobante = tipo;
+                    if (tipo === 'CAMBIO_DIRECTO') {
+                        this.normalizarOpcionesCambioSegunCliente();
+                        this.$nextTick(() => {
+                            if (this.$refs.cambioDevInput) {
+                                this.$refs.cambioDevInput.focus();
+                            }
+                        });
+                    }
                 },
                 presupuestoCargado: @json($presupuestoInicial ?? null),
                 observacionesPresupuesto: '',
@@ -3071,6 +3267,7 @@
                 modalRecuento: false,
                 modalFaltanteStock: false,
                 autoAjusteStockConfirmado: false,
+                recuentoDestino: 'venta',
                 productoSinStock: null,
                 recuentoCantidad: 1,
                 recuentoMotivo: 'Recuento físico previo a facturación en mostrador',
@@ -3432,11 +3629,15 @@
                         }
                         if (this.modalCobro || this.modalRecuento || this.modalFaltanteStock || this.modalFichaCliente) {
                             e.preventDefault();
+                            let eraRecuento = this.modalRecuento;
                             this.modalCobro = false;
-                            this.modalRecuento = false;
                             this.modalFaltanteStock = false;
                             this.modalFichaCliente = false;
-                            this.focusInicialSegunModo();
+                            if (eraRecuento) {
+                                this.cerrarModalRecuento();
+                            } else {
+                                this.focusInicialSegunModo();
+                            }
                             return;
                         }
                         this.focusInicialSegunModo();
@@ -3853,20 +4054,39 @@
                     return true;
                 },
 
-                abrirModalRecuento(prod, cantDeseada, faltante) {
+                abrirModalRecuento(prod, cantDeseada, faltante, destino = 'venta') {
+                    this.recuentoDestino = destino;
                     this.productoSinStock = {
-                        id: prod.id,
-                        codigo: prod.codigo,
-                        codigo_barra: prod.codigo_barra,
+                        id: prod.id || prod.id_producto,
+                        codigo: prod.codigo || prod.codigo_producto || '',
+                        codigo_barra: prod.codigo_barra || prod.codigo_producto || '',
                         descripcion: prod.descripcion,
-                        precio_venta: prod.precio_venta,
-                        controla_stock: prod.controla_stock,
+                        precio_venta: prod.precio_venta !== undefined ? prod.precio_venta : (Number(prod.precio_unitario) || 0),
+                        controla_stock: prod.controla_stock !== undefined ? !!prod.controla_stock : true,
                         stock: Number(prod.stock) || 0,
                         cantDeseada: cantDeseada
                     };
                     this.recuentoCantidad = Math.max(1, Math.round(faltante));
-                    this.recuentoMotivo = 'Recuento físico previo a facturación en mostrador';
+                    this.recuentoMotivo = destino === 'cambio_lleva'
+                        ? 'Recuento físico previo a cambio de mercadería en mostrador'
+                        : 'Recuento físico previo a facturación en mostrador';
                     this.modalRecuento = true;
+                },
+
+                cerrarModalRecuento() {
+                    let destino = this.recuentoDestino;
+                    this.modalRecuento = false;
+                    this.productoSinStock = null;
+                    this.recuentoDestino = 'venta';
+                    if (destino === 'cambio_lleva') {
+                        this.$nextTick(() => {
+                            if (this.$refs.cambioLlevaInput) {
+                                this.$refs.cambioLlevaInput.focus();
+                            }
+                        });
+                    } else {
+                        this.focusBarcode();
+                    }
                 },
 
                 async confirmarRecuento() {
@@ -3892,7 +4112,9 @@
                                 id_producto: this.productoSinStock.id,
                                 id_sucursal: {{ $sucursalActiva->id ?? 1 }},
                                 cantidad: cantAjuste,
-                                motivo: this.recuentoMotivo || 'Recuento físico previo a facturación en mostrador'
+                                motivo: this.recuentoMotivo || (this.recuentoDestino === 'cambio_lleva'
+                                    ? 'Recuento físico previo a cambio de mercadería en mostrador'
+                                    : 'Recuento físico previo a facturación en mostrador')
                             })
                         });
 
@@ -3907,26 +4129,52 @@
                         // Actualizar datos de stock del producto retornado
                         let prodActualizado = data.producto;
 
-                        // Actualizar stock en lista de sugerencias si está abierta
+                        // Actualizar stock en listas de sugerencias si están abiertas
                         let enSugerencias = this.sugerenciasProductos.find(p => p.id === prodActualizado.id);
                         if (enSugerencias) {
                             enSugerencias.stock = prodActualizado.stock;
                         }
-
-                        // Cantidad requerida a agregar a la factura
-                        let cantAAgregar = 1;
-                        if (this.productoSinStock.cantDeseada) {
-                            let yaEnCarrito = this.items.find(it => it.id_producto === prodActualizado.id)?.cantidad || 0;
-                            cantAAgregar = Math.max(1, this.productoSinStock.cantDeseada - yaEnCarrito);
+                        let enSugLleva = this.cambioLlevaSugerencias.find(p => p.id === prodActualizado.id);
+                        if (enSugLleva) {
+                            enSugLleva.stock = prodActualizado.stock;
                         }
 
-                        this.agregarItem(prodActualizado, cantAAgregar);
+                        if (this.recuentoDestino === 'cambio_lleva') {
+                            let exCambio = this.cambioLlevados.find(it => it.id_producto === prodActualizado.id);
+                            let cantObjetivo = this.productoSinStock.cantDeseada || ((exCambio ? Number(exCambio.cantidad) : 0) + 1);
+                            if (exCambio) {
+                                exCambio.stock = Number(prodActualizado.stock) || 0;
+                                exCambio.cantidad = Math.max(Number(exCambio.cantidad) || 0, cantObjetivo);
+                            } else {
+                                this.agregarItemCambio('lleva', prodActualizado, cantObjetivo, true);
+                            }
+                            this.modalRecuento = false;
+                            this.productoSinStock = null;
+                            this.recuentoDestino = 'venta';
+                            this.cambioLlevaQuery = '';
+                            this.cambioLlevaSugerencias = [];
+                            this.$nextTick(() => {
+                                if (this.$refs.cambioLlevaInput) {
+                                    this.$refs.cambioLlevaInput.focus();
+                                }
+                            });
+                        } else {
+                            // Cantidad requerida a agregar a la factura
+                            let cantAAgregar = 1;
+                            if (this.productoSinStock.cantDeseada) {
+                                let yaEnCarrito = this.items.find(it => it.id_producto === prodActualizado.id)?.cantidad || 0;
+                                cantAAgregar = Math.max(1, this.productoSinStock.cantDeseada - yaEnCarrito);
+                            }
 
-                        this.modalRecuento = false;
-                        this.productoSinStock = null;
-                        this.barcodeQuery = '';
-                        this.sugerenciasProductos = [];
-                        this.focusBarcode();
+                            this.agregarItem(prodActualizado, cantAAgregar);
+
+                            this.modalRecuento = false;
+                            this.productoSinStock = null;
+                            this.recuentoDestino = 'venta';
+                            this.barcodeQuery = '';
+                            this.sugerenciasProductos = [];
+                            this.focusBarcode();
+                        }
 
                     } catch (e) {
                         console.error('Error al registrar recuento:', e);
@@ -4139,13 +4387,17 @@
                     this.creditoAutorizado = false;
                     this.autorizadoPorVendedor = false;
 
-                    if (this.esTrelew) {
+                    if (this.esTrelew && !this.esCambioDirecto) {
                         this.medioPago = 'credito_personal';
                         this.focusMontoGenerico();
                     }
 
                     await this.consultarInfoCredito(cli.id);
+                    this.normalizarOpcionesCambioSegunCliente();
 
+                    if (this.esCambioDirecto) {
+                        return;
+                    }
                     if (this.esTrelew && this.items.length === 0) {
                         this.focusMontoGenerico();
                     } else if (!this.esTrelew) {
@@ -4162,7 +4414,10 @@
                     if (!this.esTrelew && this.esCredito) {
                         this.medioPago = 'efectivo';
                     }
-                    this.focusInicialSegunModo();
+                    this.normalizarOpcionesCambioSegunCliente();
+                    if (!this.esCambioDirecto) {
+                        this.focusInicialSegunModo();
+                    }
                 },
 
                 seleccionarCuotaPlan(n) {
@@ -4785,7 +5040,12 @@
                             enviar_email_url: data.enviar_email_url || null,
                             redirect_url: data.redirect_url,
                             id_credito: data.id_credito || null,
-                            pagare_url: data.pagare_url || null
+                            pagare_url: data.pagare_url || null,
+                            comprobante_vinculado_id: data.comprobante_vinculado_id || null,
+                            comprobante_vinculado_numero: data.comprobante_vinculado_numero || null,
+                            comprobante_vinculado_label: data.comprobante_vinculado_label || null,
+                            comprobante_vinculado_url: data.comprobante_vinculado_url || null,
+                            comprobante_vinculado_imprimir_url: data.comprobante_vinculado_imprimir_url || null
                         };
                         this.emailFacturaDestino = (data.cliente_email || this.clienteSeleccionado?.email || '').trim();
                         this.emailFacturaEstadoMsg = '';

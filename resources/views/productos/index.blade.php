@@ -18,6 +18,160 @@
             const targetUrl = this.etiquetaUrl + '?cantidad=' + this.etiquetaCantidad + '&motivo=' + encodeURIComponent(this.etiquetaMotivo) + '&autoprint=1';
             window.open(targetUrl, '_blank');
             this.modalEtiquetas = false;
+        },
+
+        // Modal: Ajustar Stock por Recuento Físico
+        modalRecuento: false,
+        recuentoProductoId: null,
+        recuentoUrl: '',
+        recuentoCodigo: '',
+        recuentoDesc: '',
+        recuentoSucursalId: {{ (int) ($metricas['sucursal_id_filtrada'] ?? $metricas['sucursal_activa']?->id ?? $sucursales->first()?->id ?? 1) }},
+        recuentoStocksMap: {},
+        recuentoModo: 'fijar',
+        recuentoCantidad: 0,
+        recuentoMotivo: 'Recuento físico de inventario en salón',
+        recuentoProcesando: false,
+        recuentoError: '',
+        get recuentoStockActual() {
+            return Number(this.recuentoStocksMap[String(this.recuentoSucursalId)] ?? 0);
+        },
+        get recuentoStockResultante() {
+            let act = this.recuentoStockActual;
+            let val = Number(this.recuentoCantidad);
+            if (isNaN(val)) return act;
+            if (this.recuentoModo === 'fijar') return Math.max(0, val);
+            if (this.recuentoModo === 'sumar') return act + Math.max(0, val);
+            return act - Math.max(0, val);
+        },
+        get recuentoDiferencia() {
+            return Math.round((this.recuentoStockResultante - this.recuentoStockActual) * 100) / 100;
+        },
+        abrirModalRecuento(prodId, url, cod, desc, stocksMap) {
+            this.recuentoProductoId = prodId;
+            this.recuentoUrl = url;
+            this.recuentoCodigo = cod;
+            this.recuentoDesc = desc;
+            this.recuentoStocksMap = stocksMap || {};
+            this.recuentoSucursalId = {{ (int) ($metricas['sucursal_id_filtrada'] ?? $metricas['sucursal_activa']?->id ?? $sucursales->first()?->id ?? 1) }};
+            this.recuentoModo = 'fijar';
+            this.recuentoCantidad = this.recuentoStockActual;
+            this.recuentoMotivo = 'Recuento físico de inventario en salón';
+            this.recuentoError = '';
+            this.recuentoProcesando = false;
+            this.modalRecuento = true;
+        },
+        cambiarModoRecuento(modo) {
+            this.recuentoModo = modo;
+            this.recuentoError = '';
+            if (modo === 'fijar') {
+                this.recuentoCantidad = this.recuentoStockActual;
+            } else {
+                this.recuentoCantidad = 1;
+            }
+        },
+        async confirmarRecuentoStock() {
+            if (this.recuentoProcesando || !this.recuentoUrl) return;
+            this.recuentoError = '';
+            if (this.recuentoModo === 'fijar' && Math.abs(this.recuentoDiferencia) < 0.001) {
+                this.recuentoError = 'El stock contado coincide con el stock actual en sistema. Modifique la cantidad para registrar un ajuste.';
+                return;
+            }
+            if ((this.recuentoModo === 'sumar' || this.recuentoModo === 'restar') && (Number(this.recuentoCantidad) || 0) <= 0) {
+                this.recuentoError = 'Ingrese una cantidad mayor a cero.';
+                return;
+            }
+            this.recuentoProcesando = true;
+            try {
+                const res = await fetch(this.recuentoUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                    },
+                    body: JSON.stringify({
+                        sucursal_id: this.recuentoSucursalId,
+                        modo: this.recuentoModo,
+                        cantidad: Number(this.recuentoCantidad) || 0,
+                        motivo: this.recuentoMotivo || 'Recuento físico de inventario en salón'
+                    })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    this.recuentoError = data.error || data.message || 'No se pudo registrar el recuento.';
+                    this.recuentoProcesando = false;
+                    return;
+                }
+                this.modalRecuento = false;
+                window.location.reload();
+            } catch (e) {
+                this.recuentoError = 'Error de conexión al registrar el recuento.';
+                this.recuentoProcesando = false;
+            }
+        },
+
+        // Modal: Historial de Movimientos del Producto
+        modalHistorial: false,
+        historialProductoId: null,
+        historialUrl: '',
+        historialRecuentoUrl: '',
+        historialCodigo: '',
+        historialDesc: '',
+        historialSucursalFiltro: '',
+        historialTipoFiltro: 'all',
+        historialCargando: false,
+        historialError: '',
+        historialData: null,
+        abrirModalHistorial(prodId, url, recuentoUrl, cod, desc) {
+            this.historialProductoId = prodId;
+            this.historialUrl = url;
+            this.historialRecuentoUrl = recuentoUrl;
+            this.historialCodigo = cod;
+            this.historialDesc = desc;
+            this.historialSucursalFiltro = '';
+            this.historialTipoFiltro = 'all';
+            this.historialError = '';
+            this.historialData = null;
+            this.modalHistorial = true;
+            this.cargarHistorialProducto();
+        },
+        async cargarHistorialProducto() {
+            if (!this.historialUrl) return;
+            this.historialCargando = true;
+            this.historialError = '';
+            try {
+                const params = new URLSearchParams();
+                if (this.historialSucursalFiltro) params.set('sucursal_id', this.historialSucursalFiltro);
+                if (this.historialTipoFiltro && this.historialTipoFiltro !== 'all') params.set('tipo', this.historialTipoFiltro);
+                const fullUrl = this.historialUrl + (params.toString() ? ('?' + params.toString()) : '');
+                const res = await fetch(fullUrl, { headers: { 'Accept': 'application/json' } });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    this.historialError = data.error || 'No se pudo cargar el historial de movimientos.';
+                    return;
+                }
+                this.historialData = data;
+            } catch (e) {
+                this.historialError = 'Error de conexión al consultar los movimientos.';
+            } finally {
+                this.historialCargando = false;
+            }
+        },
+        abrirRecuentoDesdeHistorial() {
+            if (!this.historialData || !this.historialData.producto) return;
+            const stocksMap = {};
+            (this.historialData.producto.stocks_por_sucursal || []).forEach(s => {
+                stocksMap[String(s.sucursal_id)] = Number(s.stock) || 0;
+            });
+            this.modalHistorial = false;
+            this.abrirModalRecuento(
+                this.historialProductoId,
+                this.historialRecuentoUrl,
+                this.historialCodigo,
+                this.historialDesc,
+                stocksMap
+            );
         }
     }">
     {{-- Encabezado Principal y Acciones --}}
@@ -645,7 +799,28 @@
                                 </x-context-menu.group>
 
                                 <x-context-menu.group label="Operaciones de Stock">
-                                    <x-context-menu.item href="{{ route('productos.show', $producto->id) }}" icon="document" color="blue">
+                                    @if($producto->controla_stock)
+                                        @php
+                                            $stocksMapJs = $sucursales->mapWithKeys(function ($s) use ($producto) {
+                                                return [(string) $s->id => (float) ($producto->stocks->firstWhere('sucursal_id', $s->id)?->stock ?? 0)];
+                                            })->all();
+                                        @endphp
+                                        <x-context-menu.item
+                                            icon="plus"
+                                            color="emerald"
+                                            @click.stop="closeMenu(); abrirModalRecuento({{ $producto->id }}, '{{ route('productos.recuento', $producto->id) }}', {{ Js::from($producto->codigo) }}, {{ Js::from($producto->descripcion) }}, {{ Js::from($stocksMapJs) }})">
+                                            Ajustar Stock por Recuento
+                                        </x-context-menu.item>
+                                    @endif
+
+                                    <x-context-menu.item
+                                        icon="history"
+                                        color="blue"
+                                        @click.stop="closeMenu(); abrirModalHistorial({{ $producto->id }}, '{{ route('productos.historial-movimientos', $producto->id) }}', '{{ route('productos.recuento', $producto->id) }}', {{ Js::from($producto->codigo) }}, {{ Js::from($producto->descripcion) }})">
+                                        Ver Historial de Movimientos
+                                    </x-context-menu.item>
+
+                                    <x-context-menu.item href="{{ route('productos.show', $producto->id) }}" icon="document" color="slate">
                                         Ver Ficha y Stock Multi-Sede
                                     </x-context-menu.item>
 
@@ -1008,6 +1183,271 @@
                         <span>Reimprimir <span x-text="etiquetaCantidad"></span> <span x-text="etiquetaCantidad == 1 ? 'Etiqueta' : 'Etiquetas'"></span> (Sin alterar stock)</span>
                     </button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- MODAL FLOTANTE: AJUSTAR STOCK POR RECUENTO FÍSICO --}}
+    <div x-show="modalRecuento" style="display: none;"
+         class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-xs"
+         @keydown.escape.window="modalRecuento = false">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-lg w-full p-5 border border-slate-200 dark:border-slate-700 space-y-4"
+             @click.outside="modalRecuento = false">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-700">
+                <div>
+                    <h3 class="font-black text-sm text-emerald-700 dark:text-emerald-300 uppercase flex items-center gap-1.5">
+                        <span>⚖️ Ajustar Stock por Recuento Físico</span>
+                    </h3>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Registra la diferencia real contada en salón con movimiento auditado de recuento.
+                    </p>
+                </div>
+                <button type="button" @click="modalRecuento = false" class="text-slate-400 hover:text-slate-600 text-lg cursor-pointer">&times;</button>
+            </div>
+
+            {{-- Info Producto --}}
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-xs space-y-1">
+                <div class="font-black text-slate-900 dark:text-white uppercase" x-text="recuentoDesc"></div>
+                <div class="font-mono text-[11px] text-blue-600 dark:text-blue-400 font-bold" x-text="'Código: ' + recuentoCodigo"></div>
+            </div>
+
+            {{-- Selector de Sucursal --}}
+            <div>
+                <label class="block text-[11px] font-black uppercase text-slate-600 dark:text-slate-300 mb-1">Sucursal a ajustar</label>
+                <select x-model.number="recuentoSucursalId"
+                        @change="if (recuentoModo === 'fijar') recuentoCantidad = recuentoStockActual; recuentoError = '';"
+                        class="w-full text-xs font-bold py-2 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                    @foreach($sucursales as $suc)
+                        <option value="{{ $suc->id }}">
+                            {{ $suc->nombre }} ({{ $suc->codigo_sucursal ?? '-' }})
+                        </option>
+                    @endforeach
+                </select>
+                <div class="mt-1.5 flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700">
+                    <span class="font-bold text-slate-600 dark:text-slate-300">Stock actual en sistema:</span>
+                    <span class="font-mono font-black text-sm" :class="recuentoStockActual <= 0 ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-400'" x-text="recuentoStockActual + ' unid.'"></span>
+                </div>
+            </div>
+
+            {{-- Modo de Recuento --}}
+            <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+                <button type="button" @click="cambiarModoRecuento('fijar')"
+                        :class="recuentoModo === 'fijar' ? 'bg-emerald-600 text-white font-black shadow-xs' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold'"
+                        class="py-1.5 px-2 rounded-lg transition cursor-pointer">
+                    Fijar Stock Real
+                </button>
+                <button type="button" @click="cambiarModoRecuento('sumar')"
+                        :class="recuentoModo === 'sumar' ? 'bg-blue-600 text-white font-black shadow-xs' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold'"
+                        class="py-1.5 px-2 rounded-lg transition cursor-pointer">
+                    Sumar (+)
+                </button>
+                <button type="button" @click="cambiarModoRecuento('restar')"
+                        :class="recuentoModo === 'restar' ? 'bg-rose-600 text-white font-black shadow-xs' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold'"
+                        class="py-1.5 px-2 rounded-lg transition cursor-pointer">
+                    Descontar (-)
+                </button>
+            </div>
+
+            {{-- Cantidad --}}
+            <div class="space-y-2">
+                <label class="block text-[11px] font-black uppercase text-slate-700 dark:text-slate-300"
+                       x-text="recuentoModo === 'fijar' ? 'Stock físico contado en salón:' : (recuentoModo === 'sumar' ? 'Unidades a ingresar por recuento:' : 'Unidades a descontar por recuento:')"></label>
+                <div class="flex items-center gap-2">
+                    <button type="button" @click="recuentoCantidad = Math.max(0, (Number(recuentoCantidad) || 0) - 1)"
+                            class="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 font-black text-slate-700 dark:text-slate-200 hover:bg-slate-200 cursor-pointer">-</button>
+                    <input type="number" min="0" step="1" x-model.number="recuentoCantidad"
+                           @keydown.enter.prevent="confirmarRecuentoStock()"
+                           class="w-28 text-center font-mono font-black text-base py-1.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                    <button type="button" @click="recuentoCantidad = (Number(recuentoCantidad) || 0) + 1"
+                            class="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 font-black text-slate-700 dark:text-slate-200 hover:bg-slate-200 cursor-pointer">+</button>
+                    <div class="flex-1 text-right text-xs font-mono">
+                        <span class="block text-[10px] uppercase font-sans font-bold text-slate-500">Movimiento resultante:</span>
+                        <span class="font-black"
+                              :class="recuentoDiferencia > 0 ? 'text-emerald-600' : (recuentoDiferencia < 0 ? 'text-rose-600' : 'text-slate-400')"
+                              x-text="(recuentoDiferencia > 0 ? '+' : '') + recuentoDiferencia + ' unid. (' + recuentoStockActual + ' → ' + recuentoStockResultante + ')'"></span>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Motivo --}}
+            <div>
+                <label class="block text-[11px] font-black uppercase text-slate-600 dark:text-slate-300 mb-1">Motivo del Recuento</label>
+                <input type="text" x-model="recuentoMotivo"
+                       placeholder="Ej: Recuento físico en salón / mercadería sin cargar..."
+                       class="w-full text-xs py-1.5 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+            </div>
+
+            <div x-show="recuentoError" x-cloak class="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold" x-text="recuentoError"></div>
+
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-700">
+                <button type="button" @click="modalRecuento = false"
+                        class="px-3.5 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 rounded-xl uppercase cursor-pointer">
+                    Cancelar
+                </button>
+                <button type="button" @click="confirmarRecuentoStock()" :disabled="recuentoProcesando"
+                        class="px-4 py-2 text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl shadow uppercase cursor-pointer">
+                    <span x-show="!recuentoProcesando">✓ Confirmar Recuento</span>
+                    <span x-show="recuentoProcesando" x-cloak>Guardando...</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    {{-- MODAL FLOTANTE: HISTORIAL COMPLETO DE MOVIMIENTOS DEL PRODUCTO --}}
+    <div x-show="modalHistorial" style="display: none;"
+         class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 backdrop-blur-xs"
+         @keydown.escape.window="modalHistorial = false">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-5xl w-full border border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col max-h-[90vh]"
+             @click.outside="modalHistorial = false">
+            {{-- Header --}}
+            <div class="px-5 py-3.5 bg-slate-50 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h3 class="font-black text-sm text-slate-900 dark:text-white uppercase flex items-center gap-2">
+                        <span>📊 Historial de Movimientos</span>
+                        <span class="font-mono text-xs px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300" x-text="historialCodigo"></span>
+                    </h3>
+                    <p class="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mt-0.5" x-text="historialDesc"></p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" x-show="historialData && historialData.producto && historialData.producto.controla_stock"
+                            @click="abrirRecuentoDesdeHistorial()"
+                            class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] uppercase cursor-pointer">
+                        ⚖️ Ajustar por Recuento
+                    </button>
+                    <a :href="'{{ route('stock.movimientos') }}?producto_id=' + historialProductoId"
+                       class="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-700 dark:text-slate-200 font-bold text-[11px] uppercase">
+                        Auditoría Completa →
+                    </a>
+                    <button type="button" @click="modalHistorial = false" class="text-slate-400 hover:text-slate-600 text-xl px-1 cursor-pointer">&times;</button>
+                </div>
+            </div>
+
+            {{-- Resumen de Stock + KPIs + Filtros --}}
+            <div class="px-5 py-3 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 space-y-2.5">
+                <template x-if="historialData">
+                    <div class="space-y-2">
+                        {{-- Stock actual por sede + resumen --}}
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="text-[10px] font-black uppercase text-slate-400 mr-1">Stock actual:</span>
+                                <template x-for="st in historialData.producto.stocks_por_sucursal" :key="'hst-' + st.sucursal_id">
+                                    <span class="px-2 py-0.5 rounded-md font-mono text-[11px] font-bold border"
+                                          :class="st.stock > 0 ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' : 'bg-slate-100 dark:bg-slate-900 text-slate-500 border-slate-200 dark:border-slate-700'"
+                                          x-text="(st.codigo || st.nombre) + ': ' + st.stock + ' un.'"></span>
+                                </template>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                                <span class="px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 font-bold" x-text="'Vendidas: ' + historialData.resumen.total_vendido"></span>
+                                <span class="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-bold" x-text="'Ingresadas: +' + historialData.resumen.total_ingresado"></span>
+                                <span class="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold" x-text="'Recuentos: ' + historialData.resumen.total_recuentos"></span>
+                                <span class="px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 font-bold" x-text="'Devoluciones: ' + historialData.resumen.total_devoluciones"></span>
+                            </div>
+                        </div>
+
+                        {{-- Filtros del historial --}}
+                        <div class="flex flex-wrap items-center gap-2 text-xs">
+                            <select x-model="historialSucursalFiltro" @change="cargarHistorialProducto()"
+                                    class="text-xs font-bold py-1 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white">
+                                <option value="">Todas las sucursales</option>
+                                @foreach($sucursales as $suc)
+                                    <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
+                                @endforeach
+                            </select>
+
+                            <div class="flex flex-wrap items-center gap-1">
+                                <button type="button" @click="historialTipoFiltro = 'all'; cargarHistorialProducto()"
+                                        :class="historialTipoFiltro === 'all' ? 'bg-slate-800 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200'"
+                                        class="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer">Todos</button>
+                                <button type="button" @click="historialTipoFiltro = 'venta'; cargarHistorialProducto()"
+                                        :class="historialTipoFiltro === 'venta' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'"
+                                        class="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer">Ventas</button>
+                                <button type="button" @click="historialTipoFiltro = 'ingreso'; cargarHistorialProducto()"
+                                        :class="historialTipoFiltro === 'ingreso' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'"
+                                        class="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer">Ingresos</button>
+                                <button type="button" @click="historialTipoFiltro = 'correccion'; cargarHistorialProducto()"
+                                        :class="historialTipoFiltro === 'correccion' ? 'bg-amber-600 text-white' : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'"
+                                        class="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer">Recuentos</button>
+                                <button type="button" @click="historialTipoFiltro = 'devolucion'; cargarHistorialProducto()"
+                                        :class="historialTipoFiltro === 'devolucion' ? 'bg-teal-600 text-white' : 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300'"
+                                        class="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer">Devoluciones</button>
+                                <button type="button" @click="historialTipoFiltro = 'traslado'; cargarHistorialProducto()"
+                                        :class="historialTipoFiltro === 'traslado' ? 'bg-blue-600 text-white' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'"
+                                        class="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer">Traslados</button>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            {{-- Tabla scrolleable --}}
+            <div class="overflow-y-auto flex-1">
+                <div x-show="historialCargando" class="py-12 text-center text-xs font-bold text-slate-500">
+                    ⏳ Cargando historial de movimientos...
+                </div>
+
+                <div x-show="historialError && !historialCargando" x-cloak class="p-6 text-center text-xs font-bold text-rose-600" x-text="historialError"></div>
+
+                <template x-if="!historialCargando && historialData">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead class="sticky top-0 bg-slate-100 dark:bg-slate-900 text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
+                            <tr>
+                                <th class="py-2 px-3">Fecha / Hora</th>
+                                <th class="py-2 px-3">Sucursal</th>
+                                <th class="py-2 px-3">Operación</th>
+                                <th class="py-2 px-3 text-right">Cant.</th>
+                                <th class="py-2 px-3 text-right">Stock Ant → Nue</th>
+                                <th class="py-2 px-3">Factura / Comprobante</th>
+                                <th class="py-2 px-3">Detalle / Motivo</th>
+                                <th class="py-2 px-3">Usuario</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 dark:divide-slate-700/60">
+                            <template x-for="m in historialData.movimientos" :key="m.id">
+                                <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/40">
+                                    <td class="py-2 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap" x-text="m.fecha"></td>
+                                    <td class="py-2 px-3 font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap" x-text="m.sucursal"></td>
+                                    <td class="py-2 px-3 whitespace-nowrap">
+                                        <span class="inline-flex px-1.5 py-0.5 rounded text-[9px] font-black uppercase"
+                                              :class="{
+                                                  'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300': m.categoria === 'venta',
+                                                  'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300': m.categoria === 'ingreso',
+                                                  'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300': m.categoria === 'correccion',
+                                                  'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300': m.categoria === 'devolucion',
+                                                  'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300': m.categoria === 'traslado',
+                                                  'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300': m.categoria === 'baja',
+                                                  'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200': m.categoria === 'otro'
+                                              }"
+                                              x-text="m.label"></span>
+                                    </td>
+                                    <td class="py-2 px-3 text-right font-mono font-black tabular-nums whitespace-nowrap"
+                                        :class="m.cantidad < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'"
+                                        x-text="(m.cantidad > 0 ? '+' : '') + m.cantidad"></td>
+                                    <td class="py-2 px-3 text-right font-mono text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                                        x-text="m.stock_nuevo !== null ? (m.stock_anterior + ' → ' + m.stock_nuevo) : '—'"></td>
+                                    <td class="py-2 px-3 font-mono whitespace-nowrap">
+                                        <template x-if="m.comprobante_url">
+                                            <a :href="m.comprobante_url" target="_blank"
+                                               class="font-black text-indigo-600 dark:text-indigo-400 hover:underline"
+                                               x-text="m.comprobante"></a>
+                                        </template>
+                                        <template x-if="!m.comprobante_url">
+                                            <span class="font-bold text-slate-700 dark:text-slate-300" x-text="m.comprobante"></span>
+                                        </template>
+                                    </td>
+                                    <td class="py-2 px-3 text-[11px] text-slate-600 dark:text-slate-300 max-w-xs truncate" :title="m.detalle" x-text="m.detalle"></td>
+                                    <td class="py-2 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap" x-text="m.usuario"></td>
+                                </tr>
+                            </template>
+                            <template x-if="historialData.movimientos.length === 0">
+                                <tr>
+                                    <td colspan="8" class="py-10 text-center text-slate-400 italic">
+                                        No hay movimientos registrados para este artículo con el filtro seleccionado.
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </template>
             </div>
         </div>
     </div>

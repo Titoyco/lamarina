@@ -10,6 +10,8 @@ use App\Models\ProductoCategoria;
 use App\Models\ProductoSubcategoria;
 use App\Models\Proveedor;
 use App\Models\Sucursal;
+use App\Models\Venta;
+use App\Models\VentaItem;
 use Illuminate\Support\Facades\Auth;
 use Exception;
 
@@ -915,7 +917,8 @@ class ProductoController extends Controller
         $movimientos = ProductoMovimiento::with(['sucursal', 'usuario', 'sucursalOrigen', 'sucursalDestino'])
                                          ->where('producto_id', $producto->id)
                                          ->latest('created_at')
-                                         ->take(25)
+                                         ->latest('id')
+                                         ->take(50)
                                          ->get();
 
         return view('productos.show', compact('producto', 'stocksPorSucursal', 'movimientos', 'sucursales'));
@@ -1057,6 +1060,302 @@ class ProductoController extends Controller
         } catch (Exception $e) {
             return back()->with('error', "Error al ajustar stock: " . $e->getMessage());
         }
+    }
+
+    /**
+     * API JSON / Form: Ajuste rápido de stock por recuento físico desde el módulo de Stock.
+     * Soporta fijar stock real contado (modo='fijar'), sumar (+N) o restar (-N).
+     */
+    public function recuentoStock(Request $request, Producto $producto)
+    {
+        if (!$producto->controla_stock) {
+            $msg = "El artículo '{$producto->descripcion}' no controla stock físico y no admite recuentos.";
+            return $request->wantsJson() ? response()->json(['success' => false, 'error' => $msg], 422) : back()->with('error', $msg);
+        }
+
+        $validated = $request->validate([
+            'sucursal_id' => 'required|exists:sucursales,id',
+            'modo'        => 'nullable|in:fijar,sumar,restar',
+            'cantidad'    => 'required|numeric|min:0',
+            'motivo'      => 'nullable|string|max:255',
+        ]);
+
+        $sucursalId = (int) $validated['sucursal_id'];
+        $sucursal = Sucursal::findOrFail($sucursalId);
+        $modo = $validated['modo'] ?? 'fijar';
+        $valorIngresado = round((float) $validated['cantidad'], 2);
+
+        $stockRow = ProductoStock::firstOrCreate(
+            ['producto_id' => $producto->id, 'sucursal_id' => $sucursalId],
+            ['stock' => 0, 'stock_minimo' => $producto->stock_minimo ?? 0, 'precio_venta' => $producto->precio_venta]
+        );
+        $stockActual = round((float) $stockRow->stock, 2);
+
+        if ($modo === 'fijar') {
+            $delta = round($valorIngresado - $stockActual, 2);
+            if (abs($delta) < 0.001) {
+                $msg = "El stock contado ({$valorIngresado}) coincide con el stock actual en {$sucursal->nombre}. No hay diferencia para ajustar.";
+                return $request->wantsJson() ? response()->json(['success' => false, 'error' => $msg], 422) : back()->with('error', $msg);
+            }
+        } elseif ($modo === 'sumar') {
+            if ($valorIngresado <= 0) {
+                $msg = 'Ingrese una cantidad mayor a cero para sumar al stock.';
+                return $request->wantsJson() ? response()->json(['success' => false, 'error' => $msg], 422) : back()->with('error', $msg);
+            }
+            $delta = $valorIngresado;
+        } else {
+            if ($valorIngresado <= 0) {
+                $msg = 'Ingrese una cantidad mayor a cero para descontar del stock.';
+                return $request->wantsJson() ? response()->json(['success' => false, 'error' => $msg], 422) : back()->with('error', $msg);
+            }
+            if (($stockActual - $valorIngresado) < -0.001) {
+                $msg = "No se puede descontar {$valorIngresado} unid. porque el stock actual en {$sucursal->nombre} es {$stockActual}.";
+                return $request->wantsJson() ? response()->json(['success' => false, 'error' => $msg], 422) : back()->with('error', $msg);
+            }
+            $delta = -$valorIngresado;
+        }
+
+        $stockNuevoEsperado = round($stockActual + $delta, 2);
+        $motivo = trim((string) ($validated['motivo'] ?? '')) ?: 'Recuento físico de inventario en salón';
+        $obs = "Ajuste por recuento en {$sucursal->nombre} ({$stockActual} → {$stockNuevoEsperado})";
+
+        try {
+            $mov = $producto->ajustarStock(
+                $sucursalId,
+                'correccion',
+                $delta,
+                $motivo,
+                Auth::id(),
+                'RECUENTO-STOCK',
+                $obs
+            );
+
+            $producto->update(['fecha_modificacion' => now()]);
+
+            $signo = $delta > 0 ? '+' : '';
+            $msg = "Recuento registrado en {$sucursal->nombre}: {$stockActual} → {$mov->stock_nuevo} ({$signo}{$delta} unid.).";
+
+            if ($request->wantsJson()) {
+                return response()->json([
+                    'success'         => true,
+                    'message'         => $msg,
+                    'sucursal_id'     => $sucursalId,
+                    'sucursal_nombre' => $sucursal->nombre,
+                    'stock_anterior'  => (float) $mov->stock_anterior,
+                    'stock_nuevo'     => (float) $mov->stock_nuevo,
+                    'diferencia'      => (float) $mov->cantidad,
+                ]);
+            }
+
+            return back()->with('success', $msg);
+        } catch (Exception $e) {
+            $err = 'Error al registrar el recuento: ' . $e->getMessage();
+            return $request->wantsJson() ? response()->json(['success' => false, 'error' => $err], 422) : back()->with('error', $err);
+        }
+    }
+
+    /**
+     * API JSON: Historial consolidado de movimientos de un producto
+     * (ventas con enlace a factura, ingresos/remitos, recuentos, devoluciones, traslados y ventas históricas).
+     */
+    public function historialMovimientos(Request $request, Producto $producto)
+    {
+        $sucursalFiltro = $request->filled('sucursal_id') && is_numeric($request->sucursal_id)
+            ? (int) $request->sucursal_id
+            : null;
+        $tipoFiltro = $request->get('tipo', 'all');
+
+        $sucursales = Sucursal::orderBy('id')->get();
+        $stocksRows = ProductoStock::where('producto_id', $producto->id)->get()->keyBy('sucursal_id');
+        $stocksPorSucursal = $sucursales->map(function ($s) use ($stocksRows) {
+            return [
+                'sucursal_id' => $s->id,
+                'nombre'      => $s->nombre,
+                'codigo'      => $s->codigo_sucursal,
+                'stock'       => (float) ($stocksRows->get($s->id)?->stock ?? 0),
+            ];
+        })->values();
+
+        // 1. Movimientos formales registrados en productos_movimientos
+        $movQuery = ProductoMovimiento::with(['sucursal', 'usuario', 'sucursalOrigen', 'sucursalDestino'])
+            ->where('producto_id', $producto->id);
+
+        if ($sucursalFiltro) {
+            $movQuery->where('sucursal_id', $sucursalFiltro);
+        }
+
+        $movs = $movQuery->orderByDesc('created_at')->orderByDesc('id')->limit(200)->get();
+
+        // Precargar Ventas referenciadas para enriquecer con factura, cliente y medio de pago
+        $ventaIdsRef = $movs->where('referencia_type', Venta::class)
+            ->pluck('referencia_id')
+            ->filter()
+            ->unique()
+            ->values();
+        $ventasRefMap = $ventaIdsRef->isNotEmpty()
+            ? Venta::whereIn('id', $ventaIdsRef)->get()->keyBy('id')
+            : collect();
+
+        $eventos = [];
+        $ventaIdsCubiertas = [];
+
+        foreach ($movs as $mov) {
+            $ventaObj = ($mov->referencia_type === Venta::class && $mov->referencia_id)
+                ? $ventasRefMap->get($mov->referencia_id)
+                : null;
+
+            if ($ventaObj) {
+                $ventaIdsCubiertas[$ventaObj->id] = true;
+            }
+
+            $comprobanteUrl = null;
+            if ($ventaObj) {
+                $comprobanteUrl = route('ventas.show', $ventaObj->id);
+            } elseif ($mov->referencia_type === 'App\\Models\\RemitoProveedor' && $mov->referencia_id) {
+                $comprobanteUrl = route('remitos.show', $mov->referencia_id);
+            }
+
+            $categoriaTipo = match ($mov->tipo) {
+                'venta', 'remito'                     => 'venta',
+                'alta', 'ingreso_remito'              => 'ingreso',
+                'correccion'                          => 'correccion',
+                'devolucion', 'anulacion'             => 'devolucion',
+                'traslado_entrada', 'traslado_salida' => 'traslado',
+                'baja'                                => 'baja',
+                default                               => 'otro',
+            };
+
+            $labelTipo = match ($mov->tipo) {
+                'venta'            => 'Venta',
+                'remito'           => 'Remito Salida',
+                'alta'             => 'Ingreso / Alta',
+                'ingreso_remito'   => 'Ingreso Remito Prov.',
+                'correccion'       => 'Recuento / Ajuste',
+                'devolucion'       => 'Devolución / NC',
+                'anulacion'        => 'Anulación Venta',
+                'traslado_entrada' => 'Traslado (Entrada)',
+                'traslado_salida'  => 'Traslado (Salida)',
+                'baja'             => 'Baja / Egreso',
+                default            => ucfirst(str_replace('_', ' ', (string) $mov->tipo)),
+            };
+
+            $detalleExtra = $mov->motivo ?: $mov->observaciones;
+            if ($mov->sucursalOrigen && $mov->sucursalDestino) {
+                $rutaTraslado = "{$mov->sucursalOrigen->nombre} → {$mov->sucursalDestino->nombre}";
+                $detalleExtra = $detalleExtra ? "{$rutaTraslado} • {$detalleExtra}" : $rutaTraslado;
+            }
+            if ($ventaObj) {
+                $cliLabel = $ventaObj->es_consumidor_final ? 'Consumidor Final' : $ventaObj->cliente_nombre;
+                $extraVenta = "{$ventaObj->tipo_comprobante_nombre} • {$cliLabel} • {$ventaObj->medio_pago_formateado}";
+                $detalleExtra = $detalleExtra ? "{$extraVenta} — {$detalleExtra}" : $extraVenta;
+            }
+
+            $ts = $mov->created_at ? $mov->created_at->timestamp : 0;
+
+            $eventos[] = [
+                'id'               => 'mov-' . $mov->id,
+                'fecha_ts'         => $ts,
+                'fecha'            => $mov->created_at ? $mov->created_at->format('d/m/Y H:i') : '-',
+                'sucursal_id'      => $mov->sucursal_id,
+                'sucursal'         => $mov->sucursal?->nombre ?? '-',
+                'sucursal_codigo'  => $mov->sucursal?->codigo_sucursal ?? '',
+                'tipo'             => $mov->tipo,
+                'categoria'        => $categoriaTipo,
+                'label'            => $labelTipo,
+                'cantidad'         => (float) $mov->cantidad,
+                'stock_anterior'   => (float) $mov->stock_anterior,
+                'stock_nuevo'      => (float) $mov->stock_nuevo,
+                'precio_unitario'  => (float) ($mov->precio_venta ?? 0),
+                'comprobante'      => $ventaObj?->comprobante ?? $mov->comprobante ?? '-',
+                'comprobante_url'  => $comprobanteUrl,
+                'detalle'          => $detalleExtra ?: '-',
+                'usuario'          => $mov->usuario?->name ?? $mov->usuario?->username ?? 'Sistema',
+                'origen'           => 'movimiento',
+            ];
+        }
+
+        // 2. Complementar con ventas en venta_items que no tengan movimiento en productos_movimientos (ej. ventas históricas importadas)
+        $ventaItemsQuery = VentaItem::with(['venta.sucursal', 'venta.usuario'])
+            ->where('id_producto', $producto->id)
+            ->whereHas('venta', function ($q) use ($sucursalFiltro) {
+                $q->where('estado', '!=', 'anulada');
+                if ($sucursalFiltro) {
+                    $q->where('id_sucursal', $sucursalFiltro);
+                }
+            });
+
+        if (!empty($ventaIdsCubiertas)) {
+            $ventaItemsQuery->whereNotIn('id_venta', array_keys($ventaIdsCubiertas));
+        }
+
+        $histItems = $ventaItemsQuery->orderByDesc('id')->limit(150)->get();
+
+        foreach ($histItems as $vi) {
+            $v = $vi->venta;
+            if (!$v) {
+                continue;
+            }
+            $esNc = $v->isNotaCredito();
+            $cant = (float) $vi->cantidad;
+            $fecha = $v->fecha ?? $vi->created_at;
+            $cliLabel = $v->es_consumidor_final ? 'Consumidor Final' : $v->cliente_nombre;
+
+            $eventos[] = [
+                'id'               => 'vi-' . $vi->id,
+                'fecha_ts'         => $fecha ? $fecha->timestamp : 0,
+                'fecha'            => $fecha ? $fecha->format('d/m/Y H:i') : '-',
+                'sucursal_id'      => $v->id_sucursal,
+                'sucursal'         => $v->sucursal?->nombre ?? '-',
+                'sucursal_codigo'  => $v->sucursal?->codigo_sucursal ?? '',
+                'tipo'             => $esNc ? 'devolucion' : 'venta',
+                'categoria'        => $esNc ? 'devolucion' : 'venta',
+                'label'            => $esNc ? 'Devolución / NC' : 'Venta (Factura)',
+                'cantidad'         => $esNc ? $cant : -$cant,
+                'stock_anterior'   => null,
+                'stock_nuevo'      => null,
+                'precio_unitario'  => (float) $vi->precio_unitario,
+                'comprobante'      => $v->comprobante ?? ('#' . $v->id),
+                'comprobante_url'  => route('ventas.show', $v->id),
+                'detalle'          => "{$v->tipo_comprobante_nombre} • {$cliLabel} • {$v->medio_pago_formateado}",
+                'usuario'          => $v->usuario?->name ?? 'Sistema',
+                'origen'           => 'venta_item',
+            ];
+        }
+
+        // Orden cronológico descendente (más reciente primero)
+        usort($eventos, fn($a, $b) => $b['fecha_ts'] <=> $a['fecha_ts']);
+
+        // KPIs antes del filtro de tipo
+        $resumen = [
+            'total_vendido'      => round(collect($eventos)->where('categoria', 'venta')->sum(fn($e) => abs($e['cantidad'])), 2),
+            'total_ingresado'    => round(collect($eventos)->where('categoria', 'ingreso')->sum(fn($e) => max(0, $e['cantidad'])), 2),
+            'total_recuentos'    => collect($eventos)->where('categoria', 'correccion')->count(),
+            'neto_recuentos'     => round(collect($eventos)->where('categoria', 'correccion')->sum('cantidad'), 2),
+            'total_devoluciones' => round(collect($eventos)->where('categoria', 'devolucion')->sum(fn($e) => abs($e['cantidad'])), 2),
+            'total_movimientos'  => count($eventos),
+        ];
+
+        if ($tipoFiltro && $tipoFiltro !== 'all') {
+            $eventos = array_values(array_filter($eventos, fn($e) => $e['categoria'] === $tipoFiltro));
+        }
+
+        return response()->json([
+            'success'  => true,
+            'producto' => [
+                'id'                   => $producto->id,
+                'codigo'               => $producto->codigo,
+                'codigo_barra'         => $producto->codigo_barra,
+                'descripcion'          => $producto->descripcion,
+                'precio_venta'         => (float) $producto->precio_venta,
+                'controla_stock'       => (bool) $producto->controla_stock,
+                'fecha_alta'           => $producto->fecha_alta ? $producto->fecha_alta->format('d/m/Y') : ($producto->created_at ? $producto->created_at->format('d/m/Y') : '-'),
+                'fecha_ultima_venta'   => $producto->fecha_ultima_venta ? $producto->fecha_ultima_venta->format('d/m/Y H:i') : null,
+                'fecha_ultima_compra'  => $producto->fecha_ultima_compra ? $producto->fecha_ultima_compra->format('d/m/Y H:i') : null,
+                'stocks_por_sucursal'  => $stocksPorSucursal,
+            ],
+            'resumen'     => $resumen,
+            'movimientos' => $eventos,
+        ]);
     }
 
     /**

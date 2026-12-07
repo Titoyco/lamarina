@@ -8,6 +8,9 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (DB::getDriverName() !== 'mysql') {
+            return;
+        }
         if (Schema::hasTable('clientes') && Schema::hasColumn('clientes', 'estado_banco')) {
             DB::statement('ALTER TABLE `clientes` MODIFY `estado_banco` VARCHAR(30) NULL');
         }

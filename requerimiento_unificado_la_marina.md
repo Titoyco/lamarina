@@ -319,8 +319,8 @@ Requerimiento explícito: *"...un panel de Metricas (estilo powerbi) donde vamos
    - Descargas generadas con cabeceras descriptivas en español, formato numérico estándar y cabecera UTF-8 BOM (`\xEF\xBB\xBF`) para compatibilidad directa con Excel en Windows.
 
 3. **Arquitectura de Navegación y Menú Principal:**
-   - **Barra Superior Horizontal (`layouts/app.blade.php`):** Accesos directos permanentes a: `🛒 POS Mostrador`, `🧾 Ventas`, `💵 Cajas & Turnos`, `👥 Clientes`, `💳 Créditos`, `📦 Stock & Catálogo`, `📄 Compras & Remitos` y `📊 Métricas BI`.
-   - **Panel Principal (Dashboard de Inicio `dashboard.blade.php`):** Cuadrícula integral de accesos con tarjetas para Punto de Venta, Historial de Ventas (`/ventas`), Control de Caja, Catálogo de Stock, Compras y Remitos, Clientes, Créditos, Recibos, Métricas BI (`/metricas`) y Sistema/Auditoría.
+   - **Barra Superior Horizontal (`layouts/app.blade.php`):** Accesos directos permanentes a los 10 módulos principales: `🛒 POS`, `🧾 Comprobantes`, `💵 Cajas`, `👥 Clientes`, `💳 Créditos`, `📑 Recibos`, `📦 Stock`, `📄 Compras`, `📊 Métricas` y `⚙️ Sistema`.
+   - **Panel Principal (Dashboard de Inicio `dashboard.blade.php`):** Cuadrícula integral de accesos con tarjetas para Punto de Venta, Comprobantes (`/ventas`), Control de Caja, Catálogo de Stock, Compras y Remitos, Clientes, Créditos, Recibos, Métricas BI (`/metricas`) y Sistema/Auditoría (incluyendo Envíos Bancarios `/bancos/envios`).
 
 ---
 
