@@ -396,7 +396,7 @@
             <div class="p-4 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
                 <div>
                     <h3 class="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-2">
-                        <span>🛒 Ventas Registradas en el Turno</span>
+                        <span>🧾 Comprobantes Registrados en el Turno</span>
                         <span class="text-xs bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded-full font-mono">
                             {{ $ventas->total() }}
                         </span>
@@ -433,16 +433,24 @@
                                 <td class="py-2.5 px-4 text-slate-700 dark:text-slate-300">
                                     @if($v->cliente)
                                         <a href="{{ route('clientes.show', $v->cliente->id) }}" class="font-bold hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline">
-                                            {{ $v->cliente->nombre }}
+                                            {{ $v->cliente->nombre }} ↗
                                         </a>
                                     @else
                                         {{ $v->nombre_cliente_ocasional ?? 'Consumidor Final' }}
                                     @endif
                                 </td>
                                 <td class="py-2.5 px-4">
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200">
-                                        {{ $v->medioPago?->icono ?: '💳' }} {{ $v->medioPago?->nombre ?: str_replace('_', ' ', $v->medio_pago) }}
-                                    </span>
+                                    @if(in_array($v->medio_pago, ['credito_personal', 'cuenta_corriente', 'saldo_a_favor'], true) && $v->id_cliente)
+                                        <a href="{{ route('clientes.estado-cuenta', $v->id_cliente) }}"
+                                           title="Ver Estado de Cuenta del cliente"
+                                           class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-900/70 text-indigo-800 dark:text-indigo-200 transition">
+                                            {{ $v->medioPago?->icono ?: '📄' }} {{ $v->medioPago?->nombre ?: str_replace('_', ' ', $v->medio_pago) }} ↗
+                                        </a>
+                                    @else
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200">
+                                            {{ $v->medioPago?->icono ?: '💳' }} {{ $v->medioPago?->nombre ?: str_replace('_', ' ', $v->medio_pago) }}
+                                        </span>
+                                    @endif
                                 </td>
                                 <td class="py-2.5 px-4 text-center">
                                     <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase {{ $v->estado === 'completada' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-rose-100 text-rose-800' }}">

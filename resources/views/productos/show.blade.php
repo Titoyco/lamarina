@@ -353,7 +353,17 @@
                                     {{ (float)$mov->stock_nuevo }}
                                 </td>
                                 <td class="py-2 px-3 text-slate-600 dark:text-slate-400">
-                                    <span class="font-bold font-mono text-slate-800 dark:text-slate-200">{{ $mov->comprobante ?? '-' }}</span>
+                                    @if($mov->referencia_type === 'App\Models\Venta' && $mov->referencia_id)
+                                        <a href="{{ route('ventas.show', $mov->referencia_id) }}" class="font-bold font-mono text-indigo-700 dark:text-indigo-400 hover:underline">
+                                            {{ $mov->comprobante ?? ('Comprobante #' . $mov->referencia_id) }} ↗
+                                        </a>
+                                    @elseif($mov->referencia_type === 'App\Models\RemitoProveedor' && $mov->referencia_id)
+                                        <a href="{{ route('remitos.show', $mov->referencia_id) }}" class="font-bold font-mono text-blue-700 dark:text-blue-400 hover:underline">
+                                            {{ $mov->comprobante ?? ('Remito #' . $mov->referencia_id) }} ↗
+                                        </a>
+                                    @else
+                                        <span class="font-bold font-mono text-slate-800 dark:text-slate-200">{{ $mov->comprobante ?? '-' }}</span>
+                                    @endif
                                     @if($mov->motivo)
                                         <span class="text-[10px] text-slate-400 block truncate max-w-xs">{{ $mov->motivo }}</span>
                                     @endif

@@ -4,7 +4,7 @@
         <!-- Header Superior del POS -->
         <div class="flex items-center justify-between py-2 border-b border-slate-200 dark:border-slate-800 mb-3">
             <div class="flex items-center space-x-3">
-                <a href="{{ route('ventas.index') }}" title="Volver al Historial de Ventas"
+                <a href="{{ route('ventas.index') }}" title="Volver a Comprobantes"
                    class="bg-white dark:bg-slate-800 p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-xs">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -39,7 +39,7 @@
                 </button>
                 <a href="{{ route('ventas.index') }}" 
                    class="bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-bold text-xs py-1.5 px-3 rounded-lg transition flex items-center gap-1 uppercase">
-                    <span>Historial Ventas</span>
+                    <span>🧾 Comprobantes</span>
                 </a>
             </div>
         </div>
@@ -1452,7 +1452,7 @@
                                 </div>
                             </div>
                             <p class="text-[11px] text-purple-800 dark:text-purple-200 pt-1">
-                                ✓ No descuenta stock ni registra ingreso en caja. Quedará guardado en <strong>Ventas</strong> para facturar total o parcialmente manteniendo estos precios.
+                                ✓ No descuenta stock ni registra ingreso en caja. Quedará guardado en <strong>Comprobantes</strong> para facturar total o parcialmente manteniendo estos precios.
                             </p>
                         </div>
 

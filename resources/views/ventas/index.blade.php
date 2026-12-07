@@ -10,13 +10,13 @@
                 </div>
                 <div>
                     <h1 class="text-xl font-black text-slate-800 dark:text-white tracking-tight uppercase flex items-center space-x-2">
-                        <span>Historial de Ventas & Facturación</span>
+                        <span>Comprobantes</span>
                         <span class="text-[10px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/40 px-2 py-0.5 rounded border border-indigo-200 dark:border-indigo-800 uppercase">
                             Terminal: {{ $sucursalActiva->nombre ?? 'N/A' }}
                         </span>
                     </h1>
                     <p class="text-xs text-slate-500 dark:text-slate-400">
-                        Registro de facturas emitidas, movimientos de mercadería y créditos automáticos.
+                        Facturas, remitos, presupuestos, devoluciones, notas de crédito y créditos personales asociados.
                     </p>
                 </div>
             </div>
@@ -24,14 +24,14 @@
             <div class="flex flex-wrap items-center gap-2">
                 <a href="{{ request('tipo_comprobante') === 'PRESUPUESTO' ? route('ventas.index') : route('ventas.index', ['tipo_comprobante' => 'PRESUPUESTO']) }}"
                    class="{{ request('tipo_comprobante') === 'PRESUPUESTO' ? 'bg-purple-700 text-white' : 'bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-700' }} font-bold text-xs py-2 px-3 rounded-lg shadow-xs transition flex items-center space-x-1.5 uppercase">
-                    <span>📋 {{ request('tipo_comprobante') === 'PRESUPUESTO' ? 'Ver Todas las Ventas' : 'Presupuestos' }}</span>
+                    <span>📋 {{ request('tipo_comprobante') === 'PRESUPUESTO' ? 'Ver Todos los Comprobantes' : 'Presupuestos' }}</span>
                 </a>
 
                 <a href="{{ route('ventas.create') }}" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 px-4 rounded-lg shadow-sm transition flex items-center space-x-1.5 uppercase">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
                     </svg>
-                    <span>Nueva Venta (POS)</span>
+                    <span>Nuevo Comprobante (POS)</span>
                 </a>
 
                 <a href="{{ route('ventas.index', array_merge(request()->query(), ['export' => 'excel'])) }}" 
@@ -73,9 +73,9 @@
 
             <div class="bg-white dark:bg-slate-800 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 shadow-xs flex items-center justify-between">
                 <div>
-                    <span class="block text-[9px] font-black uppercase text-slate-400 dark:text-slate-500 tracking-wider">Operaciones Filtradas</span>
+                    <span class="block text-[9px] font-black uppercase text-slate-400 dark:text-slate-500 tracking-wider">Comprobantes Filtrados</span>
                     <span class="text-sm font-black text-indigo-600 dark:text-indigo-400 tabular-nums">
-                        {{ number_format($cantidadFiltrada, 0, ',', '.') }} ventas
+                        {{ number_format($cantidadFiltrada, 0, ',', '.') }} comprobantes
                     </span>
                 </div>
                 <div class="w-7 h-7 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 flex items-center justify-center text-xs">
@@ -382,21 +382,48 @@
                                             Consumidor Final
                                         </span>
                                     @else
-                                        <a href="{{ route('clientes.show', $v->id_cliente) }}" class="font-bold text-[11px] text-indigo-700 dark:text-indigo-400 hover:underline block truncate" title="{{ $v->cliente_nombre }}">
-                                            {{ $v->cliente_nombre }}
+                                        <a href="{{ route('clientes.show', $v->id_cliente) }}" class="font-bold text-[11px] text-indigo-700 dark:text-indigo-400 hover:underline block truncate" title="Ver legajo de {{ $v->cliente_nombre }}">
+                                            {{ $v->cliente_nombre }} ↗
                                         </a>
-                                        @if($v->cliente_documento)
-                                            <span class="text-[10px] text-slate-400 font-mono block leading-tight">DNI: {{ $v->cliente_documento }}</span>
-                                        @endif
+                                        <div class="flex items-center gap-1.5 leading-tight">
+                                            @if($v->cliente_documento)
+                                                <span class="text-[10px] text-slate-400 font-mono">DNI: {{ $v->cliente_documento }}</span>
+                                            @endif
+                                            <a href="{{ route('clientes.estado-cuenta', $v->id_cliente) }}"
+                                               class="text-[9px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+                                               title="Ver Estado de Cuenta del cliente">
+                                                📊 Estado Cta
+                                            </a>
+                                        </div>
                                     @endif
                                 </td>
 
                                 {{-- Medio de Pago --}}
                                 <td class="py-1.5 px-2 text-center whitespace-nowrap">
                                     @if($v->medio_pago === 'credito_personal')
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-700">
-                                            📄 Crédito
-                                        </span>
+                                        @if($v->id_cliente)
+                                            <a href="{{ route('clientes.estado-cuenta', $v->id_cliente) }}"
+                                               title="Ver Estado de Cuenta del cliente"
+                                               class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-900/60 dark:hover:bg-indigo-800/80 text-indigo-800 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-700 transition">
+                                                📄 Crédito ↗
+                                            </a>
+                                        @else
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-700">
+                                                📄 Crédito
+                                            </span>
+                                        @endif
+                                    @elseif($v->medio_pago === 'cuenta_corriente')
+                                        @if($v->id_cliente)
+                                            <a href="{{ route('clientes.estado-cuenta', $v->id_cliente) }}"
+                                               title="Ver Cuenta Corriente / Estado de Cuenta"
+                                               class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-violet-100 hover:bg-violet-200 dark:bg-violet-900/60 text-violet-800 dark:text-violet-200 border border-violet-300 dark:border-violet-700 transition">
+                                                📒 Cta. Cte. ↗
+                                            </a>
+                                        @else
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-violet-100 dark:bg-violet-900/60 text-violet-800 dark:text-violet-200 border border-violet-300 dark:border-violet-700">
+                                                📒 Cta. Cte.
+                                            </span>
+                                        @endif
                                     @elseif($v->medio_pago === 'efectivo')
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700">
                                             💵 Efectivo
@@ -410,9 +437,17 @@
                                             💳 Tarjeta Créd.
                                         </span>
                                     @elseif($v->medio_pago === 'saldo_a_favor')
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700">
-                                            💰 Saldo Favor
-                                        </span>
+                                        @if($v->id_cliente)
+                                            <a href="{{ route('clientes.estado-cuenta', $v->id_cliente) }}"
+                                               title="Ver Saldo a Favor / Estado de Cuenta"
+                                               class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 transition">
+                                                💰 Saldo Favor ↗
+                                            </a>
+                                        @else
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700">
+                                                💰 Saldo Favor
+                                            </span>
+                                        @endif
                                     @elseif($v->medio_pago === 'multipago')
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-200 border border-purple-300 dark:border-purple-700">
                                             🔀 Multipago
@@ -484,7 +519,7 @@
                                                 <span>🧾 Facturar</span>
                                             </a>
                                         @endif
-                                        <a href="{{ route('ventas.show', $v->id) }}" title="Ver Detalle de Venta"
+                                        <a href="{{ route('ventas.show', $v->id) }}" title="Ver Detalle del Comprobante"
                                            class="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase shadow-sm transition">
                                             <span>👁️ Ver</span>
                                         </a>
@@ -503,11 +538,11 @@
                             <tr>
                                 <td colspan="9" class="py-12 text-center text-slate-400 dark:text-slate-500">
                                     <div class="text-3xl mb-2">🧾</div>
-                                    <p class="font-bold text-sm">No se encontraron ventas para los criterios seleccionados.</p>
+                                    <p class="font-bold text-sm">No se encontraron comprobantes para los criterios seleccionados.</p>
                                     <p class="text-xs mt-1">Pruebe ajustando los filtros de fecha, sucursal o buscador.</p>
                                     <div class="mt-4">
                                         <a href="{{ route('ventas.create') }}" class="inline-flex items-center px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-lg transition uppercase">
-                                            ➕ Emitir Primera Venta en Mostrador
+                                            ➕ Emitir Primer Comprobante en Mostrador
                                         </a>
                                     </div>
                                 </td>

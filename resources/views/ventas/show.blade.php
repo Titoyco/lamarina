@@ -361,7 +361,7 @@
             <!-- Fila 1: Volver + Título + Badges de Estado/Fiscal en una línea limpia -->
             <div class="flex flex-wrap items-start justify-between gap-2.5">
                 <div class="flex items-start gap-3 min-w-0">
-                    <a href="{{ route('ventas.index') }}" title="Volver al Historial"
+                    <a href="{{ route('ventas.index') }}" title="Volver a Comprobantes"
                        class="mt-0.5 bg-slate-50 dark:bg-slate-900 p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition shrink-0">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -680,14 +680,24 @@
                     </div>
                 @else
                     <div>
-                        <a href="{{ route('clientes.show', $venta->id_cliente) }}" class="text-sm font-black text-indigo-700 dark:text-indigo-400 hover:underline uppercase block">
-                            {{ $venta->cliente_nombre }}
+                        <a href="{{ route('clientes.show', $venta->id_cliente) }}" class="text-sm font-black text-indigo-700 dark:text-indigo-400 hover:underline uppercase block" title="Abrir legajo del cliente">
+                            {{ $venta->cliente_nombre }} ↗
                         </a>
-                        <div class="text-xs text-slate-500 font-mono mt-0.5 space-y-0.5">
+                        <div class="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5 space-y-0.5">
                             <div>DNI: {{ $venta->cliente_documento ?? $venta->cliente?->dni ?? '-' }}</div>
                             @if($venta->cliente?->nro_cuenta)
                                 <div>Cuenta Corriente: {{ $venta->cliente->nro_cuenta }}</div>
                             @endif
+                        </div>
+                        <div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-700 flex flex-wrap items-center gap-1.5">
+                            <a href="{{ route('clientes.show', $venta->id_cliente) }}"
+                               class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-[10px] font-bold uppercase transition">
+                                👤 Legajo
+                            </a>
+                            <a href="{{ route('clientes.estado-cuenta', $venta->id_cliente) }}"
+                               class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/70 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black uppercase transition">
+                                📊 Estado de Cuenta →
+                            </a>
                         </div>
                     </div>
                 @endif
@@ -707,8 +717,15 @@
                         <div><strong class="text-slate-700 dark:text-slate-300">Fiscal:</strong> {{ $venta->sucursal?->razon_social }}</div>
                         <div><strong class="text-slate-700 dark:text-slate-300">CUIT:</strong> <span class="font-mono">{{ $venta->sucursal?->cuit }}</span> • {{ $venta->sucursal?->condicion_iva }}</div>
                     </div>
-                    <div class="text-[11px] text-slate-600 dark:text-slate-400 font-bold mt-2 pt-1 border-t border-slate-100 dark:border-slate-700">
-                        Cajero: <span class="text-slate-800 dark:text-slate-200">{{ $venta->usuario?->name ?? 'Operador' }}</span>
+                    <div class="text-[11px] text-slate-600 dark:text-slate-400 font-bold mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-700 flex flex-wrap items-center justify-between gap-1">
+                        <span>Cajero: <span class="text-slate-800 dark:text-slate-200">{{ $venta->usuario?->name ?? 'Operador' }}</span></span>
+                        @if($venta->id_caja_sesion)
+                            <a href="{{ route('cajas.show', $venta->id_caja_sesion) }}"
+                               class="text-[10px] font-mono font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                               title="Ver turno de caja donde se registró este comprobante">
+                                💵 Caja #{{ $venta->id_caja_sesion }} ↗
+                            </a>
+                        @endif
                     </div>
                 </div>
             </div>
@@ -717,11 +734,19 @@
             <div class="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xs space-y-2">
                 <span class="text-[10px] font-black uppercase text-slate-400 block tracking-wider">Forma de Pago & Totales</span>
                 <div>
-                    <div class="flex items-center justify-between">
+                    <div class="flex items-center justify-between gap-2">
                         <span class="text-xs font-bold text-slate-600 dark:text-slate-400">Medio:</span>
-                        <span class="font-black text-xs uppercase px-2 py-0.5 rounded {{ $venta->medio_pago === 'credito_personal' ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800' }}">
-                            {{ $venta->medio_pago_formateado }}
-                        </span>
+                        @if(in_array($venta->medio_pago, ['credito_personal', 'cuenta_corriente', 'saldo_a_favor'], true) && $venta->id_cliente)
+                            <a href="{{ route('clientes.estado-cuenta', $venta->id_cliente) }}"
+                               title="Ir al Estado de Cuenta del cliente"
+                               class="font-black text-xs uppercase px-2 py-0.5 rounded transition {{ $venta->medio_pago === 'credito_personal' ? 'bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-900/70 text-indigo-800 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-700' : 'bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700' }}">
+                                {{ $venta->medio_pago_formateado }} ↗
+                            </a>
+                        @else
+                            <span class="font-black text-xs uppercase px-2 py-0.5 rounded {{ $venta->medio_pago === 'credito_personal' ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800' }}">
+                                {{ $venta->medio_pago_formateado }}
+                            </span>
+                        @endif
                     </div>
 
                     <div class="flex items-center justify-between text-xs mt-1">
@@ -785,7 +810,12 @@
                         </div>
                     </div>
 
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        @if($venta->id_cliente)
+                            <a href="{{ route('clientes.estado-cuenta', $venta->id_cliente) }}" class="inline-flex items-center px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg transition uppercase">
+                                📊 Estado de Cuenta →
+                            </a>
+                        @endif
                         <a href="{{ route('creditos.pagare', $venta->credito->id) }}" target="_blank" class="inline-flex items-center px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg transition uppercase">
                             Imprimir Pagaré 📋
                         </a>
@@ -923,14 +953,28 @@
                                     <td class="py-2 px-3 font-mono text-slate-400 text-[10px]">{{ $idx + 1 }}</td>
                                 @endif
                                 <td class="py-2 px-3 font-mono text-slate-600 dark:text-slate-300 font-bold">
-                                    {{ $it->codigo_producto ?? '-' }}
+                                    @if($it->producto)
+                                        <a href="{{ route('productos.show', $it->producto->id) }}"
+                                           class="text-indigo-700 dark:text-indigo-400 hover:underline"
+                                           title="Abrir ficha del producto">
+                                            {{ $it->codigo_producto ?? $it->producto->codigo ?? '-' }}
+                                        </a>
+                                    @else
+                                        {{ $it->codigo_producto ?? '-' }}
+                                    @endif
                                 </td>
                                 <td class="py-2 px-3">
-                                    <span class="font-bold text-slate-900 dark:text-white block">{{ $it->descripcion }}</span>
                                     @if($it->producto)
-                                        <a href="{{ route('productos.show', $it->producto->id) }}" class="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline">
-                                            Ver Ficha de Stock →
+                                        <a href="{{ route('productos.show', $it->producto->id) }}"
+                                           class="font-bold text-slate-900 dark:text-white hover:text-indigo-700 dark:hover:text-indigo-400 hover:underline block"
+                                           title="Ver ficha y stock del producto">
+                                            {{ $it->descripcion }} ↗
                                         </a>
+                                        <a href="{{ route('productos.show', $it->producto->id) }}" class="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline">
+                                            📦 Ver Producto / Stock →
+                                        </a>
+                                    @else
+                                        <span class="font-bold text-slate-900 dark:text-white block">{{ $it->descripcion }}</span>
                                     @endif
                                 </td>
                                 <td class="py-2 px-3 text-center font-mono font-bold text-slate-900 dark:text-white">

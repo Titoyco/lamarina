@@ -72,7 +72,7 @@
                 <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between">
                     <span class="text-[10px] font-bold text-slate-400 dark:text-slate-500">Sucursal: {{ config('app.sucursal_activa')->codigo_sucursal ?? 'N/A' }}</span>
                     <div class="flex items-center gap-1.5">
-                        <span class="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 group-hover:underline">Nueva Venta</span>
+                        <span class="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 group-hover:underline">Nuevo Comprobante</span>
                         <span class="w-7 h-7 rounded-full bg-slate-50 dark:bg-slate-700/60 text-slate-400 group-hover:bg-blue-600 group-hover:text-white dark:group-hover:bg-blue-500 transition-all duration-200 flex items-center justify-center shrink-0">
                             <svg class="w-3.5 h-3.5 transform group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
@@ -97,14 +97,14 @@
                         </span>
                     </div>
                     <h2 class="text-base sm:text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors">
-                        Ventas y Facturación
+                        Comprobantes
                     </h2>
                     <p class="text-slate-500 dark:text-slate-400 text-xs mt-1 leading-snug font-medium">
-                        Historial completo de ventas y facturas emitidas (A, B, Ticket, Remito), reimpresión oficial y exportación a Excel con filtros.
+                        Historial completo de facturas (A, B, C), remitos, presupuestos, devoluciones y notas de crédito. Reimpresión oficial y exportación a Excel.
                     </p>
                 </div>
                 <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between">
-                    <span class="text-[10px] font-bold text-slate-400 dark:text-slate-500">Histórico de Ventas</span>
+                    <span class="text-[10px] font-bold text-slate-400 dark:text-slate-500">Histórico de Comprobantes</span>
                     <span class="w-7 h-7 rounded-full bg-slate-50 dark:bg-slate-700/60 text-slate-400 group-hover:bg-blue-600 group-hover:text-white dark:group-hover:bg-blue-500 transition-all duration-200 flex items-center justify-center shrink-0">
                         <svg class="w-3.5 h-3.5 transform group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />

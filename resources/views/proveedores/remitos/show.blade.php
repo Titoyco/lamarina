@@ -101,9 +101,13 @@
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-6">
                 <div>
                     <span class="text-[10px] font-black uppercase text-slate-400 block mb-0.5">Proveedor</span>
-                    <span class="text-sm font-black text-slate-900 dark:text-white block">
-                        {{ $remito->proveedor?->nombre ?? 'N/A' }}
-                    </span>
+                    @if($remito->proveedor)
+                        <a href="{{ route('proveedores.show', $remito->proveedor->id) }}" class="text-sm font-black text-indigo-700 dark:text-indigo-400 hover:underline block" title="Ver ficha del proveedor">
+                            {{ $remito->proveedor->nombre }} ↗
+                        </a>
+                    @else
+                        <span class="text-sm font-black text-slate-900 dark:text-white block">N/A</span>
+                    @endif
                     @if($remito->proveedor?->cuit)
                         <span class="text-[11px] font-mono text-slate-500">CUIT: {{ $remito->proveedor->cuit }}</span>
                     @endif
@@ -174,7 +178,13 @@
                                     </a>
                                 </td>
                                 <td class="py-3 px-4 text-slate-900 dark:text-white">
-                                    <strong>{{ $item->producto?->descripcion ?? 'Artículo Eliminado' }}</strong>
+                                    @if($item->producto)
+                                        <a href="{{ route('productos.show', $item->producto_id) }}" class="font-bold hover:text-indigo-700 dark:hover:text-indigo-400 hover:underline">
+                                            {{ $item->producto->descripcion }} ↗
+                                        </a>
+                                    @else
+                                        <strong>Artículo Eliminado</strong>
+                                    @endif
                                     <div class="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-400 font-mono flex-wrap">
                                         @if($item->producto?->talle)
                                             <span class="px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold">T: {{ $item->producto->talle }}</span>

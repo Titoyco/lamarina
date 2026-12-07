@@ -155,7 +155,7 @@
                             </a>
                             <a href="{{ route('ventas.index') }}"
                                class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('ventas.index') || request()->routeIs('ventas.show') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
-                                <span>🧾 Ventas</span>
+                                <span>🧾 Comprobantes</span>
                             </a>
                             <a href="{{ route('cajas.index') }}"
                                class="px-2 py-1 rounded-md text-[11px] font-bold uppercase transition inline-flex items-center gap-1 whitespace-nowrap {{ request()->routeIs('cajas.*') ? 'bg-blue-950 text-amber-300 ring-1 ring-blue-500 shadow-inner' : 'text-blue-100 hover:bg-blue-800/80 dark:hover:bg-slate-800' }}">
