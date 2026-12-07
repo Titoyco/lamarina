@@ -471,8 +471,14 @@ class ClienteController extends Controller
             ->get();
 
         $mediosPagoCobro = \App\Models\MedioPago::activos()
-            ->whereNotIn('codigo', ['credito_personal', 'cuenta_corriente'])
+            ->where('codigo', '!=', 'cuenta_corriente')
             ->get();
+
+        $sucursalActivaId = (int) (config('app.sucursal_activa.id') ?? auth()->user()?->id_sucursal ?? $cliente->id_sucursal ?? 1);
+        $presentacionActiva = \App\Models\Presentacion::activaParaSucursal($sucursalActivaId);
+        $tasaInteresCredito = \App\Http\Controllers\VentaController::normalizarPorcentajeInteres($presentacionActiva);
+        $primeraSinInteres = (bool) ($presentacionActiva?->primera_cuota_sin_interes ?? true);
+        $estadoCrediticio = $cliente->estadoCrediticio(0);
 
         // Histórico mes a mes de envíos y devoluciones bancarias (BTF / Banco Chubut)
         $devolucionesBancarias = \App\Models\EnvioBancarioItem::with(['envio', 'credito'])
@@ -495,6 +501,10 @@ class ClienteController extends Controller
             'recibos',
             'ventasCtaCte',
             'mediosPagoCobro',
+            'presentacionActiva',
+            'tasaInteresCredito',
+            'primeraSinInteres',
+            'estadoCrediticio',
             'devolucionesBancarias'
         ));
     }
@@ -506,9 +516,12 @@ class ClienteController extends Controller
     public function cobrarCuentaCorriente(Request $request, Cliente $cliente)
     {
         $validated = $request->validate([
-            'importe'       => 'required|numeric|min:0.01',
-            'medio_pago'    => 'required|string|max:50',
-            'observaciones' => 'nullable|string|max:500',
+            'importe'             => 'required|numeric|min:0.01',
+            'medio_pago'          => 'required|string|max:50',
+            'cuotas'              => 'nullable|integer|min:1|max:12',
+            'autorizado_vendedor' => 'nullable|boolean',
+            'numero_cupon'        => 'nullable|string|max:100',
+            'observaciones'       => 'nullable|string|max:500',
         ], [
             'importe.required' => 'Debe ingresar el importe a cobrar.',
             'importe.min'      => 'El importe debe ser mayor a cero.',
@@ -516,19 +529,28 @@ class ClienteController extends Controller
 
         $importe = round((float) $validated['importe'], 2);
         $medioCodigo = trim($validated['medio_pago']);
+        if ($medioCodigo === 'cuenta_corriente') {
+            return back()->with('error', 'No se puede abonar una Cuenta Corriente con la misma Cuenta Corriente. Seleccione otro medio de pago (Efectivo, Tarjeta, Transferencia, Dinero en Cuenta o Crédito Personal).');
+        }
         $medioModel = \App\Models\MedioPago::where('codigo', $medioCodigo)->first();
         $medioNombre = $medioModel?->nombre ?? ucfirst(str_replace('_', ' ', $medioCodigo));
+        $cuotasNum = max(1, min(12, (int) ($validated['cuotas'] ?? 1)));
+        $autorizadoVendedor = $request->boolean('autorizado_vendedor');
+        $numeroCupon = trim((string) ($validated['numero_cupon'] ?? '')) ?: null;
 
         $sucursalId = (int) (config('app.sucursal_activa.id') ?? auth()->user()?->id_sucursal ?? $cliente->id_sucursal ?? 1);
         $user = auth()->user();
 
         try {
-            $recibo = \Illuminate\Support\Facades\DB::transaction(function () use (
+            $resultado = \Illuminate\Support\Facades\DB::transaction(function () use (
                 $cliente,
                 $importe,
                 $medioCodigo,
                 $medioModel,
                 $medioNombre,
+                $cuotasNum,
+                $autorizadoVendedor,
+                $numeroCupon,
                 $sucursalId,
                 $user,
                 $validated
@@ -539,7 +561,91 @@ class ClienteController extends Controller
                 $saldoFavorAnt = round((float) ($cliLock->saldo_a_favor ?? 0), 2);
 
                 $usaDineroEnCuenta = ($medioCodigo === 'saldo_a_favor' || $medioModel?->tipo_base === 'saldo_favor');
-                if ($usaDineroEnCuenta) {
+                $usaCreditoPersonal = ($medioCodigo === 'credito_personal' || $medioModel?->tipo_base === 'credito');
+                $creditoGenerado = null;
+                $valorCuotaCred = 0.0;
+                $totalFinanciadoCred = 0.0;
+
+                if ($usaCreditoPersonal) {
+                    if ($deudaCtaCteAnterior <= 0.009) {
+                        throw new \RuntimeException('El cliente no registra deuda abierta en Cuenta Corriente para abonar con Crédito Personal.');
+                    }
+                    if ($importe > ($deudaCtaCteAnterior + 0.01)) {
+                        throw new \RuntimeException('El importe a financiar con Crédito Personal ($ ' . number_format($importe, 2, ',', '.') . ') no puede superar la deuda actual en Cuenta Corriente ($ ' . number_format($deudaCtaCteAnterior, 2, ',', '.') . ').');
+                    }
+
+                    $presentacion = \App\Models\Presentacion::activaParaSucursal($sucursalId);
+                    if (!$presentacion || $presentacion->fecha_fin !== null) {
+                        throw new \RuntimeException('No hay una presentación (lote) abierta para la sucursal actual para otorgar Crédito Personal.');
+                    }
+
+                    // La deuda se convierte de Cuenta Corriente a Crédito Personal (no incrementa capital adeudado),
+                    // por lo que validamos suspensión, mora y tope de cuotas del cliente.
+                    $estCred = $cliLock->estadoCrediticio(0);
+                    if (!$autorizadoVendedor) {
+                        if ($estCred['suspendido']) {
+                            throw new \RuntimeException('El cliente se encuentra SUSPENDIDO para operar con Crédito Personal (puede marcar autorización excepcional si corresponde).');
+                        }
+                        if ($estCred['tiene_mora']) {
+                            throw new \RuntimeException('El cliente registra cuotas en MORA (' . $estCred['cuotas_mora_count'] . ' cuota/s). Regularice o marque autorización excepcional.');
+                        }
+                        if ($cuotasNum > (int) $estCred['max_cuotas']) {
+                            throw new \RuntimeException("La cantidad de cuotas ({$cuotasNum}) supera el máximo habilitado para el cliente ({$estCred['max_cuotas']}).");
+                        }
+                    }
+
+                    $aplicadoCtaCte = min($importe, $deudaCtaCteAnterior);
+                    $excedenteFavor = 0.0;
+                    $importe = $aplicadoCtaCte;
+
+                    $calc = \App\Http\Controllers\VentaController::calcularFinanciacion(
+                        $aplicadoCtaCte,
+                        \App\Http\Controllers\VentaController::normalizarFactorInteres($presentacion),
+                        $cuotasNum,
+                        (bool) ($presentacion->primera_cuota_sin_interes ?? true)
+                    );
+                    $valorCuotaCred = $calc['valor_cuota'];
+                    $totalFinanciadoCred = $calc['total'];
+
+                    $indice = \App\Models\SucursalIndice::firstOrCreate(
+                        ['id_sucursal' => $sucursalId, 'tipo_credito' => 'C'],
+                        ['ultimo_indice' => 0]
+                    );
+                    $indice->increment('ultimo_indice');
+
+                    $creditoGenerado = \App\Models\Credito::create([
+                        'id_cliente'       => $cliLock->id,
+                        'id_sucursal'      => $sucursalId,
+                        'id_autorizado'    => null,
+                        'id_presentacion'  => $presentacion->id,
+                        'credito'          => (string) $indice->ultimo_indice,
+                        'tipo_credito'     => 'C',
+                        'importe_original' => $aplicadoCtaCte,
+                        'cantidad_cuotas'  => $cuotasNum,
+                        'valor_cuota_ref'  => $valorCuotaCred,
+                        'fecha_credito'    => now()->toDateString(),
+                    ]);
+
+                    for ($i = 1; $i <= $cuotasNum; $i++) {
+                        \App\Models\Cuota::create([
+                            'id_credito'         => $creditoGenerado->id,
+                            'num_cuota'          => $i,
+                            'valor_base'         => $valorCuotaCred,
+                            'intereses'          => 0,
+                            'entrego'            => 0,
+                            'saldo_actual'       => $valorCuotaCred,
+                            'fecha_ultimo_envio' => null,
+                            'estado_bancario'    => null,
+                        ]);
+                    }
+
+                    $nuevoSaldo = round($saldoAnterior + $aplicadoCtaCte, 2);
+                    if (abs($nuevoSaldo) < 0.01) {
+                        $nuevoSaldo = 0.00;
+                    }
+                    $saldoFavorNuevo = $saldoFavorAnt;
+                    $medioNombre = "Crédito Personal ({$cuotasNum}c)";
+                } elseif ($usaDineroEnCuenta) {
                     if ($importe > ($saldoFavorAnt + 0.01)) {
                         throw new \RuntimeException('Dinero en Cuenta insuficiente. Disponible: $ ' . number_format($saldoFavorAnt, 2, ',', '.') . '.');
                     }
@@ -571,7 +677,12 @@ class ClienteController extends Controller
 
                 // Próximo número de recibo en la sucursal
                 $ultimoNro = (int) \App\Models\Recibo::where('id_sucursal', $sucursalId)->max('numero_recibo');
-                $obsBase = 'Pago / Entrega a Cuenta Corriente';
+                $obsBase = $creditoGenerado
+                    ? "Cancelación Cuenta Corriente financiada con Crédito Personal #{$creditoGenerado->full_identificador} ({$cuotasNum}c × $" . number_format($valorCuotaCred, 2, ',', '.') . ')'
+                    : 'Pago / Entrega a Cuenta Corriente';
+                if ($numeroCupon) {
+                    $obsBase .= " [Cupón/Ref: {$numeroCupon}]";
+                }
                 if (!empty($validated['observaciones'])) {
                     $obsBase .= ' — ' . trim($validated['observaciones']);
                 }
@@ -593,10 +704,12 @@ class ClienteController extends Controller
                 if ($aplicadoCtaCte > 0) {
                     \App\Models\ReciboDetalle::create([
                         'id_recibo'      => $recibo->id,
-                        'id_credito'     => null,
+                        'id_credito'     => $creditoGenerado?->id,
                         'id_cuota'       => null,
                         'num_cuota'      => null,
-                        'concepto'       => 'Pago Cuenta Corriente (entrega a cuenta)',
+                        'concepto'       => $creditoGenerado
+                            ? "Pago Cuenta Corriente con Crédito Personal #{$creditoGenerado->full_identificador} ({$cuotasNum} cuota/s de $" . number_format($valorCuotaCred, 2, ',', '.') . ')'
+                            : 'Pago Cuenta Corriente (entrega a cuenta)',
                         'importe'        => $aplicadoCtaCte,
                         'saldo_anterior' => $deudaCtaCteAnterior,
                         'saldo_nuevo'    => round(max(0, $deudaCtaCteAnterior - $aplicadoCtaCte), 2),
@@ -634,6 +747,9 @@ class ClienteController extends Controller
 
                 $deudaRestante = $nuevoSaldo < 0 ? round(abs($nuevoSaldo), 2) : 0.0;
                 $msgNov = "COBRO CUENTA CORRIENTE ({$recibo->numero_formateado}): Ingreso de $" . number_format($importe, 2, ',', '.') . " ({$medioNombre}). Deuda Cta. Cte. restante: $" . number_format($deudaRestante, 2, ',', '.') . ".";
+                if ($creditoGenerado) {
+                    $msgNov .= " Se generó Crédito Personal #{$creditoGenerado->full_identificador} ({$cuotasNum}c de $" . number_format($valorCuotaCred, 2, ',', '.') . ", total pagaré $" . number_format($totalFinanciadoCred, 2, ',', '.') . ').';
+                }
                 if ($excedenteFavor > 0) {
                     $msgNov .= " Excedente acreditado en Saldo a Favor: $" . number_format($excedenteFavor, 2, ',', '.') . ".";
                 }
@@ -644,13 +760,29 @@ class ClienteController extends Controller
                     'origen_accion'  => 'cuenta_corriente',
                 ]);
 
-                return $recibo;
+                return [
+                    'recibo'  => $recibo,
+                    'credito' => $creditoGenerado,
+                    'importe' => $importe,
+                ];
             });
 
-            return redirect()->route('clientes.estado-cuenta', $cliente->id)
-                ->with('success', "✓ Cobro de Cuenta Corriente registrado — Recibo {$recibo->numero_formateado} por $ " . number_format($importe, 2, ',', '.') . ".")
+            $recibo = $resultado['recibo'];
+            $creditoGen = $resultado['credito'];
+            $importeFinal = $resultado['importe'];
+
+            $redirect = redirect()->route('clientes.estado-cuenta', $cliente->id)
+                ->with('success', "✓ Cobro de Cuenta Corriente registrado — Recibo {$recibo->numero_formateado} por $ " . number_format($importeFinal, 2, ',', '.') . ($creditoGen ? " (Crédito Personal #{$creditoGen->full_identificador} generado)" : '') . '.')
                 ->with('recibo_ctacte_url', route('recibos.imprimir', $recibo->id))
                 ->with('recibo_ctacte_numero', $recibo->numero_formateado);
+
+            if ($creditoGen) {
+                $redirect->with('pagare_ctacte_url', route('creditos.pagare', $creditoGen->id))
+                         ->with('credito_ctacte_identificador', $creditoGen->full_identificador)
+                         ->with('credito_ctacte_url', route('creditos.show', $creditoGen->id));
+            }
+
+            return $redirect;
         } catch (\Throwable $e) {
             return back()->with('error', 'No se pudo registrar el cobro de Cuenta Corriente: ' . $e->getMessage());
         }

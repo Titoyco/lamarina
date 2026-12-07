@@ -1890,6 +1890,7 @@ class VentaController extends Controller
 
         $esNuevoCredito = ($nuevoMedioCodigo === 'credito_personal' || $nuevoMedioModel->tipo_base === 'credito');
         $esNuevoSaldoFavor = ($nuevoMedioCodigo === 'saldo_a_favor' || $nuevoMedioModel->tipo_base === 'saldo_favor');
+        $esNuevoCtaCte = ($nuevoMedioCodigo === 'cuenta_corriente' || $nuevoMedioModel->tipo_base === 'ctacte');
         $totalVenta = round((float) $venta->total, 2);
 
         // 1. Si tenía un crédito asociado, verificar que NO tenga cuotas con pagos registrados
@@ -1903,9 +1904,22 @@ class VentaController extends Controller
         $idClienteDestino = ($validated['id_cliente'] ?? null) ?: $venta->id_cliente;
         $clienteDestino = $idClienteDestino ? Cliente::find($idClienteDestino) : null;
 
-        if (($esNuevoCredito || $esNuevoSaldoFavor) && !$clienteDestino) {
+        if (($esNuevoCredito || $esNuevoSaldoFavor || $esNuevoCtaCte) && !$clienteDestino) {
             return back()->with('error', 'Para pasar la venta a ' . $nuevoMedioModel->nombre . ' debe seleccionar un cliente registrado.');
         }
+
+        // Calcular cuánto Cuenta Corriente había cargado la venta originalmente (para no contar doble en límite)
+        $ctaCteAnteriorUsado = 0.0;
+        if (!empty($venta->pagos) && is_array($venta->pagos)) {
+            foreach ($venta->pagos as $p) {
+                if (($p['medio_pago'] ?? '') === 'cuenta_corriente' || ($p['tipo_base'] ?? '') === 'ctacte') {
+                    $ctaCteAnteriorUsado += (float) ($p['monto'] ?? 0);
+                }
+            }
+        } elseif ($venta->medio_pago === 'cuenta_corriente') {
+            $ctaCteAnteriorUsado = $totalVenta;
+        }
+        $ctaCteAnteriorUsado = round($ctaCteAnteriorUsado, 2);
 
         // 3. Validaciones previas de Crédito Personal
         $presentacion = null;
@@ -1924,10 +1938,13 @@ class VentaController extends Controller
             $cuotasNum = max(1, min(12, (int) ($validated['cuotas'] ?? 1)));
             $estadoCred = $clienteDestino->estadoCrediticio($totalVenta);
 
-            // Si la venta YA tenía crédito del mismo cliente, restar esa deuda que estamos reemplazando para no contarla doble
+            // Si la venta YA tenía crédito o Cta. Cte. del mismo cliente, restar esa deuda que estamos reemplazando para no contarla doble
             $deudaPropiaAnterior = 0.0;
             if ($venta->credito && (int) $venta->credito->id_cliente === (int) $clienteDestino->id) {
-                $deudaPropiaAnterior = (float) $venta->credito->cuotas()->sum('saldo_actual');
+                $deudaPropiaAnterior += (float) $venta->credito->cuotas()->sum('saldo_actual');
+            }
+            if ($ctaCteAnteriorUsado > 0 && (int) $venta->id_cliente === (int) $clienteDestino->id) {
+                $deudaPropiaAnterior += $ctaCteAnteriorUsado;
             }
             $limiteDisponibleAjustado = round((float) $estadoCred['limite_disponible'] + $deudaPropiaAnterior, 2);
 
@@ -1974,6 +1991,7 @@ class VentaController extends Controller
                 $nuevoMedioCodigo,
                 $esNuevoCredito,
                 $esNuevoSaldoFavor,
+                $esNuevoCtaCte,
                 $totalVenta,
                 $clienteDestino,
                 $presentacion,
@@ -1983,6 +2001,7 @@ class VentaController extends Controller
                 $autorizadoVendedor,
                 $estadoCred,
                 $saldoFavorAnteriorUsado,
+                $ctaCteAnteriorUsado,
                 $validated
             ) {
                 $user = auth()->user();
@@ -2031,6 +2050,23 @@ class VentaController extends Controller
                     }
                 }
 
+                // B2. Si la venta anterior había cargado deuda en Cuenta Corriente, revertirla del cliente original
+                if ($ctaCteAnteriorUsado > 0 && $venta->id_cliente) {
+                    $cliOrigCta = Cliente::lockForUpdate()->find($venta->id_cliente);
+                    if ($cliOrigCta) {
+                        $saldoPrevCta = (float) ($cliOrigCta->saldo ?? 0);
+                        $nuevoSaldoCta = round($saldoPrevCta + $ctaCteAnteriorUsado, 2);
+                        $cliOrigCta->update(['saldo' => $nuevoSaldoCta]);
+                        $deudaPost = max(0, round(-$nuevoSaldoCta, 2));
+                        $cliOrigCta->novedades()->create([
+                            'user_id'        => $user?->id,
+                            'usuario_nombre' => $user?->name ?? 'Operador',
+                            'mensaje'        => "CAMBIO MEDIO DE PAGO (Factura {$venta->comprobante}): Reversión de $" . number_format($ctaCteAnteriorUsado, 2, ',', '.') . " en Cuenta Corriente (pasó de {$medioAnteriorLabel} a {$nuevoMedioModel->nombre}). Saldo deudor Cta. Cte.: $" . number_format($deudaPost, 2, ',', '.') . ".",
+                            'origen_accion'  => 'cuenta_corriente',
+                        ]);
+                    }
+                }
+
                 // C. Si el nuevo medio es Saldo a Favor, descontarlo con lock pesimista
                 if ($esNuevoSaldoFavor && $clienteDestino) {
                     $cliDestLock = Cliente::lockForUpdate()->findOrFail($clienteDestino->id);
@@ -2045,6 +2081,21 @@ class VentaController extends Controller
                         'usuario_nombre' => $user?->name ?? 'Operador',
                         'mensaje'        => "CAMBIO MEDIO DE PAGO (Factura {$venta->comprobante}): Aplicados $" . number_format($totalVenta, 2, ',', '.') . " desde Saldo a Favor. Restante: $" . number_format($saldoRestante, 2, ',', '.') . ". Motivo: {$motivo}",
                         'origen_accion'  => 'saldo_a_favor',
+                    ]);
+                }
+
+                // C2. Si el nuevo medio es Cuenta Corriente, imputar el total a la cuenta abierta del cliente
+                if ($esNuevoCtaCte && $clienteDestino) {
+                    $cliDestCta = Cliente::lockForUpdate()->findOrFail($clienteDestino->id);
+                    $saldoPrevDest = (float) ($cliDestCta->saldo ?? 0);
+                    $nuevoSaldoDest = round($saldoPrevDest - $totalVenta, 2);
+                    $cliDestCta->update(['saldo' => $nuevoSaldoDest]);
+                    $deudaDestPost = max(0, round(-$nuevoSaldoDest, 2));
+                    $cliDestCta->novedades()->create([
+                        'user_id'        => $user?->id,
+                        'usuario_nombre' => $user?->name ?? 'Operador',
+                        'mensaje'        => "CAMBIO MEDIO DE PAGO (Factura {$venta->comprobante}): Cargo a Cuenta Corriente (pendiente de pago) por $" . number_format($totalVenta, 2, ',', '.') . ". Saldo deudor Cta. Cte.: $" . number_format($deudaDestPost, 2, ',', '.') . ". Motivo: {$motivo}",
+                        'origen_accion'  => 'cuenta_corriente',
                     ]);
                 }
 
@@ -2121,7 +2172,7 @@ class VentaController extends Controller
                     'observaciones'       => trim(($venta->observaciones ? $venta->observaciones . ' | ' : '') . $trazaObs),
                 ];
 
-                if ($clienteDestino && (!$venta->id_cliente || $esNuevoCredito || $esNuevoSaldoFavor)) {
+                if ($clienteDestino && (!$venta->id_cliente || $esNuevoCredito || $esNuevoSaldoFavor || $esNuevoCtaCte)) {
                     $updateData['id_cliente'] = $clienteDestino->id;
                     $updateData['cliente_nombre'] = $clienteDestino->nombre;
                     $updateData['cliente_documento'] = $clienteDestino->dni ?: $clienteDestino->cuit;

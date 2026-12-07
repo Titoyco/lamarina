@@ -880,3 +880,30 @@ Implementado de forma homogénea en todos los controladores de listado del siste
 - **Regla Doble Cobro → Dinero en Cuenta:** al imputar `cobrado` sobre cuotas cuyo `saldo_actual <= 0` (ya cobradas en sucursal), `DebitoBancarioService::imputarDevolucionItem()` acredita el importe en `clientes.saldo_a_favor` (`resultado = 'doble_cobro_favor'`) y registra novedad en el legajo.
 - **Cobro con Dinero en Cuenta:** `ReciboController::store()` / `anular()` y `ClienteController::cobrarCuentaCorriente()` soportan `medio_pago = 'saldo_a_favor'` con bloqueo pesimista `lockForUpdate()` y restitución automática al anular el recibo.
 - **Comandos Artisan portables:** `app:export-btf-devoluciones` y `app:import-btf-devoluciones` (importación idempotente de devoluciones BTF 2026 desde `db.mdb`).
+
+---
+
+## 16. Separación de Crédito Personal y Cuenta Corriente (Cobro Flexible y Reversión Segura)
+
+### 16.1 `ClienteController::estadoCuenta()` y `cobrarCuentaCorriente()`
+- **`estadoCuenta(Cliente $cliente)`:**
+  - Expone `$mediosPagoCobro` con **todos** los medios de pago activos excepto `cuenta_corriente` (**incluyendo `credito_personal`** y `saldo_a_favor`).
+  - Pasa a la vista `$presentacionActiva`, `$tasaInteresCredito`, `$primeraSinInteres` y `$estadoCrediticio` para simular en tiempo real cuotas e interés al financiar la Cuenta Corriente con Crédito Personal.
+- **`cobrarCuentaCorriente(Request $request, Cliente $cliente)` (`POST /clientes/{cliente}/ctacte/cobrar`):**
+  - Rechaza intentar pagar Cuenta Corriente con `cuenta_corriente`.
+  - Acepta `importe`, `medio_pago`, `cuotas` (`1..12`), `numero_cupon`, `autorizado_vendedor` y `observaciones`.
+  - **Pago con medios no crediticios** (Efectivo, Débito, Crédito, Transferencia, Dinero en Cuenta): descuenta deuda de `clientes.saldo` (acreditando eventual excedente en `saldo_a_favor`), impacta en `CajaMovimiento` si hay caja abierta y corresponde, y emite `Recibo`.
+  - **Pago con `credito_personal` (`tipo_base = 'credito'`):**
+    1. Valida que el cliente tenga deuda en Cta. Cte. (`deudaCtaCte > 0`) y que `$importe <= $deudaCtaCte`.
+    2. Valida presentación abierta (`Presentacion::activaParaSucursal($sucursalId)`).
+    3. Evalúa salud crediticia con `$cliente->estadoCrediticio(0)` (sin sumar nuevamente `$importe` porque esa deuda ya figura en `deuda_ctacte`, evitando doble conteo de límite) y soporta `autorizado_vendedor`.
+    4. Calcula financiación con `VentaController::calcularFinanciacion()`, incrementa `SucursalIndice` (`tipo_credito = 'C'`), crea `Credito` + `Cuota`s **sin emitir nueva `Venta`** (la mercadería ya fue facturada), reduce `clientes.saldo`, crea `Recibo` + `ReciboDetalle(id_credito = $credito->id, id_cuota = null)`, registra `ClienteNovedad` y devuelve flash `pagare_ctacte_url`, `credito_ctacte_identificador`, `credito_ctacte_url` y `recibo_ctacte_url`.
+
+### 16.2 `ReciboController::anular()` — Reversión de Crédito Personal originado en Cuenta Corriente
+- Al anular un recibo que contiene un detalle con `id_credito !== null && id_cuota === null`:
+  - Verifica si el `Credito` generado ya tiene alguna cuota con `entrego > 0`; si es así, aborta la transacción con mensaje claro exigiendo anular primero esos pagos.
+  - En caso contrario, desvincula `id_credito = null` en el detalle, elimina sus cuotas y el `Credito`, registra novedad en `cliente_novedades`, y deja que el flujo estándar de anulación de Cta. Cte. restituya exactamente `clientes.saldo`.
+
+### 16.3 `VentaController::cambiarMedioPago()` y `MedioPagoController`
+- **`VentaController::cambiarMedioPago()`:** soporta conmutar facturas completadas hacia y desde `cuenta_corriente` (`tipo_base = 'ctacte'`), exigiendo cliente registrado, evitando doble conteo de deuda propia al convertir Cta. Cte. → Crédito Personal, revirtiendo `clientes.saldo` si la factura era Cta. Cte. y cargándolo si pasa a Cta. Cte.
+- **`MedioPagoController` (`store` / `update`):** acepta los valores de `tipo_base` `ctacte` y `saldo_favor` además de `credito`, `efectivo`, `tarjeta`, `banco`, etc.

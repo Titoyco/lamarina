@@ -2,7 +2,7 @@
 <div class="bg-white dark:bg-slate-800 rounded-md border border-slate-300 dark:border-slate-700 shadow-sm overflow-hidden mb-3">
     <div class="bg-slate-100 dark:bg-slate-900/90 border-b border-slate-300 dark:border-slate-700 px-3 py-1.5 flex justify-between items-center">
         <h3 class="font-bold text-[10px] text-slate-700 dark:text-slate-200 uppercase tracking-wider">1. Datos Identificatorios y Sucursal</h3>
-        <span class="text-[9px] text-blue-700 dark:text-blue-400 font-semibold">Tierra del Fuego (Cta. Cte. / CUIT) &bull; Chubut (DNI / CBU)</span>
+        <span class="text-[9px] text-blue-700 dark:text-blue-400 font-semibold">Tierra del Fuego (Nro. Legajo / CUIT) &bull; Chubut (DNI / CBU)</span>
     </div>
     <div class="p-3 grid grid-cols-1 md:grid-cols-4 gap-3">
         <!-- DNI -->
@@ -25,7 +25,7 @@
 
         <!-- Nro. Cuenta / Legajo Ushuaia -->
         <div class="md:col-span-1">
-            <label for="nro_cuenta" class="block text-[9px] font-bold text-slate-600 dark:text-slate-300 uppercase mb-0.5">Nro. de Cuenta / Legajo (Cta. Cte.)</label>
+            <label for="nro_cuenta" class="block text-[9px] font-bold text-slate-600 dark:text-slate-300 uppercase mb-0.5">Nro. de Cuenta / Legajo</label>
             <input type="text" id="nro_cuenta" name="nro_cuenta" value="{{ old('nro_cuenta', $cliente->nro_cuenta ?? '') }}" 
                    placeholder="Ej: USM-1045 o 1045"
                    class="block w-full text-xs py-1.5 px-2 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:border-blue-500 focus:ring-blue-500 shadow-sm font-mono" />
@@ -133,7 +133,7 @@
         <div class="md:col-span-1">
             <label for="medio_pago_preferido" class="block text-[9px] font-bold text-slate-600 dark:text-slate-300 uppercase mb-0.5">Cobranza Preferida <span class="text-rose-600">*</span></label>
             <select name="medio_pago_preferido" id="medio_pago_preferido" class="block w-full text-xs py-1.5 px-2 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:border-blue-500 focus:ring-blue-500 shadow-sm font-semibold">
-                <option value="0" {{ old('medio_pago_preferido', $cliente->medio_pago_preferido ?? 0) == 0 ? 'selected' : '' }}>Sucursal (Cta. Cte. / Efectivo)</option>
+                <option value="0" {{ old('medio_pago_preferido', $cliente->medio_pago_preferido ?? 0) == 0 ? 'selected' : '' }}>Sucursal (Mostrador / Efectivo)</option>
                 <option value="1" {{ old('medio_pago_preferido', $cliente->medio_pago_preferido ?? 1) == 1 ? 'selected' : '' }}>Débito CBU (Banco)</option>
             </select>
         </div>

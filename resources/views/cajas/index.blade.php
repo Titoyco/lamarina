@@ -251,7 +251,7 @@
 
                     <!-- Crédito Personal -->
                     <div class="p-2.5 rounded-xl border border-amber-200 dark:border-amber-800/80 bg-amber-50/50 dark:bg-amber-950/20">
-                        <div class="text-[10px] font-bold text-amber-800 dark:text-amber-300 uppercase">📑 Crédito / Cta Cte</div>
+                        <div class="text-[10px] font-bold text-amber-800 dark:text-amber-300 uppercase">📄 Crédito Personal</div>
                         <div class="text-sm font-black font-mono text-amber-900 dark:text-amber-200 mt-1">
                             ${{ number_format($totalesFiltro->total_credito_personal, 2, ',', '.') }}
                         </div>
@@ -433,8 +433,8 @@
                                             </span>
                                         @endif
                                         @if(($caja->total_credito_personal ?? 0) > 0)
-                                            <span class="bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-1.5 py-0.5 rounded" title="Crédito Personal / Cta Cte ({{ $caja->cant_ventas_credito_personal }} ventas)">
-                                                📑 CtaCte: ${{ number_format($caja->total_credito_personal, 0, ',', '.') }}
+                                            <span class="bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-1.5 py-0.5 rounded" title="Crédito Personal ({{ $caja->cant_ventas_credito_personal }} ventas)">
+                                                📄 Créd. Pers.: ${{ number_format($caja->total_credito_personal, 0, ',', '.') }}
                                             </span>
                                         @endif
                                         @if(($caja->total_transferencia ?? 0) > 0)

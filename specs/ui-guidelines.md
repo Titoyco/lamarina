@@ -1297,3 +1297,29 @@ Cuadrícula de tarjetas operativas para acceso a todos los módulos:
   - En **`ventas/show.blade.php`**: código y descripción de producto → `productos.show`; nombre del cliente → `clientes.show`; botón **`📊 Estado de Cuenta`** y badges de `Crédito Personal` / `Cuenta Corriente` / `Saldo a Favor` → `clientes.estado-cuenta`; turno de caja → `cajas.show`.
   - En **`ventas/index.blade.php`**: enlace rápido `📊 Estado Cta` en cada cliente y pastillas de `Crédito` / `Cta. Cte.` / `Saldo Favor` clickeables hacia `clientes.estado-cuenta`.
   - En **`productos/show.blade.php`**, **`productos/movimientos.blade.php`**, **`proveedores/remitos/show.blade.php`** y **`cajas/show.blade.php`**: enlaces directos a comprobantes (`ventas.show`), remitos (`remitos.show`), proveedores (`proveedores.show`), productos (`productos.show`) y estado de cuenta (`clientes.estado-cuenta`).
+
+---
+
+## 27. Separación Visual y Operativa: Crédito Personal vs Cuenta Corriente
+
+Para evitar cualquier ambigüedad entre ambos conceptos financieros, las vistas adoptan codificación visual y textos estrictamente diferenciados:
+
+- **📄 Crédito Personal (`indigo` / `amber`):** medio de pago financiado en cuotas con Pagaré.
+- **📒 Cuenta Corriente (`violet`):** cuenta abierta facturada en el acto y pendiente de pago posterior.
+
+### 27.1 Vistas Actualizadas
+- **`clientes/estado-cuenta.blade.php`:**
+  - Encabezado del panel violeta: **`📒 Cuenta Corriente Abierta (Facturado — Pendiente de Pago)`** indicando que es cancelable con cualquier medio (Efectivo, Tarjeta, Transferencia, Dinero en Cuenta o Crédito Personal).
+  - Modal **`💵 Pagar / Cobrar Cuenta Corriente`** (`modalCtaCte`, `max-w-lg`):
+    - Si se selecciona **`credito_personal`**, despliega el selector dinámico de cuotas (`1..ctaCteMaxCuotas`), cálculo en vivo de capital, interés de financiación, valor de cuota y total Pagaré, aviso de no re-facturación y casilla opcional `autorizado_vendedor` si el cliente tiene mora/suspensión.
+    - Si se selecciona **`saldo_a_favor`**, muestra disponible y bloquea excedentes.
+    - Para tarjetas/transferencia/cheque, muestra campo opcional `numero_cupon`.
+  - Banner de éxito posterior al cobro: exhibe simultáneamente **`🖨️ Imprimir Recibo`**, **`📋 Imprimir Pagaré #...`** y **`Ver Crédito →`** cuando se financió con Crédito Personal.
+- **`ventas/create.blade.php` (POS):**
+  - Al elegir `cuenta_corriente` en `modalCobro` sin cliente seleccionado, abre el buscador de cliente dentro del mismo modal y aplica automáticamente `cuenta_corriente` al seleccionarlo.
+  - Cuando `tienePagoCuentaCorriente()` es verdadero, muestra callout violeta explicando que se factura y entrega la mercadería ahora sin cuotas ni pagaré, quedando abierta para pagarse después con cualquier medio.
+- **`ventas/show.blade.php`:**
+  - En facturas con `medio_pago === 'cuenta_corriente'`, muestra banner violeta **`📒 Operación cargada en Cuenta Corriente (Facturada — Pendiente de Pago)`** con acceso directo **`💵 Ir a Pagar / Cobrar Cta. Cte. →`** y badge violeta.
+  - El modal **Cambiar Medio de Pago** soporta `cpEsCtaCte` exigiendo cliente y mostrando aviso explicativo.
+- **`cajas/index.blade.php`**, **`clientes/form.blade.php`** y **`sistema/medios_pago/{index,form}.blade.php`:**
+  - Eliminadas todas las etiquetas mixtas *"Crédito / Cta Cte"*; ahora `credito` (`📄 Crédito Personal`), `ctacte` (`📒 Cuenta Corriente`) y `saldo_favor` (`💰 Dinero en Cuenta`) figuran como categorías separadas.

@@ -454,9 +454,26 @@ class ReciboController extends Controller
             return back()->with('error', 'El recibo ya se encuentra anulado.');
         }
 
+        try {
         DB::transaction(function () use ($request, $recibo) {
             $user = auth()->user();
             $cliente = $recibo->cliente;
+
+            // 1. Si el recibo canceló Cuenta Corriente generando un Crédito Personal (id_credito != null, id_cuota == null),
+            //    validar que ese crédito no tenga cuotas cobradas y darlo de baja antes de restaurar la Cuenta Corriente.
+            foreach ($recibo->detalles as $det) {
+                if (!is_null($det->id_credito) && is_null($det->id_cuota)) {
+                    $credGen = Credito::with('cuotas')->lockForUpdate()->find($det->id_credito);
+                    if ($credGen) {
+                        if ($credGen->cuotas->contains(fn($c) => (float) $c->entrego > 0)) {
+                            throw new \RuntimeException("No se puede anular este recibo: el Crédito Personal #{$credGen->full_identificador} generado al pagar la Cuenta Corriente ya registra cuotas cobradas. Anule esos pagos primero.");
+                        }
+                        $det->update(['id_credito' => null]);
+                        $credGen->cuotas()->delete();
+                        $credGen->delete();
+                    }
+                }
+            }
 
             // Revertir entregas en cuotas
             foreach ($recibo->detalles as $det) {
@@ -541,6 +558,9 @@ class ReciboController extends Controller
                 'origen_accion' => 'anulacion_recibo',
             ]);
         });
+        } catch (\Throwable $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return back()->with('success', "Recibo #{$recibo->numero_recibo} anulado correctamente y saldos compensados.");
     }

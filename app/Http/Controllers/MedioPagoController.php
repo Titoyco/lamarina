@@ -100,7 +100,7 @@ class MedioPagoController extends Controller
         $validated = $request->validate([
             'codigo'               => 'required|string|max:50|alpha_dash|unique:medios_pago,codigo',
             'nombre'               => 'required|string|max:100',
-            'tipo_base'            => 'required|in:efectivo,tarjeta,debito,tarjeta_credito,credito,banco,transferencia,cheque,otro,otros',
+            'tipo_base'            => 'required|in:efectivo,tarjeta,debito,tarjeta_credito,credito,ctacte,saldo_favor,banco,transferencia,cheque,otro,otros',
             'recargo_porcentaje'   => 'nullable|numeric|min:0|max:100',
             'descuento_porcentaje' => 'nullable|numeric|min:0|max:100',
             'requiere_referencia'  => 'nullable|boolean',
@@ -155,7 +155,7 @@ class MedioPagoController extends Controller
         $validated = $request->validate([
             'codigo'               => ['required', 'string', 'max:50', 'alpha_dash', Rule::unique('medios_pago', 'codigo')->ignore($medioPago->id)],
             'nombre'               => 'required|string|max:100',
-            'tipo_base'            => 'required|in:efectivo,tarjeta,debito,tarjeta_credito,credito,banco,transferencia,cheque,otro,otros',
+            'tipo_base'            => 'required|in:efectivo,tarjeta,debito,tarjeta_credito,credito,ctacte,saldo_favor,banco,transferencia,cheque,otro,otros',
             'recargo_porcentaje'   => 'nullable|numeric|min:0|max:100',
             'descuento_porcentaje' => 'nullable|numeric|min:0|max:100',
             'requiere_referencia'  => 'nullable|boolean',

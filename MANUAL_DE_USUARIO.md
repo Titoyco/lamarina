@@ -168,17 +168,32 @@ El módulo de Punto de Venta está optimizado para la velocidad en mostrador. Pe
 
 ---
 
-### Tarea 1.10: Cobrar con Crédito Personal (La Marina)
+### Tarea 1.10: Cobrar con Crédito Personal (Medio de Pago en Cuotas)
+- **Concepto:** El **Crédito Personal** es un medio de pago financiado en cuotas fijas con Pagaré (independiente de la Cuenta Corriente abierta).
 - **Paso a Paso:**
   1. Asegúrese de tener seleccionado un cliente registrado (ver Tarea 1.7).
-  2. Seleccione el medio de pago **Crédito Personal**.
+  2. Seleccione el medio de pago **📄 Crédito Personal**.
   3. Presione `ENTER` o `F5`/`F8` para abrir la ventana de condiciones de financiación.
-  4. Elija el plan de cuotas:
-     - `1 pago`: Sin interés.
-     - `2 cuotas`, `3 cuotas` o `4 cuotas`: El sistema calculará en tiempo real el valor de cada cuota fija aplicando la tasa vigente del lote activo de la sucursal.
-  5. El sistema comprobará que el importe no supere el disponible del cliente ni exceda su número máximo de cuotas autorizadas.
-  6. **Autorización Excepcional por Vendedor:** Si el cliente supera levemente su límite pero el encargado autoriza la compra, puede marcar la casilla `Autorización excepcional por vendedor`. La venta se procesará y quedará registrada en el legajo del cliente con el nombre del usuario responsable.
+  4. Elija el plan de cuotas (`1 pago` sin interés o `2` a `12 cuotas` según el máximo habilitado del cliente). El sistema calculará en tiempo real el valor de cada cuota fija aplicando la tasa vigente del lote activo de la sucursal.
+  5. El sistema comprobará que el importe no supere el disponible consolidado del cliente ni exceda su número máximo de cuotas autorizadas.
+  6. **Autorización Excepcional por Vendedor:** Si el cliente supera levemente su límite o presenta mora pero el encargado autoriza la compra, puede marcar la casilla `Autorización excepcional por vendedor`. La venta se procesará y quedará registrada en el legajo del cliente con el nombre del usuario responsable.
   7. Presione **Confirmar Crédito y Facturar**.
+
+---
+
+### Tarea 1.10b: Facturar a Cuenta Corriente (Cuenta Abierta) y Cobrarla Luego con Cualquier Medio
+- **Concepto:** La **📒 Cuenta Corriente** es una cuenta abierta sin cuotas ni pagaré: la mercadería se entrega y **se factura en el momento**, quedando impaga a la espera de que el cliente pase a abonar (por ejemplo, a fin de mes).
+- **Paso 1 — Cargar la compra en Cuenta Corriente (POS):**
+  1. Seleccione el cliente registrado (`F2` o directamente desde el modal de cobro) y cargue los artículos.
+  2. En el modal de cobro elija **`📒 Cuenta Corriente`**. Verá el aviso violeta confirmando que se emite la factura y el saldo queda abierto en Cuenta Corriente.
+  3. Presione **Confirmar y Facturar**. El comprobante queda emitido (sin generar crédito ni cuotas) y el monto se suma al saldo de Cuenta Corriente del cliente.
+- **Paso 2 — Cobrar / Pagar la Cuenta Corriente (cuando el cliente viene a pagar):**
+  1. Ingrese al **Estado de Cuenta** del cliente (desde *Clientes*, *Comprobantes* o el enlace directo en la factura).
+  2. En el panel superior **`📒 Cuenta Corriente Abierta (Facturado — Pendiente de Pago)`**, presione **`💵 Cobrar / Entrega Cta. Cte.`**.
+  3. Ingrese el importe a abonar (pago total o entrega parcial) y seleccione **cualquier medio de pago**:
+     - **Efectivo, Tarjeta de Débito, Tarjeta de Crédito, Transferencia/QR o Dinero en Cuenta (`saldo_a_favor`):** cancela la deuda de Cuenta Corriente, registra ingreso en Caja (si corresponde) y emite un **Recibo oficial**.
+     - **📄 Crédito Personal:** permite financiar el saldo de Cuenta Corriente en **1 a N cuotas** según el cupo del cliente. El sistema cancela la Cuenta Corriente, da de alta el **Crédito Personal + Cuotas + Pagaré imprimible** y emite el **Recibo oficial** **sin volver a facturar** (ya que las compras ya fueron facturadas originalmente).
+  4. **Anulación segura:** si un Recibo de pago de Cuenta Corriente financiado con Crédito Personal se anula antes de registrar cobros sobre sus cuotas, el sistema elimina automáticamente el crédito generado y restituye la deuda en Cuenta Corriente. Si alguna cuota ya fue cobrada, bloquea la anulación solicitando anular esos pagos primero.
 
 ---
 

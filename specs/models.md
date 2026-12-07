@@ -704,3 +704,22 @@ Detalle de cada registro enviado y su devolución bancaria:
 - `resultado`: `'pendiente'` | `'cobrado'` | `'rechazado'` | `'doble_cobro_favor'`.
 - `codigo_motivo` (`PAGADO`, `S/FONDOS`, `S/CONTRATO`, `NO HAY CUENTA`, `S/CUOTA`, `BLOQUEO`, `R10`, `R08`, `R02`, `R15`, etc.), `motivo_descripcion`, `fecha_resultado`, `importe_a_favor_generado`.
 - Relación en `Cliente`: `enviosBancariosItems()`.
+
+---
+
+## 15. Separación Formal de `MedioPago`: Crédito Personal vs Cuenta Corriente
+
+Migración: `2026_12_07_170000_separate_credito_personal_and_cuenta_corriente.php`
+
+| `codigo` | `nombre` | `tipo_base` | Comportamiento Contable / Financiero |
+|---|---|---|---|
+| `credito_personal` | `Crédito Personal` | `credito` | Medio de pago financiado en `1..N` cuotas. Crea `Credito` + `Cuota`s + Pagaré. |
+| `cuenta_corriente` | `Cuenta Corriente` | `ctacte` | Cuenta abierta sin cuotas ni pagaré. La venta se factura en el momento y suma deuda en `clientes.saldo` (`saldo -= monto`). Queda pendiente de cobro posterior por cualquier medio. |
+| `saldo_a_favor` | `Saldo a Favor` | `saldo_favor` | Dinero en cuenta disponible del cliente (`clientes.saldo_a_favor`). |
+
+### 15.1 Vínculo en `ReciboDetalle` al pagar Cuenta Corriente con Crédito Personal
+- Cuando un cliente cancela total o parcialmente su Cuenta Corriente abonando con `credito_personal`, `ClienteController::cobrarCuentaCorriente()` emite un `Recibo` cuyo `ReciboDetalle` almacena:
+  - `id_credito = $creditoGenerado->id` (permite navegación directa al crédito desde `recibos/show` y detección exacta al anular).
+  - `id_cuota = null` (distingue este renglón de un cobro de cuota común).
+  - `saldo_anterior` / `saldo_nuevo` reflejando la reducción exacta de la deuda en Cuenta Corriente.
+- Al anular el recibo (`ReciboController::anular()`), todo `ReciboDetalle` con `id_credito !== null && id_cuota === null` dispara la verificación de que el `Credito` asociado no tenga cuotas con `entrego > 0`; si está limpio, elimina sus cuotas y el `Credito`, y restituye `clientes.saldo`.

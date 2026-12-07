@@ -106,6 +106,9 @@
         get cpEsCredito() {
             return this.cpMedio === 'credito_personal';
         },
+        get cpEsCtaCte() {
+            return this.cpMedio === 'cuenta_corriente';
+        },
         get cpEsSaldoFavor() {
             return this.cpMedio === 'saldo_a_favor';
         },
@@ -187,6 +190,9 @@
                 if (this.cpInfoCredito && this.cpInfoCredito.estado_crediticio && !this.cpInfoCredito.estado_crediticio.habilitado && !this.cpAutorizadoVendedor) {
                     return false;
                 }
+            }
+            if (this.cpEsCtaCte) {
+                if (!this.cpClienteId) return false;
             }
             if (this.cpEsSaldoFavor) {
                 if (!this.cpClienteId) return false;
@@ -590,6 +596,21 @@
             </div>
         @endif
 
+        @if($venta->medio_pago === 'cuenta_corriente' && $venta->estado === 'completada' && $venta->id_cliente)
+            <div class="p-3.5 bg-violet-50 dark:bg-violet-950/40 border border-violet-300 dark:border-violet-700 rounded-xl flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                <div class="text-xs text-violet-950 dark:text-violet-100 space-y-0.5">
+                    <span class="font-black uppercase block">📒 Operación cargada en Cuenta Corriente (Facturada — Pendiente de Pago)</span>
+                    <span class="text-[11px] text-violet-800 dark:text-violet-300">
+                        Este comprobante ya fue facturado y sumado al saldo de Cuenta Corriente de <strong class="uppercase">{{ $venta->cliente?->nombre }}</strong>. El cliente puede pagarlo total o parcialmente cuando decida con Efectivo, Tarjeta, Transferencia, Dinero en Cuenta o Crédito Personal.
+                    </span>
+                </div>
+                <a href="{{ route('clientes.estado-cuenta', $venta->id_cliente) }}"
+                   class="px-3.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-black text-xs uppercase shadow-sm transition whitespace-nowrap">
+                    💵 Ir a Pagar / Cobrar Cta. Cte. →
+                </a>
+            </div>
+        @endif
+
         @if($presupuestoOrigen)
             <div class="p-3 bg-purple-50 dark:bg-purple-950/40 border border-purple-300 dark:border-purple-700 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs shadow-xs">
                 <div class="text-purple-900 dark:text-purple-100">
@@ -768,7 +789,7 @@
                         @if(in_array($venta->medio_pago, ['credito_personal', 'cuenta_corriente', 'saldo_a_favor'], true) && $venta->id_cliente)
                             <a href="{{ route('clientes.estado-cuenta', $venta->id_cliente) }}"
                                title="Ir al Estado de Cuenta del cliente"
-                               class="font-black text-xs uppercase px-2 py-0.5 rounded transition {{ $venta->medio_pago === 'credito_personal' ? 'bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-900/70 text-indigo-800 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-700' : 'bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700' }}">
+                               class="font-black text-xs uppercase px-2 py-0.5 rounded transition {{ $venta->medio_pago === 'credito_personal' ? 'bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-900/70 text-indigo-800 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-700' : ($venta->medio_pago === 'cuenta_corriente' ? 'bg-violet-100 hover:bg-violet-200 dark:bg-violet-900/70 text-violet-800 dark:text-violet-200 border border-violet-300 dark:border-violet-700' : 'bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700') }}">
                                 {{ $venta->medio_pago_formateado }} ↗
                             </a>
                         @else
@@ -1184,7 +1205,7 @@
                             1. Nuevo Medio de Pago:
                         </label>
                         <select name="medio_pago" x-model="cpMedio"
-                                @change="if ((cpEsCredito || cpEsSaldoFavor) && cpClienteId) { cargarInfoCreditoCambio(cpClienteId); }"
+                                @change="if ((cpEsCredito || cpEsSaldoFavor || cpEsCtaCte) && cpClienteId) { cargarInfoCreditoCambio(cpClienteId); }"
                                 class="w-full text-xs font-bold py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                             @foreach($mediosPago ?? [] as $mp)
                                 <option value="{{ $mp->codigo }}">{{ ($mp->icono ?: '💳') . ' ' . $mp->nombre }}</option>
@@ -1198,8 +1219,8 @@
                         <strong>⚠ Baja automática de crédito:</strong> Al cambiar de Crédito Personal a otro medio, se dará de baja el Crédito <strong>#{{ $venta->credito?->full_identificador }}</strong> y sus cuotas pendientes, dejando registro en el legajo del cliente.
                     </div>
 
-                    <!-- Bloque Cliente (cuando pasa a Crédito Personal o Saldo a Favor) -->
-                    <div x-show="cpEsCredito || cpEsSaldoFavor" class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                    <!-- Bloque Cliente (cuando pasa a Crédito Personal, Cuenta Corriente o Saldo a Favor) -->
+                    <div x-show="cpEsCredito || cpEsSaldoFavor || cpEsCtaCte" class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2">
                         <input type="hidden" name="id_cliente" :value="cpClienteId || ''">
                         <label class="block text-[11px] font-black uppercase text-slate-700 dark:text-slate-200">
                             2. Cliente de la cuenta:
@@ -1236,6 +1257,12 @@
                                     </button>
                                 </template>
                             </div>
+                        </div>
+
+                        <!-- Aviso informativo si pasa a Cuenta Corriente -->
+                        <div x-show="cpEsCtaCte && cpClienteId"
+                             class="p-2 rounded-lg bg-violet-50 dark:bg-violet-950/40 border border-violet-300 dark:border-violet-700 text-violet-900 dark:text-violet-200 text-[11px]">
+                            📒 El importe de esta factura ($ {{ number_format((float) $venta->total, 2, ',', '.') }}) quedará cargado como saldo pendiente en la <strong>Cuenta Corriente</strong> del cliente, sin cuotas ni pagaré, para ser cobrado luego con cualquier medio de pago.
                         </div>
 
                         <!-- Aviso si Saldo a Favor no alcanza -->

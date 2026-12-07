@@ -174,8 +174,9 @@ Requerimiento explícito: *"...facturar, y las facturas se pueden pagar con cred
    - Efectivo.
    - Tarjetas de Débito / Tarjetas de Crédito bancarias.
    - Transferencia bancaria / billeteras virtuales (Mercado Pago).
-   - **Crédito Personal (Cuenta Corriente La Marina):** Financiación interna en cuotas fijas calculadas sobre el total neto posterior al descuento.
-   - **Pago Mixto:** Posibilidad de abonar una entrega en efectivo/tarjeta y el saldo remanente financiarlo en cuotas de crédito personal.
+   - **Crédito Personal (`credito_personal`):** Medio de pago financiado en cuotas fijas (1 a 12) calculadas sobre el total neto, con alta de `Credito` + `Cuota`s + Pagaré imprimible y débito bancario o cobro en mostrador.
+   - **Cuenta Corriente (`cuenta_corriente`):** Modalidad de cuenta abierta separada del Crédito Personal. La mercadería se entrega y **se factura en el acto**, quedando el saldo abierto (`clientes.saldo`) sin cuotas ni pagaré hasta que el cliente decida abonar (ej. a fin de mes). Al momento de pagar su Cuenta Corriente (total o parcialmente desde Estado de Cuenta), el cliente puede abonar con **cualquier medio de pago** (Efectivo, Tarjeta Débito/Crédito, Transferencia/QR, Dinero en Cuenta o **Crédito Personal** en cuotas con Pagaré y Recibo, sin re-facturar y con anulación reversible).
+   - **Pago Mixto (Multipago):** Posibilidad de combinar libremente medios de pago en una misma operación (ej. entrega en efectivo/tarjeta/saldo a favor + saldo remanente en Crédito Personal o Cuenta Corriente).
 3. **Condiciones para Habilitar Crédito Personal en la Venta:**
    - Cliente no suspendido (`suspendido == false`).
    - Verificación de disponible: `(Deuda actual + Monto a financiar) <= Limite_Efectivo`.

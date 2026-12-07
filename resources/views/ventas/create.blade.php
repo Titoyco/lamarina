@@ -1686,6 +1686,19 @@
                     </div>
                 </template>
 
+                <!-- Panel Condicional si hay Cargo a Cuenta Corriente (cuenta abierta, pendiente de pago) -->
+                <template x-if="tienePagoCuentaCorriente()">
+                    <div class="p-2.5 rounded-xl bg-violet-50/80 dark:bg-violet-950/40 border border-violet-300 dark:border-violet-700 text-xs text-violet-950 dark:text-violet-100 space-y-1">
+                        <div class="font-black uppercase text-[10px] text-violet-800 dark:text-violet-300 flex items-center justify-between gap-2">
+                            <span>📒 Cuenta Corriente Abierta (Facturado — Pendiente de Pago)</span>
+                            <span class="font-mono" x-text="'Deuda actual Cta. Cte.: $ ' + formatDinero(deudaCtaCteCliente)"></span>
+                        </div>
+                        <p class="text-[11px] leading-snug text-violet-900 dark:text-violet-200">
+                            Se emite la factura y se entrega la mercadería ahora, quedando el saldo abierto en la <strong>Cuenta Corriente</strong> del cliente (sin cuotas ni pagaré). Cuando el cliente venga a pagar (a fin de mes o cuando decida), podrá abonar con <strong>Efectivo, Tarjeta, Transferencia, Dinero en Cuenta o Crédito Personal</strong> desde su Estado de Cuenta.
+                        </p>
+                    </div>
+                </template>
+
                 <!-- Alerta si el Saldo a Favor aplicado excede el disponible del cliente -->
                 <div x-show="excedeSaldoAFavor()"
                      class="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-[11px] font-bold flex items-center justify-between gap-2">
@@ -2916,8 +2929,18 @@
                     if (!mp) return;
                     if (mp.tipo_base === 'credito' && !this.clienteSeleccionado) {
                         this.pendienteCreditoPersonal = true;
+                        this.pendienteMedioCodigo = 'credito_personal';
                         this.pendienteCreditoFilaIdx = idx;
                         this.mensajeClienteModalCobro = 'Seleccione un cliente arriba para habilitar Crédito Personal.';
+                        this.buscandoClienteEnModalCobro = true;
+                        this.$nextTick(() => this.$refs.clienteModalCobroInput?.focus());
+                        return;
+                    }
+                    if ((mp.codigo === 'cuenta_corriente' || mp.tipo_base === 'ctacte') && !this.clienteSeleccionado) {
+                        this.pendienteCreditoPersonal = true;
+                        this.pendienteMedioCodigo = 'cuenta_corriente';
+                        this.pendienteCreditoFilaIdx = idx;
+                        this.mensajeClienteModalCobro = 'Seleccione un cliente arriba para cargar en Cuenta Corriente.';
                         this.buscandoClienteEnModalCobro = true;
                         this.$nextTick(() => this.$refs.clienteModalCobroInput?.focus());
                         return;
@@ -2961,8 +2984,18 @@
                     if (!mp) return;
                     if (mp.tipo_base === 'credito' && !this.clienteSeleccionado) {
                         this.pendienteCreditoPersonal = true;
+                        this.pendienteMedioCodigo = 'credito_personal';
                         this.pendienteCreditoFilaIdx = null;
                         this.mensajeClienteModalCobro = 'Seleccione un cliente arriba para abonar con Crédito Personal (no hace falta cancelar).';
+                        this.buscandoClienteEnModalCobro = true;
+                        this.$nextTick(() => this.$refs.clienteModalCobroInput?.focus());
+                        return;
+                    }
+                    if ((mp.codigo === 'cuenta_corriente' || mp.tipo_base === 'ctacte') && !this.clienteSeleccionado) {
+                        this.pendienteCreditoPersonal = true;
+                        this.pendienteMedioCodigo = 'cuenta_corriente';
+                        this.pendienteCreditoFilaIdx = null;
+                        this.mensajeClienteModalCobro = 'Seleccione un cliente arriba para cargar en Cuenta Corriente (no hace falta cancelar).';
                         this.buscandoClienteEnModalCobro = true;
                         this.$nextTick(() => this.$refs.clienteModalCobroInput?.focus());
                         return;
@@ -3092,6 +3125,9 @@
                 },
                 tienePagoCreditoPersonal() {
                     return (this.pagos || []).some(p => p.tipo_base === 'credito' || p.medio_pago === 'credito_personal');
+                },
+                tienePagoCuentaCorriente() {
+                    return (this.pagos || []).some(p => p.tipo_base === 'ctacte' || p.medio_pago === 'cuenta_corriente');
                 },
                 get medioPagoActual() {
                     return this.mediosPagoLista.find(m => m.codigo === this.medioPago) || null;
@@ -3237,6 +3273,7 @@
                 buscandoClienteEnModalCobro: false,
                 mensajeClienteModalCobro: '',
                 pendienteCreditoPersonal: false,
+                pendienteMedioCodigo: null,
                 pendienteCreditoFilaIdx: null,
                 acreditarSaldoFavorNc: true,
                 get saldoAFavorCliente() {
@@ -4500,12 +4537,14 @@
 
                     if (this.pendienteCreditoPersonal) {
                         const filaIdx = this.pendienteCreditoFilaIdx;
+                        const medioTarget = this.pendienteMedioCodigo || 'credito_personal';
                         this.pendienteCreditoPersonal = false;
+                        this.pendienteMedioCodigo = null;
                         this.pendienteCreditoFilaIdx = null;
                         if (filaIdx !== null && this.pagos[filaIdx]) {
-                            this.cambiarMedioPagoFila(filaIdx, 'credito_personal');
+                            this.cambiarMedioPagoFila(filaIdx, medioTarget);
                         } else {
-                            this.establecerPagoUnico('credito_personal');
+                            this.establecerPagoUnico(medioTarget);
                         }
                     } else if (this.tienePagoCreditoPersonal()) {
                         this.seleccionarCuotaPlan(Math.min(this.cuotasPlan, this.maxCuotasCliente));

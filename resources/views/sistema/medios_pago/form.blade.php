@@ -97,7 +97,9 @@
                             class="w-full text-xs py-2.5 px-3 rounded-xl border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500">
                         <option value="efectivo">💵 Efectivo Físico (Afecta Arqueo en Caja)</option>
                         <option value="tarjeta">💳 Tarjeta (Terminal POSNET / Débito / Crédito)</option>
-                        <option value="credito">📑 Crédito Personal / Cuenta Corriente (Valida cupo)</option>
+                        <option value="credito">📄 Crédito Personal (Financiado en Cuotas + Pagaré)</option>
+                        <option value="ctacte">📒 Cuenta Corriente Abierta (Facturado — Pendiente de Pago)</option>
+                        <option value="saldo_favor">💰 Dinero en Cuenta / Saldo a Favor</option>
                         <option value="banco">📱 Transferencia Bancaria / Billetera Virtual / QR</option>
                         <option value="otro">📦 Otro Medio (Cheque, Vale, etc.)</option>
                     </select>

@@ -55,6 +55,10 @@ Para la capacitación del personal de caja, administración y mostrador, consult
 - **Histórico por Medios de Pago:** Reporte consolidado por rango de fechas y sucursal.
 
 ### 3. Créditos Personales, Cuentas Corrientes y Débitos Bancarios
+- **Separación Estricta entre Crédito Personal y Cuenta Corriente:**
+  - **Crédito Personal (`credito_personal`):** Medio de pago financiado en cuotas fijas (1 a 12) que da de alta un `Credito` + `Cuota`s + Pagaré imprimible con interés del lote activo y débito bancario/ventanilla.
+  - **Cuenta Corriente (`cuenta_corriente`):** Cuenta abierta sin cuotas ni pagaré donde la mercadería se entrega y **se factura en el momento**, quedando el saldo abierto (`clientes.saldo < 0`) pendiente de pago (ej. a fin de mes).
+  - **Cancelación Flexible de Cuenta Corriente:** Cuando el cliente viene a pagar su Cuenta Corriente (total o parcialmente desde **Estado de Cuenta**), puede abonar con **cualquier medio de pago**: Efectivo, Tarjeta Débito/Crédito, Transferencia/QR, Dinero en Cuenta (`saldo_a_favor`) o **Crédito Personal** (generando `Credito` + `Cuota`s + Pagaré + `Recibo` **sin volver a facturar**, con anulación reversible siempre que no existan cuotas pagadas).
 - Registro y evaluación crediticia de clientes (titulares y autorizados), con límite consolidado entre Créditos Personales y Cuenta Corriente (`clientes.saldo`).
 - Control de límites disponibles, cálculo de cuotas e intereses de financiación, y cierre de presentaciones (corte Ushuaia día 19 / apertura día 20).
 - Cobranza de cuotas y Cuenta Corriente con recibos oficiales, permitiendo abonar con **Dinero en Cuenta (`saldo_a_favor`)** con reversión automática al anular recibos.

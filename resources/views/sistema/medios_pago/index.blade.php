@@ -69,7 +69,9 @@
                         <option value="all" {{ request('tipo_base') === 'all' ? 'selected' : '' }}>Todas las categorías</option>
                         <option value="efectivo" {{ request('tipo_base') === 'efectivo' ? 'selected' : '' }}>💵 Efectivo Físico</option>
                         <option value="tarjeta" {{ request('tipo_base') === 'tarjeta' ? 'selected' : '' }}>💳 Tarjeta (Débito/Crédito)</option>
-                        <option value="credito" {{ request('tipo_base') === 'credito' ? 'selected' : '' }}>📑 Crédito Personal / Cta Cte</option>
+                        <option value="credito" {{ request('tipo_base') === 'credito' ? 'selected' : '' }}>📄 Crédito Personal (Cuotas)</option>
+                        <option value="ctacte" {{ request('tipo_base') === 'ctacte' ? 'selected' : '' }}>📒 Cuenta Corriente (Sin Cuotas)</option>
+                        <option value="saldo_favor" {{ request('tipo_base') === 'saldo_favor' ? 'selected' : '' }}>💰 Dinero en Cuenta / Saldo a Favor</option>
                         <option value="banco" {{ request('tipo_base') === 'banco' ? 'selected' : '' }}>📱 Transferencia / QR</option>
                         <option value="otro" {{ request('tipo_base') === 'otro' ? 'selected' : '' }}>📦 Otro Medio</option>
                     </select>
@@ -207,7 +209,9 @@
                                         $badgeColor = match($medio->tipo_base) {
                                             'efectivo' => 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300',
                                             'tarjeta'  => 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 border-sky-300',
-                                            'credito'  => 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border-indigo-300',
+                                            'credito'     => 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border-indigo-300',
+                                            'ctacte'      => 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300 border-violet-300',
+                                            'saldo_favor' => 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300',
                                             'banco'    => 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300 border-teal-300',
                                             default    => 'bg-slate-100 text-slate-800 dark:bg-slate-700 dark:text-slate-200 border-slate-300',
                                         };
