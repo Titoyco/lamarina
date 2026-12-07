@@ -365,14 +365,7 @@ class ReciboController extends Controller
                 }
             }
 
-            // 6. Actualizar saldo deudor del cliente
-            $nuevoSaldoCliente = $cliente->creditos()
-                ->whereNull('fecha_cancelacion')
-                ->withSum('cuotas as saldo_pendiente', 'saldo_actual')
-                ->get()
-                ->sum('saldo_pendiente');
-
-            $cliente->update(['saldo' => $nuevoSaldoCliente]);
+            // 6. Preservar `clientes.saldo` exclusivamente para Cuenta Corriente (sin pisarlo con la suma de cuotas)
 
             // 7. Asentar novedad en el legajo del cliente
             $detalleNovedad = "Emisión de Recibo #{$recibo->numero_recibo} por $ " . number_format($importeTotal, 2, ',', '.') . " ({$validated['medio_pago']}).";
@@ -477,14 +470,21 @@ class ReciboController extends Controller
                 ]);
             }
 
-            // Reajustar saldo del cliente
-            $nuevoSaldo = $cliente->creditos()
-                ->whereNull('fecha_cancelacion')
-                ->withSum('cuotas as saldo_pendiente', 'saldo_actual')
-                ->get()
-                ->sum('saldo_pendiente');
-
-            $cliente->update(['saldo' => $nuevoSaldo]);
+            // Revertir abono a Cuenta Corriente si el recibo incluía cobro de Cta. Cte.
+            $montoCtaCteRevertir = 0.0;
+            foreach ($recibo->detalles as $det) {
+                if (is_null($det->id_cuota) && str_contains(strtolower((string) $det->concepto), 'cuenta corriente') && !str_contains(strtolower((string) $det->concepto), 'saldo a favor')) {
+                    $montoCtaCteRevertir += (float) $det->importe;
+                }
+            }
+            if ($montoCtaCteRevertir > 0) {
+                $cliLock = Cliente::lockForUpdate()->find($cliente->id);
+                if ($cliLock) {
+                    $cliLock->update([
+                        'saldo' => round((float) $cliLock->saldo - $montoCtaCteRevertir, 2),
+                    ]);
+                }
+            }
 
             // Asentar novedad en el legajo
             $mensajeAnulacion = "ANULACIÓN de Recibo #{$recibo->numero_recibo} por $ " . number_format($recibo->importe_total, 2, ',', '.') . ". Motivo: " . trim($request->motivo);

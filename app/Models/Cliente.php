@@ -33,7 +33,20 @@ class Cliente extends Model implements Auditable
      */
     public function tieneHistorial(): bool
     {
-        return $this->creditos()->exists() || (float)$this->saldo > 0;
+        return $this->creditos()->exists()
+            || abs((float) $this->saldo) > 0.009
+            || $this->ventas()->exists()
+            || $this->recibos()->exists();
+    }
+
+    /**
+     * Deuda en Cuenta Corriente abierta (sin cuotas), derivada del campo `saldo`.
+     * Convención consolidada con db.mdb: `saldo < 0` significa deuda del cliente (ej. -1571150.06 => debe $1.571.150,06).
+     */
+    public function getDeudaCuentaCorrienteAttribute(): float
+    {
+        $raw = (float) ($this->saldo ?? 0);
+        return $raw < 0 ? round(abs($raw), 2) : 0.0;
     }
 
     // Relación con la Sucursal de alta
@@ -133,13 +146,15 @@ class Cliente extends Model implements Auditable
         $suspendido = (bool) $this->suspendido;
         $limiteEfectivo = (float) ($this->limite_efectivo ?? $this->limite ?? 0);
 
-        // Deuda exigible acumulada en cuotas con saldo impago de créditos no cancelados
+        // Deuda exigible acumulada consolidada: cuotas impagas de créditos + saldo deudor en Cuenta Corriente
         $cuotasImpagas = Cuota::whereHas('credito', function ($q) {
             $q->where('id_cliente', $this->id)
               ->whereNull('fecha_cancelacion');
         })->with(['credito.presentacion'])->where('saldo_actual', '>', 0)->get();
 
-        $deudaAcumulada = (float) $cuotasImpagas->sum('saldo_actual');
+        $deudaCuotas = round((float) $cuotasImpagas->sum('saldo_actual'), 2);
+        $deudaCtaCte = $this->deuda_cuenta_corriente;
+        $deudaAcumulada = round($deudaCuotas + $deudaCtaCte, 2);
         $disponible = max(0, round($limiteEfectivo - $deudaAcumulada, 2));
 
         // Detección precisa de mora por cuota:
@@ -208,6 +223,8 @@ class Cliente extends Model implements Auditable
             'cuotas_mora_count' => $cuotasEnMora->count(),
             'detalle_mora' => $detalleMora,
             'limite_total' => $limiteEfectivo,
+            'deuda_cuotas' => $deudaCuotas,
+            'deuda_ctacte' => $deudaCtaCte,
             'deuda_acumulada' => $deudaAcumulada,
             'limite_disponible' => $disponible,
             'max_cuotas' => (int) ($this->max_cuotas ?? 4),
@@ -321,14 +338,20 @@ class Cliente extends Model implements Auditable
             }
         }
 
-        $totalAPagar = round($atrasado + $esteMes, 2);
+        $deudaCuotas = round($deudaTotal, 2);
+        $deudaCtaCte = $this->deuda_cuenta_corriente;
+        $deudaTotalConsolidada = round($deudaCuotas + $deudaCtaCte, 2);
+
+        $totalAPagar = round($atrasado + $esteMes + $deudaCtaCte, 2);
         $totalProx3 = round($proximosMeses[1]['total'] + $proximosMeses[2]['total'] + $proximosMeses[3]['total'], 2);
 
         $limiteTotal = (float) ($this->limite_efectivo ?? $this->limite ?? 0);
-        $limiteDisponible = max(0, round($limiteTotal - $deudaTotal, 2));
+        $limiteDisponible = max(0, round($limiteTotal - $deudaTotalConsolidada, 2));
 
         return [
-            'deuda_total'            => round($deudaTotal, 2),
+            'deuda_cuotas'           => $deudaCuotas,
+            'deuda_ctacte'           => $deudaCtaCte,
+            'deuda_total'            => $deudaTotalConsolidada,
             'atrasado'               => round($atrasado, 2),
             'cuotas_atrasadas'       => $cuotasAtrasadas,
             'este_mes'               => round($esteMes, 2),

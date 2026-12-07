@@ -37,6 +37,24 @@
         </div>
     </div>
 
+    @if(session('success'))
+        <div class="mb-3 p-2.5 bg-emerald-50 border border-emerald-300 rounded-md flex flex-wrap items-center justify-between gap-2 shadow-sm text-xs font-bold text-emerald-900">
+            <span>{{ session('success') }}</span>
+            @if(session('recibo_ctacte_url'))
+                <a href="{{ session('recibo_ctacte_url') }}" target="_blank"
+                   class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] py-1.5 px-3 rounded uppercase shadow-sm transition">
+                    🖨️ Imprimir Recibo {{ session('recibo_ctacte_numero') }}
+                </a>
+            @endif
+        </div>
+    @endif
+
+    @if(session('error'))
+        <div class="mb-3 p-2.5 bg-rose-50 border border-rose-300 rounded-md text-xs font-bold text-rose-800 shadow-sm">
+            {{ session('error') }}
+        </div>
+    @endif
+
     @if(session('pagare_refinanciacion_url'))
         <div class="mb-3 p-2.5 bg-emerald-50 border border-emerald-300 rounded-md flex flex-wrap items-center justify-between gap-2 shadow-sm">
             <div class="text-xs font-bold text-emerald-900">
@@ -53,11 +71,16 @@
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mb-4">
         <!-- 1. Deuda Total -->
         <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
-            <span class="text-[9px] font-bold text-slate-500 uppercase">Deuda Total (Todo)</span>
+            <span class="text-[9px] font-bold text-slate-500 uppercase">Deuda Total Consolidada</span>
             <span class="font-mono font-black text-slate-900 text-base tabular-nums mt-0.5">
                 $ {{ number_format($resumenCuotas['deuda_total'] ?? $totalAPagar, 2, ',', '.') }}
             </span>
-            <span class="text-[8.5px] text-slate-400">Todo lo que falta pagar</span>
+            <span class="text-[8.5px] text-slate-400">
+                Cuotas: ${{ number_format($resumenCuotas['deuda_cuotas'] ?? 0, 0, ',', '.') }}
+                @if(($resumenCuotas['deuda_ctacte'] ?? 0) > 0)
+                    + Cta.Cte: ${{ number_format($resumenCuotas['deuda_ctacte'], 0, ',', '.') }}
+                @endif
+            </span>
         </div>
 
         <!-- 2. Atrasado -->
@@ -84,7 +107,9 @@
             <span class="font-mono font-black text-amber-700 text-base tabular-nums mt-0.5">
                 $ {{ number_format($resumenCuotas['total_a_pagar'] ?? 0, 2, ',', '.') }}
             </span>
-            <span class="text-[8.5px] font-bold text-amber-800">Atrasado + Este Mes</span>
+            <span class="text-[8.5px] font-bold text-amber-800">
+                Atrasado + Este Mes{{ ($resumenCuotas['deuda_ctacte'] ?? 0) > 0 ? ' + Cta. Cte.' : '' }}
+            </span>
         </div>
 
         <!-- 5. Próximos 3 Meses -->
@@ -99,6 +124,86 @@
                 3°: ${{ number_format($resumenCuotas['proximos_meses'][3]['total'] ?? 0, 0, ',', '.') }}
             </span>
         </div>
+    </div>
+
+    <!-- Panel Consolidado de Cuenta Corriente (Sin Cuotas) + Saldo a Favor -->
+    @php
+        $deudaCtaCte = (float) ($resumenCuotas['deuda_ctacte'] ?? $cliente->deuda_cuenta_corriente);
+        $saldoFavorCli = (float) ($cliente->saldo_a_favor ?? 0);
+        $ventasCtaCteLista = $ventasCtaCte ?? collect();
+    @endphp
+    <div class="mb-4 bg-white rounded-xl border {{ $deudaCtaCte > 0 ? 'border-violet-300 bg-violet-50/20' : 'border-slate-200' }} shadow-sm p-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-4">
+                <div>
+                    <span class="text-[9px] font-black uppercase text-violet-700 block">📒 Cuenta Corriente (Sin Cuotas)</span>
+                    <span class="font-mono font-black text-lg tabular-nums {{ $deudaCtaCte > 0 ? 'text-violet-900' : 'text-emerald-700' }}">
+                        $ {{ number_format($deudaCtaCte, 2, ',', '.') }}
+                    </span>
+                    <span class="text-[10px] text-slate-500 ml-1">
+                        {{ $deudaCtaCte > 0 ? 'Saldo deudor en Cta. Cte.' : 'Sin deuda en Cta. Cte.' }}
+                    </span>
+                </div>
+                <div class="h-8 w-px bg-slate-200 hidden sm:block"></div>
+                <div>
+                    <span class="text-[9px] font-bold uppercase text-emerald-700 block">💰 Saldo a Favor</span>
+                    <span class="font-mono font-black text-base tabular-nums text-emerald-700">
+                        $ {{ number_format($saldoFavorCli, 2, ',', '.') }}
+                    </span>
+                </div>
+                <div class="h-8 w-px bg-slate-200 hidden sm:block"></div>
+                <div>
+                    <span class="text-[9px] font-bold uppercase text-slate-500 block">Límite Disponible Consolidado</span>
+                    <span class="font-mono font-black text-base tabular-nums text-slate-800">
+                        $ {{ number_format($resumenCuotas['limite_disponible'] ?? 0, 2, ',', '.') }}
+                    </span>
+                    <span class="text-[9px] text-slate-400 font-mono">/ ${{ number_format($resumenCuotas['limite_total'] ?? 0, 0, ',', '.') }}</span>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" @click="abrirModalCtaCte({{ $deudaCtaCte }})"
+                        class="bg-violet-600 hover:bg-violet-700 text-white font-black text-[11px] py-1.5 px-3.5 rounded-lg uppercase shadow-sm transition cursor-pointer">
+                    💵 Cobrar / Entrega Cta. Cte.
+                </button>
+                <a href="{{ route('ventas.create', ['id_cliente' => $cliente->id, 'medio_pago' => 'cuenta_corriente']) }}" target="_top"
+                   class="bg-slate-800 hover:bg-slate-900 text-white font-bold text-[11px] py-1.5 px-3 rounded-lg uppercase shadow-sm transition">
+                    🛒 Nueva Venta Cta. Cte.
+                </a>
+            </div>
+        </div>
+
+        @if($ventasCtaCteLista->isNotEmpty())
+            <div class="mt-2.5 pt-2 border-t border-slate-200">
+                <div class="text-[10px] font-black uppercase text-slate-500 mb-1">Últimas facturas cargadas en Cuenta Corriente ({{ $ventasCtaCteLista->count() }})</div>
+                <div class="overflow-x-auto max-h-40">
+                    <table class="w-full text-left text-[11px] border-collapse">
+                        <thead class="bg-slate-100 text-[9px] uppercase text-slate-600">
+                            <tr>
+                                <th class="py-1 px-2">Fecha</th>
+                                <th class="py-1 px-2">Comprobante</th>
+                                <th class="py-1 px-2">Sucursal</th>
+                                <th class="py-1 px-2 text-right">Importe</th>
+                                <th class="py-1 px-2 text-right">Ver</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach($ventasCtaCteLista as $vc)
+                                <tr class="hover:bg-slate-50">
+                                    <td class="py-1 px-2 font-mono text-slate-600">{{ $vc->fecha ? $vc->fecha->format('d/m/Y H:i') : '-' }}</td>
+                                    <td class="py-1 px-2 font-mono font-bold text-slate-800">#{{ $vc->comprobante }}</td>
+                                    <td class="py-1 px-2 text-slate-600">{{ $vc->sucursal?->nombre ?? '-' }}</td>
+                                    <td class="py-1 px-2 text-right font-mono font-bold text-violet-800">$ {{ number_format((float) $vc->total, 2, ',', '.') }}</td>
+                                    <td class="py-1 px-2 text-right">
+                                        <a href="{{ route('ventas.show', $vc->id) }}" class="text-indigo-600 hover:underline font-bold">Detalle</a>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @endif
     </div>
 
 
@@ -506,6 +611,66 @@
             </div>
         </div>
     </div>
+
+    <!-- Modal Cobro / Entrega a Cuenta de Cuenta Corriente -->
+    <div x-show="modalCtaCte" x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4"
+             @click.away="modalCtaCte = false">
+            <div class="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                <h3 class="text-sm font-black text-violet-800 uppercase">💵 Cobro / Entrega a Cuenta Corriente</h3>
+                <button type="button" @click="modalCtaCte = false" class="text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
+            </div>
+
+            <div class="p-2.5 rounded-lg bg-violet-50 border border-violet-200 text-xs text-violet-900">
+                <div>Cliente: <strong class="uppercase">{{ $cliente->nombre }}</strong></div>
+                <div>Deuda actual en Cta. Cte.: <strong class="font-mono">$ {{ number_format($deudaCtaCte, 2, ',', '.') }}</strong></div>
+                <div class="text-[11px] text-violet-700 mt-0.5">Se emitirá un Recibo oficial imprimible. Si entrega más que la deuda, el excedente queda como Saldo a Favor.</div>
+            </div>
+
+            <form action="{{ route('clientes.ctacte.cobrar', $cliente->id) }}" method="POST" class="space-y-3">
+                @csrf
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-700 uppercase mb-1">Importe a Cobrar ($):</label>
+                    <input type="number" step="0.01" min="0.01" name="importe" x-model="ctaCteImporte" required
+                           class="w-full text-sm font-mono font-black py-2 px-3 rounded-lg border-slate-300 focus:ring-violet-500 focus:border-violet-500">
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-700 uppercase mb-1">Medio de Pago:</label>
+                    <select name="medio_pago" x-model="ctaCteMedio" required
+                            class="w-full text-xs font-bold py-2 px-3 rounded-lg border-slate-300 focus:ring-violet-500 focus:border-violet-500">
+                        @forelse(($mediosPagoCobro ?? collect()) as $mpc)
+                            <option value="{{ $mpc->codigo }}">{{ $mpc->icono }} {{ $mpc->nombre }}</option>
+                        @empty
+                            <option value="efectivo">💵 Efectivo</option>
+                            <option value="transferencia">🏦 Transferencia</option>
+                            <option value="tarjeta_debito">💳 Tarjeta Débito</option>
+                            <option value="tarjeta_credito">💳 Tarjeta Crédito</option>
+                        @endforelse
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-700 uppercase mb-1">Observaciones (opcional):</label>
+                    <input type="text" name="observaciones" x-model="ctaCteObs"
+                           placeholder="Ej: Entrega parcial / cancelación Cta. Cte."
+                           class="w-full text-xs py-2 px-3 rounded-lg border-slate-300 focus:ring-violet-500 focus:border-violet-500">
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                    <button type="button" @click="modalCtaCte = false"
+                            class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs py-2 px-4 rounded-lg uppercase cursor-pointer">
+                        Cancelar
+                    </button>
+                    <button type="submit"
+                            class="bg-violet-600 hover:bg-violet-700 text-white font-black text-xs py-2 px-5 rounded-lg shadow uppercase cursor-pointer">
+                        ✓ Registrar Cobro y Emitir Recibo
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
     </div>
 
     <script>
@@ -515,6 +680,17 @@
                 seleccionados: [],
                 valorACobrar: 0,
                 cantidadCuotas: 6,
+                modalCtaCte: false,
+                ctaCteImporte: '',
+                ctaCteMedio: 'efectivo',
+                ctaCteObs: '',
+
+                abrirModalCtaCte(deudaSugerida) {
+                    this.ctaCteImporte = deudaSugerida > 0 ? Number(deudaSugerida).toFixed(2) : '';
+                    this.ctaCteMedio = 'efectivo';
+                    this.ctaCteObs = '';
+                    this.modalCtaCte = true;
+                },
 
                 get deudaSeleccionada() {
                     return Math.round(this.seleccionados.reduce((acc, c) => acc + (parseFloat(c.saldo) || 0), 0) * 100) / 100;

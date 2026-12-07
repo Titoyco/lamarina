@@ -50,6 +50,7 @@ Route::middleware('auth')->group(function () {
         Route::put('/{cliente}', [ClienteController::class, 'update'])->name('clientes.update');
         Route::delete('/{cliente}', [ClienteController::class, 'destroy'])->name('clientes.destroy');
         Route::post('/{cliente}/novedades', [ClienteController::class, 'storeNovedad'])->name('clientes.novedades.store');
+        Route::post('/{cliente}/ctacte/cobrar', [ClienteController::class, 'cobrarCuentaCorriente'])->name('clientes.ctacte.cobrar');
         Route::post('/{cliente}/consultar-bcra', [ClienteController::class, 'consultarBcra'])->name('clientes.consultar-bcra');
         // ❌ DESHABILITADAS: ClienteController no implementa creditos() ni movimientos() (HTTP 500).
         // Reemplazadas funcionalmente por 'clientes.show' y 'clientes.estado-cuenta'.
@@ -213,6 +214,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/ventas', [\App\Http\Controllers\VentaController::class, 'index'])->name('ventas.index');
     Route::get('/ventas/crear', [\App\Http\Controllers\VentaController::class, 'create'])->name('ventas.create');
     Route::post('/ventas', [\App\Http\Controllers\VentaController::class, 'store'])->name('ventas.store');
+    Route::post('/ventas/cambio-directo', [\App\Http\Controllers\VentaController::class, 'cambioDirecto'])->name('ventas.cambio-directo');
     Route::get('/ventas/buscar-producto', [\App\Http\Controllers\VentaController::class, 'buscarProducto'])->name('ventas.buscar-producto');
     Route::post('/ventas/ajuste-recuento-rapido', [\App\Http\Controllers\VentaController::class, 'ajusteRecuentoRapido'])->name('ventas.ajuste-recuento-rapido');
     Route::get('/ventas/clientes/{cliente}/info-credito', [\App\Http\Controllers\VentaController::class, 'infoCreditoCliente'])->name('ventas.cliente-info-credito');

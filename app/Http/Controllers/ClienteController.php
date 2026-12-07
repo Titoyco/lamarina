@@ -455,8 +455,24 @@ class ClienteController extends Controller
         $totalRestante    = $totalValorBase + $totalIntereses - $totalEntregado - $totalAPagar;  // Total Restante / Saldo Pendiente
         $recibos          = $cliente->recibos;
 
-        // Resumen financiero unificado de cuotas (Deuda total, atrasado, este mes, total a pagar y próximos 3 meses)
+        // Resumen financiero unificado (Cuotas + Cuenta Corriente consolidada)
         $resumenCuotas = $cliente->calcularResumenCuotas();
+
+        // Facturas recientes cargadas en Cuenta Corriente
+        $ventasCtaCte = \App\Models\Venta::with('sucursal')
+            ->where('id_cliente', $cliente->id)
+            ->where('estado', '!=', 'anulada')
+            ->where(function ($q) {
+                $q->where('medio_pago', 'cuenta_corriente')
+                  ->orWhere('pagos', 'LIKE', '%cuenta_corriente%');
+            })
+            ->orderByDesc('fecha')
+            ->limit(30)
+            ->get();
+
+        $mediosPagoCobro = \App\Models\MedioPago::activos()
+            ->whereNotIn('codigo', ['credito_personal', 'cuenta_corriente', 'saldo_a_favor'])
+            ->get();
 
         return view('clientes.estado-cuenta', compact(
             'cliente',
@@ -468,8 +484,151 @@ class ClienteController extends Controller
             'totalAPagar',
             'totalRestante',
             'resumenCuotas',
-            'recibos'
+            'recibos',
+            'ventasCtaCte',
+            'mediosPagoCobro'
         ));
+    }
+
+    /**
+     * Registra un pago o entrega a cuenta sobre la Cuenta Corriente (clientes.saldo),
+     * emite un Recibo oficial imprimible y registra el ingreso en la Caja activa si corresponde.
+     */
+    public function cobrarCuentaCorriente(Request $request, Cliente $cliente)
+    {
+        $validated = $request->validate([
+            'importe'       => 'required|numeric|min:0.01',
+            'medio_pago'    => 'required|string|max:50',
+            'observaciones' => 'nullable|string|max:500',
+        ], [
+            'importe.required' => 'Debe ingresar el importe a cobrar.',
+            'importe.min'      => 'El importe debe ser mayor a cero.',
+        ]);
+
+        $importe = round((float) $validated['importe'], 2);
+        $medioCodigo = trim($validated['medio_pago']);
+        $medioModel = \App\Models\MedioPago::where('codigo', $medioCodigo)->first();
+        $medioNombre = $medioModel?->nombre ?? ucfirst(str_replace('_', ' ', $medioCodigo));
+
+        $sucursalId = (int) (config('app.sucursal_activa.id') ?? auth()->user()?->id_sucursal ?? $cliente->id_sucursal ?? 1);
+        $user = auth()->user();
+
+        try {
+            $recibo = \Illuminate\Support\Facades\DB::transaction(function () use (
+                $cliente,
+                $importe,
+                $medioCodigo,
+                $medioModel,
+                $medioNombre,
+                $sucursalId,
+                $user,
+                $validated
+            ) {
+                $cliLock = Cliente::lockForUpdate()->findOrFail($cliente->id);
+                $saldoAnterior = round((float) ($cliLock->saldo ?? 0), 2);
+                $deudaCtaCteAnterior = $saldoAnterior < 0 ? round(abs($saldoAnterior), 2) : 0.0;
+
+                // Aplicar el pago a la deuda de Cuenta Corriente; si sobra, acreditar excedente en Saldo a Favor
+                $aplicadoCtaCte = min($importe, $deudaCtaCteAnterior);
+                $excedenteFavor = round(max(0.0, $importe - $aplicadoCtaCte), 2);
+
+                $nuevoSaldo = round($saldoAnterior + $aplicadoCtaCte, 2);
+                if (abs($nuevoSaldo) < 0.01) {
+                    $nuevoSaldo = 0.00;
+                }
+                $saldoFavorAnt = round((float) ($cliLock->saldo_a_favor ?? 0), 2);
+                $saldoFavorNuevo = round($saldoFavorAnt + $excedenteFavor, 2);
+
+                $cliLock->update([
+                    'saldo'         => $nuevoSaldo,
+                    'saldo_a_favor' => $saldoFavorNuevo,
+                ]);
+
+                // Próximo número de recibo en la sucursal
+                $ultimoNro = (int) \App\Models\Recibo::where('id_sucursal', $sucursalId)->max('numero_recibo');
+                $obsBase = 'Pago / Entrega a Cuenta Corriente';
+                if (!empty($validated['observaciones'])) {
+                    $obsBase .= ' — ' . trim($validated['observaciones']);
+                }
+
+                $recibo = \App\Models\Recibo::create([
+                    'id_sucursal'            => $sucursalId,
+                    'id_cliente'             => $cliLock->id,
+                    'id_user'                => $user?->id ?? 1,
+                    'numero_recibo'          => $ultimoNro + 1,
+                    'fecha'                  => now(),
+                    'importe_total'          => $importe,
+                    'saldo_a_favor_generado' => $excedenteFavor,
+                    'medio_pago'             => $medioNombre,
+                    'id_medio_pago'          => $medioModel?->id,
+                    'observaciones'          => $obsBase,
+                    'anulado'                => false,
+                ]);
+
+                if ($aplicadoCtaCte > 0) {
+                    \App\Models\ReciboDetalle::create([
+                        'id_recibo'      => $recibo->id,
+                        'id_credito'     => null,
+                        'id_cuota'       => null,
+                        'num_cuota'      => null,
+                        'concepto'       => 'Pago Cuenta Corriente (entrega a cuenta)',
+                        'importe'        => $aplicadoCtaCte,
+                        'saldo_anterior' => $deudaCtaCteAnterior,
+                        'saldo_nuevo'    => round(max(0, $deudaCtaCteAnterior - $aplicadoCtaCte), 2),
+                    ]);
+                }
+
+                if ($excedenteFavor > 0) {
+                    \App\Models\ReciboDetalle::create([
+                        'id_recibo'      => $recibo->id,
+                        'id_credito'     => null,
+                        'id_cuota'       => null,
+                        'num_cuota'      => null,
+                        'concepto'       => 'Acreditación en Cuenta Corriente - Saldo a Favor / Excedente',
+                        'importe'        => $excedenteFavor,
+                        'saldo_anterior' => $saldoFavorAnt,
+                        'saldo_nuevo'    => $saldoFavorNuevo,
+                    ]);
+                }
+
+                // Registrar ingreso en Caja activa si pagó en efectivo
+                $esEfectivo = ($medioCodigo === 'efectivo' || $medioModel?->tipo_base === 'efectivo');
+                if ($esEfectivo) {
+                    $cajaActiva = \App\Models\CajaSesion::activaParaSucursal($sucursalId);
+                    if ($cajaActiva) {
+                        \App\Models\CajaMovimiento::create([
+                            'id_caja_sesion' => $cajaActiva->id,
+                            'id_usuario'     => $user?->id ?? 1,
+                            'tipo'           => 'ingreso',
+                            'monto'          => $importe,
+                            'motivo'         => "Cobro Cuenta Corriente {$cliLock->nombre} ({$recibo->numero_formateado})",
+                            'comprobante'    => $recibo->numero_formateado,
+                        ]);
+                    }
+                }
+
+                $deudaRestante = $nuevoSaldo < 0 ? round(abs($nuevoSaldo), 2) : 0.0;
+                $msgNov = "COBRO CUENTA CORRIENTE ({$recibo->numero_formateado}): Ingreso de $" . number_format($importe, 2, ',', '.') . " ({$medioNombre}). Deuda Cta. Cte. restante: $" . number_format($deudaRestante, 2, ',', '.') . ".";
+                if ($excedenteFavor > 0) {
+                    $msgNov .= " Excedente acreditado en Saldo a Favor: $" . number_format($excedenteFavor, 2, ',', '.') . ".";
+                }
+                $cliLock->novedades()->create([
+                    'user_id'        => $user?->id,
+                    'usuario_nombre' => $user?->name ?? 'Operador',
+                    'mensaje'        => $msgNov,
+                    'origen_accion'  => 'cuenta_corriente',
+                ]);
+
+                return $recibo;
+            });
+
+            return redirect()->route('clientes.estado-cuenta', $cliente->id)
+                ->with('success', "✓ Cobro de Cuenta Corriente registrado — Recibo {$recibo->numero_formateado} por $ " . number_format($importe, 2, ',', '.') . ".")
+                ->with('recibo_ctacte_url', route('recibos.imprimir', $recibo->id))
+                ->with('recibo_ctacte_numero', $recibo->numero_formateado);
+        } catch (\Throwable $e) {
+            return back()->with('error', 'No se pudo registrar el cobro de Cuenta Corriente: ' . $e->getMessage());
+        }
     }
 
     public function show(Cliente $cliente)
@@ -590,6 +749,7 @@ class ClienteController extends Controller
                 'email' => $cl->email,
                 'nro_cuenta' => $cl->nro_cuenta,
                 'saldo' => (float)$cl->saldo,
+                'deuda_ctacte' => (float)$cl->deuda_cuenta_corriente,
                 'saldo_a_favor' => (float)($cl->saldo_a_favor ?? 0),
                 'suspendido' => (bool)$cl->suspendido,
                 'limite' => (float)($cl->limite ?? 0),

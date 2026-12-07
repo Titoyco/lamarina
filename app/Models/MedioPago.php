@@ -84,7 +84,8 @@ class MedioPago extends Model implements Auditable
         return match ($this->tipo_base) {
             'efectivo'    => 'Efectivo Físico',
             'tarjeta'     => 'Tarjeta (Débito/Crédito)',
-            'credito'     => 'Crédito Personal / Cta Cte',
+            'credito'     => 'Crédito Personal (Cuotas)',
+            'ctacte'      => 'Cuenta Corriente (Sin Cuotas)',
             'banco'       => 'Bancario / Transferencia / QR',
             'saldo_favor' => 'Saldo a Favor en Cuenta',
             default       => 'Otro Medio',

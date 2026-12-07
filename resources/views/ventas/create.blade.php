@@ -294,6 +294,14 @@
                             Nota de Crédito
                         </button>
 
+                        <button type="button"
+                                @click="seleccionarTipoComprobante('CAMBIO_DIRECTO')"
+                                :class="esCambioDirecto ? 'bg-teal-600 text-white shadow-xs font-black' : 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 hover:bg-teal-100 border border-teal-300 dark:border-teal-800'"
+                                class="px-2 py-0.5 rounded-md text-[11px] font-bold transition cursor-pointer"
+                                title="Cambio rápido: devuelve prenda (reingresa stock) + lleva otra y factura solo la diferencia.">
+                            🔄 Cambio / Devolución
+                        </button>
+
                         <span class="text-[9px] text-slate-400 font-mono hidden sm:inline ml-1" x-text="nombreComprobanteActual"></span>
                     </div>
 
@@ -395,6 +403,9 @@
                                         <template x-if="infoCredito && infoCredito.estado_crediticio.deuda_acumulada > 0">
                                             <span>• Deuda: $<span x-text="formatDinero(infoCredito.estado_crediticio.deuda_acumulada)"></span></span>
                                         </template>
+                                        <template x-if="deudaCtaCteCliente > 0">
+                                            <span class="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 border border-violet-300 font-black font-mono">📒 Cta.Cte: $<span x-text="formatDinero(deudaCtaCteCliente)"></span></span>
+                                        </template>
                                         <template x-if="saldoAFavorCliente > 0">
                                             <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-black font-mono">💰 Favor: $<span x-text="formatDinero(saldoAFavorCliente)"></span></span>
                                         </template>
@@ -413,7 +424,7 @@
                 </div>
 
                 <!-- Fila 2: Inputs de Carga Rápida (Monto Genérico VARIOS F4 + Escáner Barcode F3) -->
-                <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+                <div x-show="!esCambioDirecto" class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
                     
                     <!-- Input 1: Carga Rápida de Monto VARIOS (F4) - 4 columnas -->
                     <div class="md:col-span-4 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-slate-800 dark:to-slate-800/90 p-1.5 rounded-xl border border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-2">
@@ -502,8 +513,228 @@
                 </div>
             </div>
 
+            <!-- 1B. MÓDULO DIRECTO DE CAMBIO / DEVOLUCIÓN EN EL POS (1 SOLO PASO) -->
+            <div x-show="esCambioDirecto" x-cloak class="space-y-3">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <!-- Panel Izquierdo: Mercadería que DEVUELVE (Reingresa al stock) -->
+                    <div class="bg-white dark:bg-slate-800 rounded-xl border-2 border-rose-300 dark:border-rose-800 shadow-sm overflow-hidden flex flex-col">
+                        <div class="p-2.5 bg-rose-50 dark:bg-rose-950/50 border-b border-rose-200 dark:border-rose-800 flex items-center justify-between">
+                            <span class="text-xs font-black uppercase text-rose-800 dark:text-rose-200">
+                                🔴 1. Mercadería que DEVUELVE (Reingresa al stock)
+                            </span>
+                            <span class="text-[10px] font-bold text-rose-600 dark:text-rose-300">No exige stock</span>
+                        </div>
+                        <div class="p-2.5 border-b border-slate-200 dark:border-slate-700 relative">
+                            <div class="flex gap-1.5">
+                                <input type="text" x-ref="cambioDevInput" x-model="cambioDevQuery"
+                                       @keydown.enter.prevent="procesarBarcodeCambio('devuelve')"
+                                       @input.debounce.250ms="buscarProductoCambio('devuelve')"
+                                       placeholder="Escanear código o buscar prenda que devuelve..."
+                                       class="w-full text-xs font-mono py-1.5 px-2.5 rounded-lg border-rose-300 dark:border-rose-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-rose-500">
+                                <button type="button" @click="procesarBarcodeCambio('devuelve')"
+                                        class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase shrink-0 cursor-pointer">
+                                    + Agregar
+                                </button>
+                            </div>
+                            <div x-show="cambioDevSugerencias.length > 0" @click.away="cambioDevSugerencias = []"
+                                 class="absolute left-2.5 right-2.5 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg shadow-xl z-40 max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                                <template x-for="p in cambioDevSugerencias" :key="'cd-' + p.id">
+                                    <button type="button" @click="agregarItemCambio('devuelve', p)"
+                                            class="w-full text-left px-2.5 py-1.5 hover:bg-rose-50 dark:hover:bg-slate-800 flex items-center justify-between text-xs cursor-pointer">
+                                        <div>
+                                            <div class="font-bold text-slate-900 dark:text-white" x-text="p.descripcion"></div>
+                                            <div class="text-[10px] font-mono text-slate-500" x-text="'Cód: ' + p.codigo + ' • Stock actual: ' + p.stock"></div>
+                                        </div>
+                                        <span class="font-mono font-black text-rose-700 dark:text-rose-300" x-text="'$' + formatDinero(p.precio_venta)"></span>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                        <div class="overflow-y-auto min-h-[160px] max-h-[260px] divide-y divide-slate-100 dark:divide-slate-700">
+                            <template x-for="(it, idx) in cambioDevoluciones" :key="'d-' + idx">
+                                <div class="p-2 flex items-center justify-between gap-2 text-xs">
+                                    <div class="min-w-0 flex-1">
+                                        <div class="font-bold text-slate-900 dark:text-white truncate" x-text="it.descripcion"></div>
+                                        <div class="text-[10px] font-mono text-slate-500" x-text="'Cód: ' + (it.codigo_producto || '-')"></div>
+                                    </div>
+                                    <input type="number" min="1" step="1" x-model.number="it.cantidad"
+                                           class="w-14 text-center font-mono font-bold text-xs py-1 px-1 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900">
+                                    <div class="relative w-24">
+                                        <span class="absolute left-1.5 top-1 text-[10px] text-slate-400">$</span>
+                                        <input type="number" min="0" step="0.01" x-model.number="it.precio_unitario"
+                                               class="w-full text-right font-mono font-bold text-xs py-1 pl-4 pr-1 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900">
+                                    </div>
+                                    <span class="font-mono font-black text-rose-700 dark:text-rose-300 w-20 text-right"
+                                          x-text="'$' + formatDinero((Number(it.cantidad)||0) * (Number(it.precio_unitario)||0))"></span>
+                                    <button type="button" @click="cambioDevoluciones.splice(idx, 1)" class="text-rose-500 hover:text-rose-700 font-bold px-1 cursor-pointer">✕</button>
+                                </div>
+                            </template>
+                            <template x-if="cambioDevoluciones.length === 0">
+                                <div class="py-10 text-center text-slate-400 text-xs">
+                                    Escaneá o buscá la prenda que devuelve la clienta
+                                </div>
+                            </template>
+                        </div>
+                        <div class="p-2.5 bg-rose-50/70 dark:bg-rose-950/40 border-t border-rose-200 dark:border-rose-800 flex items-center justify-between text-xs font-black">
+                            <span class="uppercase text-rose-800 dark:text-rose-200">Total Devuelve (+Stock):</span>
+                            <span class="font-mono text-base text-rose-700 dark:text-rose-300" x-text="'$ ' + formatDinero(cambioTotalDevuelve)"></span>
+                        </div>
+                    </div>
+
+                    <!-- Panel Derecho: Mercadería que LLEVA (Descuenta del stock) -->
+                    <div class="bg-white dark:bg-slate-800 rounded-xl border-2 border-emerald-300 dark:border-emerald-800 shadow-sm overflow-hidden flex flex-col">
+                        <div class="p-2.5 bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-200 dark:border-emerald-800 flex items-center justify-between">
+                            <span class="text-xs font-black uppercase text-emerald-800 dark:text-emerald-200">
+                                🟢 2. Mercadería que LLEVA (Descuenta del stock)
+                            </span>
+                            <span class="text-[10px] font-bold text-emerald-600 dark:text-emerald-300">Opcional si solo devuelve</span>
+                        </div>
+                        <div class="p-2.5 border-b border-slate-200 dark:border-slate-700 relative">
+                            <div class="flex gap-1.5">
+                                <input type="text" x-ref="cambioLlevaInput" x-model="cambioLlevaQuery"
+                                       @keydown.enter.prevent="procesarBarcodeCambio('lleva')"
+                                       @input.debounce.250ms="buscarProductoCambio('lleva')"
+                                       placeholder="Escanear código o buscar prenda nueva que lleva..."
+                                       class="w-full text-xs font-mono py-1.5 px-2.5 rounded-lg border-emerald-300 dark:border-emerald-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-emerald-500">
+                                <button type="button" @click="procesarBarcodeCambio('lleva')"
+                                        class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase shrink-0 cursor-pointer">
+                                    + Agregar
+                                </button>
+                            </div>
+                            <div x-show="cambioLlevaSugerencias.length > 0" @click.away="cambioLlevaSugerencias = []"
+                                 class="absolute left-2.5 right-2.5 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg shadow-xl z-40 max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                                <template x-for="p in cambioLlevaSugerencias" :key="'cl-' + p.id">
+                                    <button type="button" @click="agregarItemCambio('lleva', p)"
+                                            class="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center justify-between text-xs cursor-pointer">
+                                        <div>
+                                            <div class="font-bold text-slate-900 dark:text-white" x-text="p.descripcion"></div>
+                                            <div class="text-[10px] font-mono" :class="p.stock > 0 ? 'text-emerald-600' : 'text-rose-600 font-bold'" x-text="'Cód: ' + p.codigo + ' • Stock: ' + p.stock"></div>
+                                        </div>
+                                        <span class="font-mono font-black text-emerald-700 dark:text-emerald-300" x-text="'$' + formatDinero(p.precio_venta)"></span>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                        <div class="overflow-y-auto min-h-[160px] max-h-[260px] divide-y divide-slate-100 dark:divide-slate-700">
+                            <template x-for="(it, idx) in cambioLlevados" :key="'l-' + idx">
+                                <div class="p-2 flex items-center justify-between gap-2 text-xs">
+                                    <div class="min-w-0 flex-1">
+                                        <div class="font-bold text-slate-900 dark:text-white truncate" x-text="it.descripcion"></div>
+                                        <div class="text-[10px] font-mono text-slate-500" x-text="'Cód: ' + (it.codigo_producto || '-') + (it.controla_stock ? ' • Stock: ' + it.stock : '')"></div>
+                                    </div>
+                                    <input type="number" min="1" step="1" x-model.number="it.cantidad"
+                                           class="w-14 text-center font-mono font-bold text-xs py-1 px-1 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900">
+                                    <div class="relative w-24">
+                                        <span class="absolute left-1.5 top-1 text-[10px] text-slate-400">$</span>
+                                        <input type="number" min="0" step="0.01" x-model.number="it.precio_unitario"
+                                               class="w-full text-right font-mono font-bold text-xs py-1 pl-4 pr-1 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900">
+                                    </div>
+                                    <span class="font-mono font-black text-emerald-700 dark:text-emerald-300 w-20 text-right"
+                                          x-text="'$' + formatDinero((Number(it.cantidad)||0) * (Number(it.precio_unitario)||0))"></span>
+                                    <button type="button" @click="cambioLlevados.splice(idx, 1)" class="text-rose-500 hover:text-rose-700 font-bold px-1 cursor-pointer">✕</button>
+                                </div>
+                            </template>
+                            <template x-if="cambioLlevados.length === 0">
+                                <div class="py-10 text-center text-slate-400 text-xs">
+                                    Escaneá la prenda nueva que se lleva (o dejalo vacío si solo devuelve)
+                                </div>
+                            </template>
+                        </div>
+                        <div class="p-2.5 bg-emerald-50/70 dark:bg-emerald-950/40 border-t border-emerald-200 dark:border-emerald-800 flex items-center justify-between text-xs font-black">
+                            <span class="uppercase text-emerald-800 dark:text-emerald-200">Total Lleva (-Stock):</span>
+                            <span class="font-mono text-base text-emerald-700 dark:text-emerald-300" x-text="'$ ' + formatDinero(cambioTotalLleva)"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Barra Resumen de Diferencia & Confirmación de Cambio Directo -->
+                <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-3.5 space-y-3">
+                    <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                        <!-- Indicador de Diferencia -->
+                        <div class="md:col-span-4 p-2.5 rounded-xl border"
+                             :class="cambioDiferencia > 0 ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-300' : (cambioDiferencia < 0 ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300' : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300')">
+                            <span class="text-[10px] font-black uppercase block"
+                                  :class="cambioDiferencia > 0 ? 'text-indigo-700' : (cambioDiferencia < 0 ? 'text-amber-800' : 'text-emerald-800')"
+                                  x-text="cambioDiferencia > 0 ? 'DIFERENCIA A FACTURAR Y COBRAR' : (cambioDiferencia < 0 ? 'DIFERENCIA A FAVOR DE LA CLIENTA (NC)' : 'CAMBIO SIN DIFERENCIA ($0)')"></span>
+                            <span class="font-mono font-black text-2xl tabular-nums"
+                                  :class="cambioDiferencia > 0 ? 'text-indigo-900 dark:text-indigo-200' : (cambioDiferencia < 0 ? 'text-amber-800 dark:text-amber-200' : 'text-emerald-700 dark:text-emerald-300')"
+                                  x-text="'$ ' + formatDinero(Math.abs(cambioDiferencia))"></span>
+                        </div>
+
+                        <!-- Opciones según signo de la diferencia -->
+                        <div class="md:col-span-5 space-y-2">
+                            <!-- Si diferencia > 0: elegir medio de pago -->
+                            <template x-if="cambioDiferencia > 0">
+                                <div class="space-y-1.5">
+                                    <label class="block text-[10px] font-black uppercase text-slate-600 dark:text-slate-300">Medio de pago para la diferencia:</label>
+                                    <div class="flex flex-wrap gap-1.5">
+                                        <select x-model="cambioMedioPago"
+                                                class="flex-1 text-xs font-bold py-1.5 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                                            <template x-for="mp in mediosPagoLista" :key="'cmp-' + mp.codigo">
+                                                <option :value="mp.codigo" x-text="(mp.icono || '') + ' ' + mp.nombre"></option>
+                                            </template>
+                                        </select>
+                                        <select x-show="cambioMedioPago === 'credito_personal'" x-model.number="cambioCuotas"
+                                                class="w-28 text-xs font-bold py-1.5 px-2 rounded-lg border-amber-300 bg-amber-50 text-amber-900">
+                                            <template x-for="n in [1,2,3,4,5,6,9,12]" :key="'cc-' + n">
+                                                <option :value="n" x-text="n + ' cuota(s)'"></option>
+                                            </template>
+                                        </select>
+                                    </div>
+                                    <input type="text" x-model="cambioObs" placeholder="Observación opcional (ej: cambio de talle)..."
+                                           class="w-full text-xs py-1 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                                </div>
+                            </template>
+
+                            <!-- Si diferencia < 0: elegir destino del saldo a favor / NC -->
+                            <template x-if="cambioDiferencia < 0">
+                                <div class="space-y-1.5">
+                                    <label class="block text-[10px] font-black uppercase text-slate-600 dark:text-slate-300">Destino del importe a favor (Nota de Crédito):</label>
+                                    <select x-model="cambioDestinoFavor"
+                                            class="w-full text-xs font-bold py-1.5 px-2.5 rounded-lg border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                                        <option value="saldo_a_favor">💰 Acreditar en Saldo a Favor del cliente</option>
+                                        <option value="cuenta_corriente">📒 Descontar de Cuenta Corriente del cliente</option>
+                                        <option value="efectivo">💵 Devolver en Efectivo (egreso de caja)</option>
+                                        <option value="sin_movimiento">📝 Solo emitir Nota de Crédito (sin movimiento)</option>
+                                    </select>
+                                    <input type="text" x-model="cambioObs" placeholder="Observación opcional..."
+                                           class="w-full text-xs py-1 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                                </div>
+                            </template>
+
+                            <!-- Si diferencia == 0 -->
+                            <template x-if="cambioDiferencia === 0">
+                                <div class="space-y-1.5">
+                                    <p class="text-xs text-emerald-700 dark:text-emerald-300 font-semibold">
+                                        ✓ Mismo valor: reingresa la prenda devuelta, descuenta la nueva y emite comprobante interno de cambio sin facturar en ARCA.
+                                    </p>
+                                    <input type="text" x-model="cambioObs" placeholder="Observación opcional (ej: cambio de color / talle)..."
+                                           class="w-full text-xs py-1 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                                </div>
+                            </template>
+                        </div>
+
+                        <!-- Botón Confirmar Cambio Directo -->
+                        <div class="md:col-span-3 flex flex-col gap-1.5">
+                            <button type="button" @click="enviarCambioDirecto()"
+                                    :disabled="cambioDevoluciones.length === 0 || procesando"
+                                    :class="(cambioDevoluciones.length === 0 || procesando) ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-700 text-white shadow-lg cursor-pointer'"
+                                    class="w-full py-3 px-4 rounded-xl font-black text-xs uppercase tracking-wide transition">
+                                <span x-show="!procesando"
+                                      x-text="cambioDiferencia > 0 ? '✓ Facturar Diferencia ($ ' + formatDinero(cambioDiferencia) + ')' : (cambioDiferencia < 0 ? '✓ Emitir NC ($ ' + formatDinero(Math.abs(cambioDiferencia)) + ')' : '✓ Confirmar Cambio ($ 0)')"></span>
+                                <span x-show="procesando" x-cloak>⏳ Procesando...</span>
+                            </button>
+                            <button type="button" @click="limpiarCambioDirecto()"
+                                    class="w-full py-1 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold text-[10px] uppercase cursor-pointer">
+                                Limpiar Cambio
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- 2. TABLA DE ARTÍCULOS A ANCHO COMPLETO (COMPACT DATA-GRID) -->
-            <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
+            <div x-show="!esCambioDirecto" class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
                 <div class="p-2.5 bg-slate-100 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
                     <span class="text-xs font-black uppercase text-slate-700 dark:text-slate-300 tracking-wider flex items-center gap-1.5">
                         <span>🛒</span>
@@ -626,7 +857,7 @@
             </div>
 
             <!-- 3. BARRA INFERIOR DE TOTALES Y FACTURACIÓN (FULL WIDTH SUMMARY BAR) -->
-            <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-3">
+            <div x-show="!esCambioDirecto" class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-3">
                 <div class="flex flex-col md:flex-row items-center justify-between gap-4">
                     
                     <!-- Lado Izquierdo: Descuento General Manual y Promos -->
@@ -1065,6 +1296,10 @@
                                     <span class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase border"
                                           :class="infoCredito.estado_crediticio.habilitado ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-rose-100 text-rose-800 border-rose-300'"
                                           x-text="infoCredito.estado_crediticio.habilitado ? ('✓ HABILITADO • Hasta ' + maxCuotasCliente + 'c') : '⚠ NO HABILITADO'"></span>
+                                </template>
+                                <template x-if="deudaCtaCteCliente > 0">
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-black font-mono tabular-nums bg-violet-100 dark:bg-violet-950 text-violet-800 dark:text-violet-300 border border-violet-300 dark:border-violet-700"
+                                          x-text="'📒 Cta.Cte: $' + formatDinero(deudaCtaCteCliente)"></span>
                                 </template>
                                 <template x-if="saldoAFavorCliente > 0">
                                     <span class="px-1.5 py-0.5 rounded text-[10px] font-black font-mono tabular-nums bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700"
@@ -2020,6 +2255,176 @@
                 get esRemito() { return this.tipoComprobante === 'REMITO'; },
                 get esPresupuesto() { return this.tipoComprobante === 'PRESUPUESTO'; },
                 get esNotaCredito() { return this.tipoComprobante.includes('NOTA_CREDITO'); },
+                get esCambioDirecto() { return this.tipoComprobante === 'CAMBIO_DIRECTO'; },
+                get deudaCtaCteCliente() {
+                    if (this.infoCredito && this.infoCredito.cliente && this.infoCredito.cliente.deuda_ctacte !== undefined) {
+                        return parseFloat(this.infoCredito.cliente.deuda_ctacte) || 0;
+                    }
+                    if (this.clienteSeleccionado) {
+                        if (this.clienteSeleccionado.deuda_ctacte !== undefined) {
+                            return parseFloat(this.clienteSeleccionado.deuda_ctacte) || 0;
+                        }
+                        let s = parseFloat(this.clienteSeleccionado.saldo) || 0;
+                        return s < 0 ? Math.abs(s) : 0;
+                    }
+                    return 0;
+                },
+
+                // Estado del módulo rápido de Cambio / Devolución directo
+                cambioDevQuery: '',
+                cambioDevSugerencias: [],
+                cambioDevoluciones: [],
+                cambioLlevaQuery: '',
+                cambioLlevaSugerencias: [],
+                cambioLlevados: [],
+                cambioMedioPago: 'efectivo',
+                cambioCuotas: 1,
+                cambioDestinoFavor: 'saldo_a_favor',
+                cambioObs: '',
+                get cambioTotalDevuelve() {
+                    return Math.round(this.cambioDevoluciones.reduce((acc, it) => acc + ((Number(it.cantidad) || 0) * (Number(it.precio_unitario) || 0)), 0) * 100) / 100;
+                },
+                get cambioTotalLleva() {
+                    return Math.round(this.cambioLlevados.reduce((acc, it) => acc + ((Number(it.cantidad) || 0) * (Number(it.precio_unitario) || 0)), 0) * 100) / 100;
+                },
+                get cambioDiferencia() {
+                    return Math.round((this.cambioTotalLleva - this.cambioTotalDevuelve) * 100) / 100;
+                },
+                async buscarProductoCambio(lado) {
+                    let q = (lado === 'devuelve' ? this.cambioDevQuery : this.cambioLlevaQuery).trim();
+                    if (q.length < 2) {
+                        if (lado === 'devuelve') this.cambioDevSugerencias = [];
+                        else this.cambioLlevaSugerencias = [];
+                        return;
+                    }
+                    try {
+                        let res = await fetch(`{{ route('ventas.buscar-producto') }}?q=${encodeURIComponent(q)}&sucursal_id={{ $sucursalActiva->id ?? 1 }}`);
+                        let data = await res.json();
+                        let lista = data.exact && data.producto ? [data.producto] : (data.productos || []);
+                        if (lado === 'devuelve') this.cambioDevSugerencias = lista;
+                        else this.cambioLlevaSugerencias = lista;
+                    } catch (e) {}
+                },
+                async procesarBarcodeCambio(lado) {
+                    let q = (lado === 'devuelve' ? this.cambioDevQuery : this.cambioLlevaQuery).trim();
+                    if (!q) return;
+                    try {
+                        let res = await fetch(`{{ route('ventas.buscar-producto') }}?q=${encodeURIComponent(q)}&sucursal_id={{ $sucursalActiva->id ?? 1 }}`);
+                        let data = await res.json();
+                        if (data.exact && data.producto) {
+                            this.agregarItemCambio(lado, data.producto);
+                            return;
+                        }
+                        if (data.productos && data.productos.length === 1) {
+                            this.agregarItemCambio(lado, data.productos[0]);
+                            return;
+                        }
+                        if (lado === 'devuelve') this.cambioDevSugerencias = data.productos || [];
+                        else this.cambioLlevaSugerencias = data.productos || [];
+                    } catch (e) {}
+                },
+                agregarItemCambio(lado, prod) {
+                    if (!prod) return;
+                    if (lado === 'lleva' && prod.controla_stock && (Number(prod.stock) || 0) <= 0) {
+                        alert(`El artículo "${prod.descripcion}" no tiene stock disponible en esta sucursal.`);
+                        return;
+                    }
+                    let lista = (lado === 'devuelve') ? this.cambioDevoluciones : this.cambioLlevados;
+                    let ex = lista.find(i => i.id_producto === prod.id);
+                    if (ex) {
+                        ex.cantidad = (Number(ex.cantidad) || 0) + 1;
+                    } else {
+                        lista.push({
+                            id_producto: prod.id,
+                            codigo_producto: prod.codigo || prod.codigo_barra || '',
+                            descripcion: prod.descripcion,
+                            cantidad: 1,
+                            precio_unitario: Number(prod.precio_venta) || 0,
+                            controla_stock: !!prod.controla_stock,
+                            stock: Number(prod.stock) || 0,
+                        });
+                    }
+                    if (lado === 'devuelve') {
+                        this.cambioDevQuery = '';
+                        this.cambioDevSugerencias = [];
+                    } else {
+                        this.cambioLlevaQuery = '';
+                        this.cambioLlevaSugerencias = [];
+                    }
+                    if (this.deudaCtaCteCliente > 0 && this.cambioDestinoFavor === 'saldo_a_favor') {
+                        this.cambioDestinoFavor = 'cuenta_corriente';
+                    }
+                },
+                limpiarCambioDirecto() {
+                    this.cambioDevQuery = '';
+                    this.cambioDevSugerencias = [];
+                    this.cambioDevoluciones = [];
+                    this.cambioLlevaQuery = '';
+                    this.cambioLlevaSugerencias = [];
+                    this.cambioLlevados = [];
+                    this.cambioMedioPago = 'efectivo';
+                    this.cambioCuotas = 1;
+                    this.cambioObs = '';
+                },
+                async enviarCambioDirecto() {
+                    if (this.procesando || this.cambioDevoluciones.length === 0) return;
+                    this.procesando = true;
+                    try {
+                        let res = await fetch('{{ route("ventas.cambio-directo") }}', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                            },
+                            body: JSON.stringify({
+                                id_sucursal: {{ $sucursalActiva->id ?? 1 }},
+                                id_cliente: this.clienteSeleccionado ? this.clienteSeleccionado.id : null,
+                                cliente_nombre: this.clienteSeleccionado ? this.clienteSeleccionado.nombre : 'CONSUMIDOR FINAL',
+                                cliente_documento: this.clienteSeleccionado ? (this.clienteSeleccionado.dni || this.clienteSeleccionado.cuit) : null,
+                                tipo_factura: 'FACTURA_B',
+                                medio_pago: this.cambioMedioPago,
+                                cuotas: this.cambioCuotas,
+                                destino_favor: this.cambioDestinoFavor,
+                                observaciones: this.cambioObs,
+                                items_devuelve: this.cambioDevoluciones,
+                                items_lleva: this.cambioLlevados,
+                            })
+                        });
+                        let data = await res.json();
+                        if (!res.ok || !data.success) {
+                            alert(data.error || 'No se pudo procesar el cambio de mercadería.');
+                            return;
+                        }
+                        this.ventaExitosa = {
+                            id: data.venta_id,
+                            comprobante: data.comprobante,
+                            total: data.total,
+                            tipo_emision: data.tipo_emision,
+                            cae: data.cae,
+                            cae_vencimiento: data.cae_vencimiento,
+                            afip_qr: data.afip_qr,
+                            ticket_url: data.ticket_url,
+                            a5_url: data.a5_url,
+                            a4_url: data.a4_url,
+                            enviar_email_url: data.enviar_email_url || null,
+                            redirect_url: data.redirect_url,
+                            id_credito: data.id_credito || null,
+                            pagare_url: data.pagare_url || null
+                        };
+                        this.emailFacturaDestino = (data.cliente_email || this.clienteSeleccionado?.email || '').trim();
+                        this.emailFacturaEstadoMsg = '';
+                        this.emailFacturaEstadoOk = false;
+                        this.documentoExitoTipo = (data.id_credito && data.pagare_url) ? 'pagare' : (data.formato_impresion || 'a5');
+                        this.limpiarCambioDirecto();
+                        this.modalExito = true;
+                        this.focusBtnImprimirExito();
+                    } catch (e) {
+                        alert('Error de conexión al procesar el cambio.');
+                    } finally {
+                        this.procesando = false;
+                    }
+                },
 
                 get nombreComprobanteActual() {
                     switch(this.tipoComprobante) {
@@ -2031,6 +2436,7 @@
                         case 'NOTA_CREDITO_B': return 'NOTA DE CRÉDITO B';
                         case 'NOTA_CREDITO_A': return 'NOTA DE CRÉDITO A';
                         case 'NOTA_CREDITO': return 'NOTA DE CRÉDITO';
+                        case 'CAMBIO_DIRECTO': return 'CAMBIO / DEVOLUCIÓN DIRECTO (Solo Factura Diferencia)';
                         default: return this.tipoComprobante;
                     }
                 },
@@ -4151,6 +4557,7 @@
 
                 iniciarNuevaVenta() {
                     this.items = [];
+                    this.limpiarCambioDirecto();
                     this.descuentoManual = 0;
                     this.tipoDescuentoManual = 'monto';
                     this.clienteSeleccionado = null;

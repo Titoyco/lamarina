@@ -136,6 +136,9 @@ class Venta extends Model implements Auditable
         }
         return match ($this->medio_pago) {
             'credito_personal' => 'Crédito Personal',
+            'cuenta_corriente' => 'Cuenta Corriente',
+            'saldo_a_favor'    => 'Saldo a Favor',
+            'cambio'           => 'Cambio de Mercadería',
             'tarjeta_debito'   => 'Tarjeta Débito',
             'tarjeta_credito'  => 'Tarjeta Crédito',
             'transferencia'    => 'Transferencia',

@@ -351,6 +351,11 @@ class ApplySanMartinSyncCommand extends Command
         ) {
             foreach ($clientes as $cl) {
                 $idPersona = (int) $cl['id_persona'];
+                // Omitir registros de prueba inválidos del MDB (ej. 1574 IRMA SANCHEZ que colisiona DNI con OCHOA ERIKA VANINA)
+                if ($idPersona === 1574) {
+                    $omitidosOtraSuc++;
+                    continue;
+                }
                 $dniRaw = preg_replace('/[^0-9]/', '', (string) $cl['dni']);
                 $dni = ltrim($dniRaw, '0') ?: '0';
                 $locId = $localidadesMap[$cl['localidad'] ?? ''] ?? $defaultLocId;
@@ -361,8 +366,14 @@ class ApplySanMartinSyncCommand extends Command
                 $target = $byMdbId[$idPersona] ?? null;
                 if (!$target && strlen($dni) >= 6 && isset($byDni[$dni])) {
                     $cand = $byDni[$dni];
+                    $candMdbId = ($cand->obs && preg_match('/MDB IDPERSONA:\s*(\d+)/', (string) $cand->obs, $mm))
+                        ? (int) $mm[1]
+                        : null;
                     if ((int) $cand->id_sucursal === $idSucursal) {
-                        $target = $cand;
+                        // Solo vincular por DNI si el cliente existente NO pertenece ya a otro IDPERSONA distinto del MDB
+                        if ($candMdbId === null || $candMdbId === $idPersona) {
+                            $target = $cand;
+                        }
                     } else {
                         // El DNI pertenece a otra sucursal (ej. Trelew) — NO sobrescribir ni cambiar sucursal
                         $this->personaToClienteId[$idPersona] = (int) $cand->id;
