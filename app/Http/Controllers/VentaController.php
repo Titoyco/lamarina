@@ -737,6 +737,7 @@ class VentaController extends Controller
                 'descuento'               => 'nullable|numeric|min:0',
                 'cuotas'                  => 'nullable|integer|min:1|max:12',
                 'autorizado_vendedor'     => 'nullable|boolean',
+                'auto_ajustar_stock'      => 'nullable|boolean',
                 'observaciones'           => 'nullable|string|max:1000',
                 'id_presupuesto_origen'   => 'nullable|integer|exists:ventas,id',
                 'items'                   => 'required|array|min:1',
@@ -1036,6 +1037,7 @@ class VentaController extends Controller
         }
 
         $acreditarSaldoFavorNc = filter_var($request->input('acreditar_saldo_favor', false), FILTER_VALIDATE_BOOLEAN);
+        $autoAjustarStock = filter_var($request->input('auto_ajustar_stock', false), FILTER_VALIDATE_BOOLEAN);
 
         // 1. Resolver Punto de Venta asignado a este puesto / terminal (disponible tanto en la transacción como en la respuesta)
         $idPuntoVenta = $validated['id_punto_venta'] ?? session('terminal_punto_venta_id');
@@ -1065,6 +1067,7 @@ class VentaController extends Controller
                 $montoSaldoAFavor,
                 $montoCuentaCorriente,
                 $acreditarSaldoFavorNc,
+                $autoAjustarStock,
                 $cajaActiva,
                 $autorizadoVendedor,
                 $estadoCred,
@@ -1338,7 +1341,32 @@ class VentaController extends Controller
                             } else {
                                 // Facturas y Remitos: SÍ descuentan stock
                                 if ($stockAnterior < $cant) {
-                                    throw new \Exception("Stock insuficiente para el artículo '{$producto->descripcion}' en {$sucursal->nombre}. Stock disponible: {$stockAnterior}, solicitado: {$cant}. Realice la corrección por recuento físico antes de continuar.");
+                                    if (!$autoAjustarStock) {
+                                        throw new \Exception("Stock insuficiente para el artículo '{$producto->descripcion}' en {$sucursal->nombre}. Stock disponible: {$stockAnterior}, solicitado: {$cant}. Confirme el alta/baja automática antes de facturar.");
+                                    }
+
+                                    // Alta automática por recuento al confirmar facturación con faltante
+                                    $faltante = round($cant - $stockAnterior, 2);
+                                    $stockTrasAlta = round($stockAnterior + $faltante, 2);
+                                    $stockRow->update(['stock' => $stockTrasAlta]);
+
+                                    ProductoMovimiento::create([
+                                        'producto_id'      => $producto->id,
+                                        'sucursal_id'      => $sucursal->id,
+                                        'tipo'             => 'correccion',
+                                        'cantidad'         => $faltante,
+                                        'stock_anterior'   => $stockAnterior,
+                                        'stock_nuevo'      => $stockTrasAlta,
+                                        'precio_costo'     => $producto->precio_costo ?? 0,
+                                        'precio_venta'     => $unitario,
+                                        'usuario_id'       => $user?->id,
+                                        'comprobante'      => $comprobanteFormateado,
+                                        'motivo'           => "Alta automática por faltante al facturar {$comprobanteFormateado}",
+                                        'referencia_type'  => Venta::class,
+                                        'referencia_id'    => $venta->id,
+                                    ]);
+
+                                    $stockAnterior = $stockTrasAlta;
                                 }
 
                                 $descuentaStock = true;

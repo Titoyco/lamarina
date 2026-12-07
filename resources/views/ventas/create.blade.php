@@ -723,11 +723,19 @@
 
             <!-- 2. TABLA DE ARTÍCULOS A ANCHO COMPLETO (COMPACT DATA-GRID) -->
             <div x-show="!esCambioDirecto" class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-                <div class="p-2.5 bg-slate-100 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-                    <span class="text-xs font-black uppercase text-slate-700 dark:text-slate-300 tracking-wider flex items-center gap-1.5">
-                        <span x-text="esPresupuesto ? '📋' : '🛒'"></span>
-                        <span x-text="(esPresupuesto ? 'Detalle de Presupuesto (' : 'Detalle de Factura (') + items.length + ' artículos cargados)'"></span>
-                    </span>
+                <div class="p-2.5 bg-slate-100 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-black uppercase text-slate-700 dark:text-slate-300 tracking-wider flex items-center gap-1.5">
+                            <span x-text="esPresupuesto ? '📋' : '🛒'"></span>
+                            <span x-text="(esPresupuesto ? 'Detalle de Presupuesto (' : 'Detalle de Factura (') + items.length + ' artículos cargados)'"></span>
+                        </span>
+                        <template x-if="!esPresupuesto && !esNotaCredito && itemsConFaltanteStock.length > 0">
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-300 border border-amber-400 dark:border-amber-700">
+                                <span>⚠️</span>
+                                <span x-text="itemsConFaltanteStock.length + (itemsConFaltanteStock.length === 1 ? ' producto sin stock (se revisará al facturar)' : ' productos sin stock (se revisarán al facturar)')"></span>
+                            </span>
+                        </template>
+                    </div>
                     <span class="text-xs text-slate-500 dark:text-slate-400 font-bold" x-text="items.length > 0 ? 'Subtotal parcial: $ ' + formatDinero(calcularSubtotal()) : ''"></span>
                 </div>
 
@@ -747,7 +755,8 @@
                         </thead>
                         <tbody class="divide-y divide-slate-100 dark:divide-slate-700/60 font-sans">
                             <template x-for="(item, index) in items" :key="index">
-                                <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-700/40 transition">
+                                <tr class="transition"
+                                    :class="itemTieneFaltanteStock(item) ? 'bg-amber-50/70 dark:bg-amber-950/25 hover:bg-amber-100/60 dark:hover:bg-amber-950/40' : 'hover:bg-slate-50/70 dark:hover:bg-slate-700/40'">
                                     {{-- # --}}
                                     <td class="py-1.5 px-2.5 text-center font-mono text-[10px] text-slate-400" x-text="index + 1"></td>
 
@@ -764,9 +773,12 @@
                                                     📌 Precio Presup.
                                                 </span>
                                             </template>
-                                            <template x-if="item.controla_stock">
-                                                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded border"
-                                                      :class="item.stock >= item.cantidad ? 'bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800' : 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-700'"
+                                            <template x-if="item.controla_stock && itemTieneFaltanteStock(item)">
+                                                <span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-200 border border-rose-400 dark:border-rose-700"
+                                                      x-text="'⚠️ FALTANTE • Stock: ' + (Number(item.stock) || 0) + ' (alta/baja +' + faltanteStockItem(item) + ')'"></span>
+                                            </template>
+                                            <template x-if="item.controla_stock && !itemTieneFaltanteStock(item)">
+                                                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded border bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800"
                                                       x-text="'Stock: ' + item.stock"></span>
                                             </template>
                                         </div>
@@ -1662,6 +1674,14 @@
                     </label>
                 </template>
 
+                <!-- Recordatorio si se confirmó alta/baja automática de stock faltante -->
+                <template x-if="!esPresupuesto && !esNotaCredito && autoAjusteStockConfirmado && itemsConFaltanteStock.length > 0">
+                    <div class="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-bold flex items-center justify-between gap-2">
+                        <span>✓ Alta y baja automática de stock confirmada para <strong x-text="itemsConFaltanteStock.length"></strong> artículo(s) faltante(s).</span>
+                        <button type="button" @click="modalCobro = false; modalFaltanteStock = true;" class="underline text-[10px] font-black cursor-pointer">Ver detalle</button>
+                    </div>
+                </template>
+
                 <!-- Footer del Modal: Cancelar / Confirmar y Emitir -->
                 <div class="flex items-center justify-between pt-2.5 border-t border-slate-200 dark:border-slate-800">
                     <button type="button" @click="modalCobro = false" 
@@ -1678,6 +1698,82 @@
                     </button>
                 </div>
 
+            </div>
+        </div>
+
+        <!-- =================================================================== -->
+        <!-- MODAL REVISIÓN CONSOLIDADA DE ARTÍCULOS SIN STOCK (AL FACTURAR)     -->
+        <!-- =================================================================== -->
+        <div x-show="modalFaltanteStock"
+             class="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+             @keydown.window.escape="modalFaltanteStock = false"
+             @keydown.window.enter="if (modalFaltanteStock) { $event.preventDefault(); confirmarFaltanteYContinuar(); }"
+             x-cloak>
+            <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full p-5 shadow-2xl border-2 border-amber-400 dark:border-amber-600 space-y-4"
+                 @click.away="modalFaltanteStock = false">
+
+                <div class="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-700 pb-3">
+                    <div class="flex items-center gap-3">
+                        <span class="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center text-xl font-black shrink-0 shadow-sm">
+                            ⚠️
+                        </span>
+                        <div>
+                            <h3 class="text-base font-black text-amber-900 dark:text-amber-300 uppercase tracking-tight">
+                                Atención: Productos sin Stock Suficiente
+                            </h3>
+                            <p class="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                                Revisá que los artículos, códigos y cantidades sean los correctos antes de emitir la factura.
+                            </p>
+                        </div>
+                    </div>
+                    <button type="button" @click="modalFaltanteStock = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg cursor-pointer">✕</button>
+                </div>
+
+                <div class="border border-amber-200 dark:border-amber-800 rounded-xl overflow-hidden">
+                    <div class="overflow-x-auto max-h-64 overflow-y-auto">
+                        <table class="w-full text-left text-xs border-collapse">
+                            <thead class="bg-amber-50 dark:bg-amber-950/60 text-[10px] uppercase font-black text-amber-900 dark:text-amber-200 border-b border-amber-200 dark:border-amber-800 sticky top-0">
+                                <tr>
+                                    <th class="py-2 px-3">Código</th>
+                                    <th class="py-2 px-3">Artículo</th>
+                                    <th class="py-2 px-3 text-center">Stock Actual</th>
+                                    <th class="py-2 px-3 text-center">A Facturar</th>
+                                    <th class="py-2 px-3 text-center">Alta Automática</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
+                                <template x-for="f in itemsConFaltanteStock" :key="'falt-' + f.id_producto">
+                                    <tr class="bg-white dark:bg-slate-900">
+                                        <td class="py-2 px-3 font-mono font-bold text-slate-600 dark:text-slate-300" x-text="f.codigo || '-'"></td>
+                                        <td class="py-2 px-3 font-bold text-slate-900 dark:text-white" x-text="f.descripcion"></td>
+                                        <td class="py-2 px-3 text-center font-mono font-bold text-rose-600 dark:text-rose-400" x-text="f.stock_actual"></td>
+                                        <td class="py-2 px-3 text-center font-mono font-black text-slate-900 dark:text-white" x-text="f.cantidad_solicitada"></td>
+                                        <td class="py-2 px-3 text-center">
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 font-mono font-black text-[11px]"
+                                                  x-text="'+' + f.faltante + ' → Baja -' + f.cantidad_solicitada"></span>
+                                        </td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200">
+                    Al confirmar, al momento de emitir el comprobante el sistema registrará automáticamente el <strong>alta por recuento (+faltante)</strong> y la <strong>baja por venta</strong> en los movimientos de stock de <strong>{{ $sucursalActiva->nombre ?? 'la sucursal' }}</strong>.
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                    <button type="button" @click="modalFaltanteStock = false"
+                            class="bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100 font-bold text-xs py-2.5 px-4 rounded-xl uppercase cursor-pointer">
+                        ← Volver a Revisar Factura (ESC)
+                    </button>
+                    <button type="button" @click="confirmarFaltanteYContinuar()"
+                            class="bg-amber-600 hover:bg-amber-700 text-white font-black text-xs py-2.5 px-5 rounded-xl shadow-lg uppercase flex items-center gap-2 cursor-pointer">
+                        <span>✓ Confirmar Alta/Baja y Continuar al Cobro</span>
+                        <span class="text-[10px] bg-black/20 text-white px-1.5 py-0.5 rounded font-mono">↵</span>
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -2973,6 +3069,8 @@
                 modalCobro: false,
                 modalExito: false,
                 modalRecuento: false,
+                modalFaltanteStock: false,
+                autoAjusteStockConfirmado: false,
                 productoSinStock: null,
                 recuentoCantidad: 1,
                 recuentoMotivo: 'Recuento físico previo a facturación en mostrador',
@@ -3332,10 +3430,11 @@
                             this.cerrarModalCredito();
                             return;
                         }
-                        if (this.modalCobro || this.modalRecuento || this.modalFichaCliente) {
+                        if (this.modalCobro || this.modalRecuento || this.modalFaltanteStock || this.modalFichaCliente) {
                             e.preventDefault();
                             this.modalCobro = false;
                             this.modalRecuento = false;
+                            this.modalFaltanteStock = false;
                             this.modalFichaCliente = false;
                             this.focusInicialSegunModo();
                             return;
@@ -3688,20 +3787,68 @@
                     }
                 },
 
-                intentarAgregarProducto(prod, cantidadDeseada = 1) {
-                    if (!prod) return false;
-                    let exist = this.items.find(it => it.id_producto === prod.id);
-                    let cantActual = exist ? exist.cantidad : 0;
-                    let cantFinal = cantActual + cantidadDeseada;
+                cantidadTotalProductoEnCarrito(prodId) {
+                    if (!prodId) return 0;
+                    return Math.round(this.items
+                        .filter(it => it.id_producto === prodId)
+                        .reduce((acc, it) => acc + (parseFloat(it.cantidad) || 0), 0) * 100) / 100;
+                },
 
-                    // Si controla stock y la cantidad supera el stock disponible en la sucursal
-                    // (NO exigir stock en Nota de Crédito porque REINGRESA mercadería, ni en Presupuesto)
-                    if (!this.esNotaCredito && !this.esPresupuesto && prod.controla_stock && cantFinal > (Number(prod.stock) || 0)) {
-                        let faltante = Math.max(1, cantFinal - Math.max(0, Number(prod.stock) || 0));
-                        this.abrirModalRecuento(prod, cantFinal, faltante);
+                itemTieneFaltanteStock(item) {
+                    if (!item || this.esNotaCredito || this.esPresupuesto || !item.controla_stock || !item.id_producto) {
                         return false;
                     }
+                    let totalSolicitado = this.cantidadTotalProductoEnCarrito(item.id_producto);
+                    let stockDisp = Number(item.stock) || 0;
+                    return totalSolicitado > (stockDisp + 0.0001);
+                },
 
+                faltanteStockItem(item) {
+                    if (!this.itemTieneFaltanteStock(item)) return 0;
+                    let totalSolicitado = this.cantidadTotalProductoEnCarrito(item.id_producto);
+                    let stockDisp = Number(item.stock) || 0;
+                    return Math.max(0, Math.round((totalSolicitado - stockDisp) * 100) / 100);
+                },
+
+                get itemsConFaltanteStock() {
+                    if (this.esNotaCredito || this.esPresupuesto) return [];
+                    let porProducto = {};
+                    for (let it of this.items) {
+                        if (!it.controla_stock || !it.id_producto) continue;
+                        if (!porProducto[it.id_producto]) {
+                            porProducto[it.id_producto] = {
+                                id_producto: it.id_producto,
+                                codigo: it.codigo || it.codigo_producto || '-',
+                                descripcion: it.descripcion,
+                                stock_actual: Number(it.stock) || 0,
+                                cantidad_solicitada: 0,
+                            };
+                        }
+                        porProducto[it.id_producto].cantidad_solicitada = Math.round(
+                            (porProducto[it.id_producto].cantidad_solicitada + (parseFloat(it.cantidad) || 0)) * 100
+                        ) / 100;
+                    }
+                    let faltantes = [];
+                    for (let id of Object.keys(porProducto)) {
+                        let p = porProducto[id];
+                        if (p.cantidad_solicitada > (p.stock_actual + 0.0001)) {
+                            p.faltante = Math.round((p.cantidad_solicitada - p.stock_actual) * 100) / 100;
+                            faltantes.push(p);
+                        }
+                    }
+                    return faltantes;
+                },
+
+                confirmarFaltanteYContinuar() {
+                    this.autoAjusteStockConfirmado = true;
+                    this.modalFaltanteStock = false;
+                    this.abrirModalPago();
+                },
+
+                intentarAgregarProducto(prod, cantidadDeseada = 1) {
+                    if (!prod) return false;
+                    // Ya NO interrumpimos producto por producto: se carga en la factura,
+                    // se marca visualmente como FALTANTE y se confirma todo junto al presionar Facturar.
                     this.agregarItem(prod, cantidadDeseada);
                     return true;
                 },
@@ -3791,6 +3938,7 @@
 
                 agregarItem(prod, cantidad = 1) {
                     this.creditoAutorizado = false;
+                    this.autoAjusteStockConfirmado = false;
                     let exist = this.items.find(it => it.id_producto === prod.id && (!it.descuento_porcentaje || it.descuento_porcentaje == 0));
                     if (exist) {
                         exist.cantidad += cantidad;
@@ -3886,12 +4034,8 @@
                         this.quitarItem(index);
                         return;
                     }
-                    if (!this.esNotaCredito && !this.esPresupuesto && delta > 0 && item.controla_stock && nueva > (Number(item.stock) || 0)) {
-                        let faltante = nueva - Math.max(0, Number(item.stock) || 0);
-                        this.abrirModalRecuento(item, nueva, faltante);
-                        return;
-                    }
                     this.creditoAutorizado = false;
+                    this.autoAjusteStockConfirmado = false;
                     item.cantidad = nueva;
                 },
 
@@ -3906,17 +4050,13 @@
                         item.descuento_porcentaje = 100;
                     }
                     this.creditoAutorizado = false;
-                    if (!this.esNotaCredito && !this.esPresupuesto && item.controla_stock && item.cantidad > (Number(item.stock) || 0)) {
-                        let solicitada = item.cantidad;
-                        let faltante = solicitada - Math.max(0, Number(item.stock) || 0);
-                        item.cantidad = Math.max(1, Math.min(solicitada - 1, Number(item.stock) || 0));
-                        this.abrirModalRecuento(item, solicitada, faltante);
-                    }
+                    this.autoAjusteStockConfirmado = false;
                 },
 
                 quitarItem(index) {
                     this.items.splice(index, 1);
                     this.creditoAutorizado = false;
+                    this.autoAjusteStockConfirmado = false;
                     this.focusInicialSegunModo();
                 },
 
@@ -3928,6 +4068,7 @@
                     this.pagos = [];
                     this.referenciaPago = '';
                     this.creditoAutorizado = false;
+                    this.autoAjusteStockConfirmado = false;
                     this.focusInicialSegunModo();
                 },
 
@@ -4296,6 +4437,12 @@
                         }
                     }
 
+                    // Aviso consolidado de productos sin stock al presionar Facturar (una sola revisión para todos)
+                    if (!this.esPresupuesto && !this.esNotaCredito && this.itemsConFaltanteStock.length > 0 && !this.autoAjusteStockConfirmado) {
+                        this.modalFaltanteStock = true;
+                        return;
+                    }
+
                     // Inicializar o sincronizar medios de pago
                     if (!this.pagos || this.pagos.length === 0 || this.calcularTotalCubierto() === 0) {
                         this.inicializarPagosPorDefecto();
@@ -4516,6 +4663,7 @@
                         descuento: this.calcularDescuentoManual(),
                         cuotas: (!this.esPresupuesto && this.tienePagoCreditoPersonal()) ? parseInt(this.cuotasPlan || 1) : null,
                         autorizado_vendedor: (!this.esPresupuesto && this.tienePagoCreditoPersonal()) ? (this.autorizadoPorVendedor ? true : false) : false,
+                        auto_ajustar_stock: (!this.esPresupuesto && !this.esNotaCredito && this.autoAjusteStockConfirmado && this.itemsConFaltanteStock.length > 0),
                         acreditar_saldo_favor: this.esNotaCredito ? (this.acreditarSaldoFavorNc ? true : false) : false,
                         observaciones: this.esPresupuesto
                             ? (this.observacionesPresupuesto ? String(this.observacionesPresupuesto).trim() : null)
@@ -4659,6 +4807,8 @@
                     this.items = [];
                     this.presupuestoCargado = null;
                     this.observacionesPresupuesto = '';
+                    this.modalFaltanteStock = false;
+                    this.autoAjusteStockConfirmado = false;
                     this.limpiarCambioDirecto();
                     this.descuentoManual = 0;
                     this.tipoDescuentoManual = 'monto';
