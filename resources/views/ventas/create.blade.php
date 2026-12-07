@@ -3196,7 +3196,8 @@
                     let cantFinal = cantActual + cantidadDeseada;
 
                     // Si controla stock y la cantidad supera el stock disponible en la sucursal
-                    if (prod.controla_stock && cantFinal > (Number(prod.stock) || 0)) {
+                    // (NO exigir stock en Nota de Crédito porque REINGRESA mercadería, ni en Presupuesto)
+                    if (!this.esNotaCredito && !this.esPresupuesto && prod.controla_stock && cantFinal > (Number(prod.stock) || 0)) {
                         let faltante = Math.max(1, cantFinal - Math.max(0, Number(prod.stock) || 0));
                         this.abrirModalRecuento(prod, cantFinal, faltante);
                         return false;
@@ -3386,7 +3387,7 @@
                         this.quitarItem(index);
                         return;
                     }
-                    if (delta > 0 && item.controla_stock && nueva > (Number(item.stock) || 0)) {
+                    if (!this.esNotaCredito && !this.esPresupuesto && delta > 0 && item.controla_stock && nueva > (Number(item.stock) || 0)) {
                         let faltante = nueva - Math.max(0, Number(item.stock) || 0);
                         this.abrirModalRecuento(item, nueva, faltante);
                         return;
@@ -3406,7 +3407,7 @@
                         item.descuento_porcentaje = 100;
                     }
                     this.creditoAutorizado = false;
-                    if (item.controla_stock && item.cantidad > (Number(item.stock) || 0)) {
+                    if (!this.esNotaCredito && !this.esPresupuesto && item.controla_stock && item.cantidad > (Number(item.stock) || 0)) {
                         let solicitada = item.cantidad;
                         let faltante = solicitada - Math.max(0, Number(item.stock) || 0);
                         item.cantidad = Math.max(1, Math.min(solicitada - 1, Number(item.stock) || 0));
