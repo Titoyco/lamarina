@@ -689,20 +689,22 @@ Todas las transacciones de ingresos, ventas, cobranzas y cuotas se vinculan a la
 Migraciones:
 - `2026_12_07_140000_create_envios_y_devoluciones_bancarias_tables.php`
 - `2026_12_07_141000_widen_estado_banco_columns.php` (amplía `clientes.estado_banco` y `cuotas.estado_bancario` a `VARCHAR(30)` para soportar códigos textuales de BTF sin truncamiento).
+- `2026_12_08_150000_upgrade_envios_bancarios_lifecycle_and_specs.php` (agrega ciclo de vida `borrador` → `enviado` → `parcial`/`conciliado`, parámetros oficiales de presentación/vencimientos/topes, prioridades BCH y registro de mora bonificada).
 
 ### 14.1 `EnvioBancario` (`envios_bancarios`)
-Representa un lote mensual enviado a una entidad bancaria:
-- `banco`: `'BTF'` (Banco de Tierra del Fuego) o `'BCH'` (Banco del Chubut).
-- `modalidad`: `'agrupado_cliente'` (BTF: 1 débito consolidado por cliente) o `'por_credito'` (BCH: 1 débito por crédito/cuota).
-- `periodo`: `YYYY-MM`, `id_presentacion`, `lote_numero`, `fecha_envio`, totales (`total_registros`, `total_enviado`, `total_cobrado`, `total_rechazado`, `estado`).
-- Método **`recalcularTotales()`**: recalcula contadores e importes agregados desde `items()`.
+Representa una presentación bancaria con ciclo de vida seguro:
+- `banco`: `'BTF'` (Banco de Tierra del Fuego — Ente 148) o `'BCH'` (Banco del Chubut — CUIT 30716996022).
+- `modalidad`: `'agrupado_cliente'` (BTF: 1 débito consolidado por cliente) o `'por_credito'` (BCH: 1 débito individual por crédito/cuota).
+- Parámetros oficiales: `periodo` (`YYYY-MM`), `id_presentacion`, `lote_numero`, `fecha_envio`, `fecha_presentacion`, `fecha_vto_1`, `fecha_vto_2`, `fecha_vto_3`, `tope_envio`, `importe_max_cuota`, `fecha_confirmacion`, `nombre_archivo`, `omitidos_json` (JSON con registros excluidos y su motivo).
+- `estado`: `'borrador'` (preview editable/eliminable sin tocar `cuotas`), `'enviado'` (confirmado oficialmente), `'parcial'`, `'conciliado'` (o `'procesado'` histórico), `'anulado'`.
+- Helpers: `esBorrador()`, `estaConfirmado()`, `estaConciliado()`, `getEstadoEtiquetaAttribute()` y **`recalcularTotales()`** (nunca promueve automáticamente un `'borrador'` a enviado/conciliado).
 
 ### 14.2 `EnvioBancarioItem` (`envios_bancarios_items`)
 Detalle de cada registro enviado y su devolución bancaria:
-- `id_envio_bancario`, `id_cliente`, `id_credito` (nullable en BTF consolidado), `nro_cuenta_banco`, `importe_enviado`.
-- `cuotas_enviadas` (JSON): snapshot inmutable de todas las cuotas/créditos incluidos en el envío (permite propagar el mismo motivo de rechazo a todos los créditos enviados en BTF).
+- `id_envio`, `id_cliente`, `id_credito`, `id_cuota`, `nro_cuenta_banco`, `cbu`, `importe_enviado`, `prioridad` (1..10 en BCH, 1..4 en BTF), `regla_aplicada`, `referencia_externa` (DNI 8 dígitos en BTF; referencia exacta de 15 chars `__CREDITO T C ` en BCH).
+- `cuotas_enviadas` (JSON): snapshot inmutable por cuota con `cuota_id`, `credito_id`, `credito_num`, `identificador`, `num_cuota`, `cant_cuotas`, `importe`, `valor_base`, `intereses_al_enviar`, `entrego_al_enviar`, `saldo_al_enviar` y `lote_envio` (permite bonificar exactamente la mora post-corte al conciliar un cobro tras el cierre de lote del día 20).
 - `resultado`: `'pendiente'` | `'cobrado'` | `'rechazado'` | `'doble_cobro_favor'`.
-- `codigo_motivo` (`PAGADO`, `S/FONDOS`, `S/CONTRATO`, `NO HAY CUENTA`, `S/CUOTA`, `BLOQUEO`, `R10`, `R08`, `R02`, `R15`, etc.), `motivo_descripcion`, `fecha_resultado`, `importe_a_favor_generado`.
+- `codigo_motivo` (catálogo completo oficial BTF `099`, `001`..`009`, `085`, `086` + BCH `ACE`, `R02`..`R99`, `ANU` + legacy), `motivo_descripcion`, `fecha_resultado`, `importe_cobrado`, `importe_a_favor_generado`, `mora_condonada`.
 - Relación en `Cliente`: `enviosBancariosItems()`.
 
 ---

@@ -148,12 +148,21 @@
                 </tr>
             </thead>
             <tbody class="divide-y divide-slate-200 dark:divide-slate-700/60">
+                @php $envCuotasShow = $enviadosAlCobro['cuotas'] ?? []; @endphp
                 @forelse($credito->cuotas as $cuota)
-                    <tr class="hover:bg-blue-50/40 dark:hover:bg-slate-700/50 transition-colors bg-white dark:bg-slate-800/50">
+                    @php $envCuotaInfo = $envCuotasShow[$cuota->id] ?? null; @endphp
+                    <tr class="hover:bg-blue-50/40 dark:hover:bg-slate-700/50 transition-colors {{ $envCuotaInfo ? 'bg-sky-50/40 dark:bg-sky-950/20' : 'bg-white dark:bg-slate-800/50' }}">
                         <td class="py-1.5 px-3 text-center border-r border-slate-200/60 dark:border-slate-700/50">
                             <span class="font-mono font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-700/80 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-600 text-[10px]">
                                 {{ $cuota->num_cuota }} / {{ $credito->cantidad_cuotas }}
                             </span>
+                            @if($envCuotaInfo)
+                                <a href="{{ route('bancos.envios.show', $envCuotaInfo['envio_id']) }}"
+                                   class="mt-1 inline-block px-1.5 py-0.5 rounded bg-sky-100 border border-sky-300 text-sky-900 text-[9px] font-black uppercase whitespace-nowrap"
+                                   title="Enviado al banco el {{ $envCuotaInfo['fecha_presentacion'] ?? '-' }}">
+                                    📤 Enviado {{ $envCuotaInfo['banco'] }} {{ $envCuotaInfo['periodo'] }}
+                                </a>
+                            @endif
                         </td>
                         <td class="py-1.5 px-3 text-right font-mono font-bold border-r border-slate-200/60 dark:border-slate-700/50 tabular-nums text-slate-900 dark:text-slate-100">
                             $ {{ number_format($cuota->valor_base, 2, ',', '.') }}

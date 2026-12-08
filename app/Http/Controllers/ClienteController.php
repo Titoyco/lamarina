@@ -480,13 +480,19 @@ class ClienteController extends Controller
         $primeraSinInteres = (bool) ($presentacionActiva?->primera_cuota_sin_interes ?? true);
         $estadoCrediticio = $cliente->estadoCrediticio(0);
 
-        // Histórico mes a mes de envíos y devoluciones bancarias (BTF / Banco Chubut)
+        // Histórico mes a mes de envíos y devoluciones bancarias (BTF / Banco Chubut) — excluye borradores sin confirmar
         $devolucionesBancarias = \App\Models\EnvioBancarioItem::with(['envio', 'credito'])
             ->where('id_cliente', $cliente->id)
+            ->whereHas('envio', function ($q) {
+                $q->whereNotIn('estado', ['borrador', 'generado', 'anulado']);
+            })
             ->orderByDesc('fecha_resultado')
             ->orderByDesc('id')
             ->limit(60)
             ->get();
+
+        // Créditos y cuotas actualmente enviados al cobro bancario (únicamente de envíos CONFIRMADOS pendientes)
+        $enviadosAlCobro = \App\Services\DebitoBancarioService::obtenerEnviadosAlCobroCliente($cliente->id);
 
         return view('clientes.estado-cuenta', compact(
             'cliente',
@@ -505,7 +511,8 @@ class ClienteController extends Controller
             'tasaInteresCredito',
             'primeraSinInteres',
             'estadoCrediticio',
-            'devolucionesBancarias'
+            'devolucionesBancarias',
+            'enviadosAlCobro'
         ));
     }
 

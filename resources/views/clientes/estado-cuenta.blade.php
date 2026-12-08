@@ -222,6 +222,22 @@
 
 
 
+    @php
+        $enviadosCredMap = $enviadosAlCobro['creditos'] ?? [];
+        $enviadosCuotaMap = $enviadosAlCobro['cuotas'] ?? [];
+    @endphp
+    @if(!empty($enviadosCuotaMap))
+        <div class="mb-3 p-2.5 bg-sky-50 border border-sky-300 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs text-sky-950 shadow-sm">
+            <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-sky-600 text-white font-black text-[10px] uppercase">📤 Enviado al Cobro</span>
+                <span>
+                    Este cliente tiene <strong>{{ count($enviadosCuotaMap) }} cuota(s)</strong> actualmente enviadas al banco (aguardando devolución).
+                    Si el cliente paga hoy en mostrador y luego el banco debita igual, el sistema acreditará ese importe automáticamente como <strong>Dinero en Cuenta</strong>.
+                </span>
+            </div>
+        </div>
+    @endif
+
     <form action="{{ route('recibos.create') }}" method="GET">
         <input type="hidden" name="cliente_id" value="{{ $cliente->id }}">
         
@@ -305,9 +321,18 @@
                                    class="chk-credito-activo rounded border-slate-300 text-blue-600 focus:ring-blue-500 h-3 w-3">
                         </td>
                         <td class="py-1.5 px-3 border-r border-slate-200/60">
-                            <a href="{{ route('creditos.show', $credito) }}" class="font-mono font-bold text-blue-700 hover:text-blue-500 hover:underline transition-colors text-[11px]">
+                            <a href="{{ route('creditos.show', $credito) }}" class="font-mono font-bold text-blue-700 hover:text-blue-500 hover:underline transition-colors text-[11px] block">
                                 {{ $credito->full_identificador }}
                             </a>
+                            @if(isset($enviadosCredMap[$credito->id]))
+                                @php $envC = $enviadosCredMap[$credito->id]; @endphp
+                                <a href="{{ route('bancos.envios.show', $envC['envio_id']) }}"
+                                   class="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-900 text-[9px] font-black uppercase"
+                                   title="Enviado el {{ $envC['fecha_presentacion'] ?? '-' }} en lote #{{ $envC['lote_numero'] ?? '-' }}">
+                                    📤 Enviado {{ $envC['banco'] }} {{ $envC['periodo'] }}
+                                    @if(!empty($envC['cuotas'])) (C{{ implode(', C', $envC['cuotas']) }}) @endif
+                                </a>
+                            @endif
                         </td>
                         <td class="py-1.5 px-3 text-center text-[11px] font-mono text-slate-600 border-r border-slate-200/60">
                             {{ $credito->fecha_credito ? \Carbon\Carbon::parse($credito->fecha_credito)->format('d/m/Y') : '-' }}
@@ -500,6 +525,9 @@
                             </td>
                             <td class="py-1.5 px-3 text-right font-mono font-bold tabular-nums whitespace-nowrap">
                                 $ {{ number_format((float) $dbItem->importe_enviado, 2, ',', '.') }}
+                                @if((float) ($dbItem->mora_condonada ?? 0) > 0)
+                                    <span class="block text-[9.5px] text-sky-700 font-black">★ Mora bonif.: $ {{ number_format((float) $dbItem->mora_condonada, 2, ',', '.') }}</span>
+                                @endif
                                 @if((float) $dbItem->importe_a_favor_generado > 0)
                                     <span class="block text-[9.5px] text-emerald-700 font-black">+$ {{ number_format((float) $dbItem->importe_a_favor_generado, 2, ',', '.') }} a Dinero en Cta</span>
                                 @endif

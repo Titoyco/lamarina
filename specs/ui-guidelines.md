@@ -1335,3 +1335,18 @@ Para evitar cualquier ambigüedad entre ambos conceptos financieros, las vistas 
   - El botón principal respeta automáticamente la preferencia del puesto (`Monitor` vs `Windows`), acompañado de botones explícitos de acceso rápido (**`🏷️ Directo Zebra` / `🟢 Monitor`** y **`🪟 Windows`**).
 - **Monitor Gráfico de Escritorio (`puente-impresion/ui/monitor.html`):**
   - Interfaz oscura autocontenida (0 dependencias CDN, funciona 100% offline) con 4 tarjetas de canal, desplegables cuya primera opción predeterminada es **`🚫 Sin impresora (No disponible en esta terminal)`** seguida de IP e impresoras de Windows con indicador en vivo 🟢/🔴, modal de Ficha de Propiedades + Propiedades/Preferencias de Windows y consola SSE filtrable por canal/estado con inspector de tramas XML/EPL2/ZPL/ESC-POS.
+
+---
+
+## 29. UI de Envíos y Devoluciones Bancarias Oficiales (BTF / BCH) e Indicador «Enviado al Cobro»
+
+- **`bancos/envios/index.blade.php`:**
+  - Formulario Alpine reactivo que adapta campos según banco: **BTF** (`fecha_presentacion`, `tope_envio` opcional) y **BCH** (`fecha_presentacion`, `fecha_vto_1`, `fecha_vto_2`, `fecha_vto_3`, `tope_envio`, `importe_max_cuota`).
+  - Banner superior ámbar cuando existe un envío confirmado con registros pendientes de devolución.
+  - Badges de estado diferenciados: `📝 Borrador` (`amber`), `📤 Enviado` (`sky`), `⏳ Parcial` (`violet`), `✅ Conciliado` (`emerald`).
+- **`bancos/envios/show.blade.php` y `bancos/envios/nota-presentacion.blade.php`:**
+  - Banner prominente en estado `borrador` con botón **`📤 Confirmar Envío al Banco`** (deshabilitado con aviso rojo si existe bloqueo por envío previo sin conciliar) y **`🗑️ Eliminar Borrador`**.
+  - Botones de exportación oficial **`🏦 Descargar BTF (.prn 132 chars)`** / **`🏦 Descargar BCH (.txt 250 chars)`**, **`🖨️ Nota de Presentación`** (documento A4 imprimible) y **`📊 Exportar CSV`**.
+  - Panel de distribución estratégica de prioridades (BCH), sección colapsable de registros omitidos/excluidos, indicador `★ Mora bonif.` en ítems cobrados post-corte y botón `🗑️` por registro para limpiar borradores o ítems erróneos sin afectar cuotas.
+- **`clientes/estado-cuenta.blade.php` y `creditos/show.blade.php`:**
+  - Alerta superior azul (`bg-sky-50 border-sky-300`) y chips **`📤 Enviado BTF/BCH YYYY-MM (C...)`** sobre cada crédito activo y sobre cada cuota individual enviada en un lote **confirmado** pendiente (nunca muestra borradores).

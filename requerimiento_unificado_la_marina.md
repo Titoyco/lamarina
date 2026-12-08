@@ -530,8 +530,10 @@ Se adopta como **repositorio base el proyecto `laravel/creditos`** debido a que 
 - **Etapa C (Punto de Venta POS y Ventas Multi-Medio):**
   - Construir el controlador de Ventas/POS en `laravel/creditos` combinando la lectura rápida con pistola de código de barras de `laravel/app/ventas/create.blade.php` con la selección de medios de pago.
   - Al seleccionar "Crédito Personal", validar el disponible del cliente y disparar automáticamente el alta de `Credito` + `Cuota` calculando la tasa según la cantidad de cuotas (0% en 1, +6% por cuota).
-- **Etapa D (Conciliación Bancaria y Reportes):**
-  - Integrar los módulos de generación y rendición de archivos bancarios (Banco Chubut y Banco Patagonia) adaptados a la nueva base relacional.
+- **Etapa D (Conciliación Bancaria Oficial BTF & BCH a Prueba de Fallas):**
+  - Módulo `/bancos/envios` con ciclo de vida en 3 estados (`borrador` → `enviado` → `parcial`/`conciliado`), bloqueo de doble confirmación por banco mientras existan pendientes, visibilidad **`📤 Enviado al cobro`** en Estado de Cuenta y Detalle de Crédito (solo envíos confirmados), y bonificación automática de mora post-corte cuando la devolución cobrada llega luego del cierre de lote (día 20).
+  - **BTF (Ushuaia — Ente 148, DBE v2.51):** consolidado por cliente con fecha de presentación y tope opcional, exportación oficial `.prn` (132 chars ANSI CR+LF + línea en blanco final) e importación automática `OUTDBE-*` (`099`, `001`..`086`).
+  - **Banco del Chubut (BCH — CUIT 30-71699602-2, Diseño V2):** priorización estratégica de 10 niveles por crédito/cuota (`CBU 083%`, `medio_pago_preferido = 1`), 3 fechas de vencimiento, tope por cuota (`$500.000`) y tope total (`$160.000.000`), exportación oficial `.txt` (250 chars `D` + trailer `T` `V2`), **Nota de Presentación** imprimible e importación automática `.rendi` (`ACE`, `R02`..`R99`, `ANU`).
 - **Etapa E (Scripts de Ingesta desde `db.mdb`):**
   - Ejecutar la carga inicial de los 15.146 artículos y el padrón de clientes.
 

@@ -280,12 +280,17 @@ class CreditoController extends Controller
         $totalEntrego    = $credito->cuotas->sum('entrego');
         $totalSaldo      = $credito->cuotas->sum('saldo_actual');
 
+        $enviadosAlCobro = $credito->id_cliente
+            ? \App\Services\DebitoBancarioService::obtenerEnviadosAlCobroCliente((int) $credito->id_cliente)
+            : ['cuotas' => [], 'creditos' => []];
+
         return view('creditos.show', compact(
             'credito', 
             'totalValorBase', 
             'totalIntereses', 
             'totalEntrego', 
-            'totalSaldo'
+            'totalSaldo',
+            'enviadosAlCobro'
         ));
     }
 

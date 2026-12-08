@@ -780,6 +780,23 @@ Administración técnica de controladores fiscales, facturación digital ante la
 
 ---
 
+### Tarea 10.6: Envíos y Devoluciones Bancarias (BTF Ushuaia y Banco del Chubut)
+- **Ubicación:** Menú principal > **Créditos** > **🏦 Envíos Bancarios** (`/bancos/envios`).
+- **Flujo Seguro en 3 Pasos (A prueba de fallas):**
+  1. **Paso 1 — Generar Borrador (Sin riesgo):**
+     - Seleccione el banco (**BTF Ushuaia** o **Banco del Chubut**), período (`YYYY-MM`), **Fecha de Presentación** (puede ser distinta al día de hoy) y **Tope Total de Envío** (en BCH además cargue las **3 fechas de vencimiento** y el tope individual por cuota, predeterminado `$500.000`).
+     - Presione **📝 Generar Borrador**. Mientras esté en *Borrador*, **no modifica cuotas** ni pisa envíos anteriores: puede revisar el detalle, consultar registros omitidos, descargar el archivo oficial (**BTF `.prn` 132 chars** o **BCH `.txt` 250 chars**), imprimir la **Nota de Presentación** o eliminar el borrador libremente.
+  2. **Paso 2 — Confirmar Envío al Banco:**
+     - Cuando presente el archivo en el banco, presione **📤 Confirmar Envío al Banco**.
+     - El sistema bloquea automáticamente confirmar un segundo envío del mismo banco si el envío anterior aún tiene registros pendientes de devolución.
+     - Al confirmar, todas las cuotas incluidas pasan a mostrarse con el indicador **`📤 Enviado al cobro`** tanto en el **Estado de Cuenta del cliente** como en el **Detalle del Crédito**.
+  3. **Paso 3 — Importar Devolución Oficial (`OUTDBE` / `.rendi` / CSV):**
+     - Al recibir el archivo de devolución del banco (**`OUTDBE-*`** de BTF o **`*.rendi`** de BCH, o un CSV `DNI;MOTIVO`), súbalo en **Procesar Devolución**.
+     - **Bonificación automática de mora post-corte (día 20):** Si la devolución llega después de cerrar el lote mensual (cuando ya se sumó interés de mora) y el registro vuelve **Cobrado (`099` / `ACE`)**, el sistema bonifica automáticamente esa mora posterior al envío dejando la cuota saldada en `$0,00`. Si vuelve **Rechazado** (`006`, `R10`, `R08`, etc.), la mora se mantiene intacta.
+     - **Doble cobro:** Si el cliente ya había pagado en sucursal antes de llegar la devolución cobrada, el importe se acredita automáticamente en **Dinero en Cuenta (`saldo_a_favor`)**.
+
+---
+
 ## Capítulo 11: Perfil de Usuario, Seguridad y Preferencias — [Mi Perfil]
 
 Ajustes individuales de la cuenta del operador y ergonomía de trabajo.

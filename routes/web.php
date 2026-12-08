@@ -249,9 +249,14 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [\App\Http\Controllers\DebitoBancarioController::class, 'index'])->name('bancos.envios.index');
         Route::post('/generar', [\App\Http\Controllers\DebitoBancarioController::class, 'generar'])->name('bancos.envios.generar');
         Route::get('/{envio}', [\App\Http\Controllers\DebitoBancarioController::class, 'show'])->name('bancos.envios.show');
+        Route::post('/{envio}/confirmar', [\App\Http\Controllers\DebitoBancarioController::class, 'confirmar'])->name('bancos.envios.confirmar');
+        Route::delete('/{envio}', [\App\Http\Controllers\DebitoBancarioController::class, 'destroy'])->name('bancos.envios.destroy');
+        Route::get('/{envio}/archivo-bancario', [\App\Http\Controllers\DebitoBancarioController::class, 'exportarBancario'])->name('bancos.envios.archivo-bancario');
+        Route::get('/{envio}/nota-presentacion', [\App\Http\Controllers\DebitoBancarioController::class, 'notaPresentacion'])->name('bancos.envios.nota-presentacion');
         Route::get('/{envio}/exportar', [\App\Http\Controllers\DebitoBancarioController::class, 'exportarCsv'])->name('bancos.envios.exportar');
         Route::post('/{envio}/importar-devolucion', [\App\Http\Controllers\DebitoBancarioController::class, 'importarDevolucion'])->name('bancos.envios.importar-devolucion');
         Route::post('/{envio}/items/{item}/resultado', [\App\Http\Controllers\DebitoBancarioController::class, 'imputarItem'])->name('bancos.envios.item.resultado');
+        Route::delete('/{envio}/items/{item}', [\App\Http\Controllers\DebitoBancarioController::class, 'destroyItem'])->name('bancos.envios.item.destroy');
     });
     Route::get('/recibos/nuevo', [\App\Http\Controllers\ReciboController::class, 'create'])->name('recibos.create');
     Route::post('/recibos', [\App\Http\Controllers\ReciboController::class, 'store'])->name('recibos.store');
