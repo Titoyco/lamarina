@@ -111,9 +111,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/auditoria/{audit}/rollback', [AuditoriaController::class, 'rollback'])->name('sistema.auditoria.rollback');
 
         // Configuración de Impresoras y Monitor Local (por puesto)
-        Route::get('/impresion', function () {
-            return view('sistema.impresion.index');
-        })->name('sistema.impresion.index');
+        Route::get('/impresion', [\App\Http\Controllers\SistemaImpresionController::class, 'index'])->name('sistema.impresion.index');
+        Route::get('/impresion/descargar-monitor', [\App\Http\Controllers\SistemaImpresionController::class, 'descargarMonitor'])->name('sistema.impresion.descargar-monitor');
 
         // Configuración de Correo (Gmail SMTP) para envío de facturas PDF
         Route::get('/correo', [\App\Http\Controllers\SistemaCorreoController::class, 'index'])->name('sistema.correo.index');

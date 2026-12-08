@@ -25,6 +25,13 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
+                @if(!empty($monitorDisponible))
+                    <a href="{{ route('sistema.impresion.descargar-monitor') }}"
+                       class="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs py-2 px-3.5 rounded-lg shadow-sm transition inline-flex items-center gap-1.5"
+                       title="Descarga en un solo ZIP el ejecutable (.exe), INICIAR_MONITOR.bat, ABRIR_VENTANA_MONITOR.bat, config.json y guía ({{ $monitorSizeMb }} MB · Act. {{ $monitorFecha }})">
+                        <span>⬇️ Descargar Monitor PC (.zip)</span>
+                    </a>
+                @endif
                 <button type="button" @click="verificarMonitor(true)"
                         :disabled="cargandoMonitor"
                         class="bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold text-xs py-2 px-3 rounded-lg shadow-sm transition cursor-pointer">
@@ -36,6 +43,23 @@
                 </a>
             </div>
         </div>
+
+        <!-- Banner de Descarga Rápida del Monitor cuando está desconectado en esta PC -->
+        @if(!empty($monitorDisponible))
+            <div x-show="!monitorConectado" x-cloak
+                 class="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+                <div class="text-xs text-amber-950 dark:text-amber-100 space-y-0.5">
+                    <div class="font-black uppercase">📦 ¿No tenés el Monitor de Impresoras instalado en esta PC?</div>
+                    <p class="text-[11px] text-amber-800 dark:text-amber-300">
+                        Descargá el paquete completo en un solo clic (<strong>LaMarina-PrintMonitor.exe</strong>, <strong>INICIAR_MONITOR.bat</strong>, <strong>ABRIR_VENTANA_MONITOR.bat</strong>, <strong>config.json</strong> y guía), descomprimilo en una carpeta fija (ej. <code>C:\LaMarina-PrintMonitor\</code>) y ejecutá <code>INICIAR_MONITOR.bat</code>.
+                    </p>
+                </div>
+                <a href="{{ route('sistema.impresion.descargar-monitor') }}"
+                   class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase shadow-sm transition whitespace-nowrap shrink-0 text-center">
+                    ⬇️ Descargar Paquete Completo ({{ $monitorSizeMb }} MB)
+                </a>
+            </div>
+        @endif
 
         <!-- Toast / Feedback -->
         <div x-show="aviso.texto" x-cloak

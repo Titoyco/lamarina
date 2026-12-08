@@ -762,11 +762,10 @@ Administración técnica de controladores fiscales, facturación digital ante la
 
 ---
 
-### Tarea 10.4: Asignar el Punto de Venta en la Terminal de Trabajo
+### Tarea 10.4: Asignar el Punto de Venta y Descargar el Monitor de Impresoras en la Terminal
 - **Paso a Paso:**
-  1. En la barra superior, haga clic en el icono de impresora / terminal fiscal.
-  2. En la ventana emergente elija qué punto de venta corresponde a la computadora física donde está sentado (ej: *"P.V. 0002 - Mostrador Central"*).
-  3. Presione **Guardar Puesto Local**. Esta configuración se recordará automáticamente en ese equipo para todas las facturas que emita.
+  1. En la barra superior, haga clic en el icono de impresora / terminal fiscal para asignar el punto de venta de la PC y presione **Guardar Puesto Local**.
+  2. Para instalar el **Monitor de Impresoras** (Hasar, Zebra, Comandera, Láser/Epson) en una PC nueva, ingrese a **⚙️ Sistema → 🖨️ Impresoras y Monitor Local** (`/sistema/impresion`) y presione **`⬇️ Descargar Monitor PC (.zip)`**. Descomprima `LaMarina-PrintMonitor-Windows.zip` en `C:\LaMarina-PrintMonitor\` y ejecute `INICIAR_MONITOR.bat`. Si cierra la ventana del Monitor sin querer, puede reabrirla con `ABRIR_VENTANA_MONITOR.bat`.
 
 ---
 
