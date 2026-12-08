@@ -61,7 +61,7 @@
             <button onclick="imprimirReciboMonitor({ forzarWindows: true })" class="bg-slate-600 hover:bg-slate-500 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition uppercase cursor-pointer" title="Imprimir por diálogo clásico de Windows">
                 🪟 Win
             </button>
-            <button onclick="window.close()" class="bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition uppercase cursor-pointer">
+            <button onclick="if(window.parent && window.parent !== window){ window.parent.postMessage('close-app-modal','*'); } else { window.close(); }" class="bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition uppercase cursor-pointer">
                 ✕ Cerrar
             </button>
         </div>

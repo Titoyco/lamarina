@@ -284,7 +284,7 @@
                                    class="bg-slate-100 dark:bg-slate-700 hover:bg-blue-600 dark:hover:bg-blue-600 hover:text-white text-slate-700 dark:text-slate-200 px-2 py-0.5 rounded text-[10px] font-bold border border-slate-200 dark:border-slate-600 shadow-xs uppercase transition-all">
                                     Ver
                                 </a>
-                                <a href="{{ route('recibos.imprimir', $r) }}" target="_blank"
+                                <a href="{{ route('recibos.imprimir', $r) }}" data-app-modal="🖨️ Imprimir Recibo {{ $r->numero_formateado }}"
                                    class="bg-slate-100 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 hover:text-white text-slate-700 dark:text-slate-200 px-2 py-0.5 rounded text-[10px] font-bold border border-slate-200 dark:border-slate-600 shadow-xs uppercase transition-all">
                                     🖨️
                                 </a>

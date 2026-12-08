@@ -27,11 +27,11 @@
             </div>
 
             <div class="flex items-center gap-2 shrink-0">
-                <a href="{{ route('cajas.comprobante', ['caja' => $caja->id, 'formato' => 'ticket']) }}" target="_blank"
+                <a href="{{ route('cajas.comprobante', ['caja' => $caja->id, 'formato' => 'ticket']) }}" data-app-modal="🖨️ Ticket Cierre Z (80mm)"
                    class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 px-3.5 rounded-xl transition uppercase flex items-center gap-1.5 shadow-xs">
                     <span>🖨️ Ticket Cierre Z (80mm)</span>
                 </a>
-                <a href="{{ route('cajas.comprobante', ['caja' => $caja->id, 'formato' => 'a4']) }}" target="_blank"
+                <a href="{{ route('cajas.comprobante', ['caja' => $caja->id, 'formato' => 'a4']) }}" data-app-modal="📄 Comprobante Cierre Z A4"
                    class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2 px-3.5 rounded-xl transition uppercase flex items-center gap-1.5 shadow-xs">
                     <span>📄 Comprobante A4</span>
                 </a>

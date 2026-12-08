@@ -316,10 +316,10 @@
 
                                             <div class="flex items-center gap-1 shrink-0">
                                                 <a :href="'{{ url('/clientes') }}/' + cl.id + '/estado-cuenta'"
-                                                   target="_blank"
+                                                   data-app-modal-embed="📊 Estado de Cuenta"
                                                    @click.stop
                                                    class="px-2 py-1 rounded-md text-[10px] font-black bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 cursor-pointer shadow-sm"
-                                                   title="Abrir Estado de Cuenta del cliente en nueva pestaña (sin perder la venta actual)">
+                                                   title="Ver Estado de Cuenta del cliente en ventana modal (sin perder la venta actual)">
                                                     <span>📊 Estado Cta</span>
                                                 </a>
                                                 <button type="button" 
@@ -373,9 +373,9 @@
                                     </div>
                                 </div>
                                 <a :href="'{{ url('/clientes') }}/' + clienteSeleccionado.id + '/estado-cuenta'"
-                                   target="_blank"
+                                   data-app-modal-embed="📊 Estado de Cuenta"
                                    class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-black text-[10px] uppercase shadow-sm transition flex items-center gap-1 shrink-0"
-                                   title="Ver Estado de Cuenta completo del cliente en nueva pestaña">
+                                   title="Ver Estado de Cuenta completo del cliente sin salir del POS">
                                     <span>📊 Estado de Cuenta</span>
                                 </a>
                                 <button type="button" @click="deseleccionarCliente()" 
@@ -754,9 +754,9 @@
                         </div>
                     </div>
                     <div class="flex items-center gap-2">
-                        <a :href="'{{ url('/ventas') }}/' + presupuestoCargado.id" target="_blank"
+                        <a :href="'{{ url('/ventas') }}/' + presupuestoCargado.id" data-app-modal-embed="📋 Presupuesto"
                            class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300 font-bold text-[10px] uppercase hover:bg-purple-100 transition">
-                            Ver Presupuesto ↗
+                            Ver Presupuesto
                         </a>
                         <button type="button" @click="presupuestoCargado = null"
                                 class="px-2 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 dark:bg-purple-900/70 text-purple-800 dark:text-purple-200 font-bold text-[10px] uppercase cursor-pointer">
@@ -1415,7 +1415,7 @@
                                     Usar Saldo a Favor
                                 </button>
                                 <a :href="'{{ url('/clientes') }}/' + clienteSeleccionado.id + '/estado-cuenta'"
-                                   target="_blank"
+                                   data-app-modal-embed="📊 Estado de Cuenta"
                                    class="px-2 py-0.5 rounded text-[10px] font-black bg-blue-600 hover:bg-blue-700 text-white shadow-sm cursor-pointer">
                                     📊 Estado Cta
                                 </a>
@@ -1472,7 +1472,7 @@
                                         </div>
                                         <div class="flex items-center gap-1 shrink-0">
                                             <a :href="'{{ url('/clientes') }}/' + cl.id + '/estado-cuenta'"
-                                               target="_blank"
+                                               data-app-modal-embed="📊 Estado de Cuenta"
                                                @click.stop
                                                class="px-2 py-1 rounded text-[10px] font-black bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
                                                 📊 Estado Cta
@@ -1888,7 +1888,7 @@
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="text-xs text-slate-600 dark:text-slate-300 font-bold" x-text="'Total Facturado: $ ' + formatDinero(ventaExitosa.total)"></span>
                                 <template x-if="ventaExitosa.comprobante_vinculado_url">
-                                    <a :href="ventaExitosa.comprobante_vinculado_url" target="_blank"
+                                    <a :href="ventaExitosa.comprobante_vinculado_url"
                                        class="inline-flex items-center gap-1 bg-teal-100 hover:bg-teal-200 text-teal-900 dark:bg-teal-950/70 dark:text-teal-200 border border-teal-300 dark:border-teal-700 text-[10px] font-black px-2 py-0.5 rounded-md transition">
                                         <span>🔄</span>
                                         <span x-text="(ventaExitosa.comprobante_vinculado_label || 'Comprobante vinculado') + ': #' + ventaExitosa.comprobante_vinculado_numero"></span>

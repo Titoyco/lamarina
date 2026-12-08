@@ -42,13 +42,13 @@
             <span>{{ session('success') }}</span>
             <div class="flex flex-wrap items-center gap-1.5">
                 @if(session('recibo_ctacte_url'))
-                    <a href="{{ session('recibo_ctacte_url') }}" target="_blank"
+                    <a href="{{ session('recibo_ctacte_url') }}" data-app-modal="Imprimir Recibo {{ session('recibo_ctacte_numero') }}"
                        class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] py-1.5 px-3 rounded uppercase shadow-sm transition">
                         🖨️ Imprimir Recibo {{ session('recibo_ctacte_numero') }}
                     </a>
                 @endif
                 @if(session('pagare_ctacte_url'))
-                    <a href="{{ session('pagare_ctacte_url') }}" target="_blank"
+                    <a href="{{ session('pagare_ctacte_url') }}" data-app-modal="Imprimir Pagaré #{{ session('credito_ctacte_identificador') }}"
                        class="bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px] py-1.5 px-3 rounded uppercase shadow-sm transition">
                         📋 Imprimir Pagaré #{{ session('credito_ctacte_identificador') }}
                     </a>
@@ -74,7 +74,7 @@
             <div class="text-xs font-bold text-emerald-900">
                 ✓ Refinanciación <span class="font-mono">{{ session('credito_refinanciacion_id') }}</span> registrada correctamente.
             </div>
-            <a href="{{ session('pagare_refinanciacion_url') }}" target="_blank"
+            <a href="{{ session('pagare_refinanciacion_url') }}" data-app-modal="Imprimir Pagaré de Refinanciación"
                class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] py-1.5 px-3 rounded uppercase shadow-sm transition">
                 🖨️ Imprimir Pagaré de Refinanciación
             </a>
@@ -451,7 +451,7 @@
                                    class="inline-flex items-center bg-slate-100 hover:bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-bold transition shadow-2xs uppercase">
                                     Ver
                                 </a>
-                                <a href="{{ route('recibos.imprimir', $recibo->id) }}" target="_blank"
+                                <a href="{{ route('recibos.imprimir', $recibo->id) }}" data-app-modal="Imprimir Recibo {{ $recibo->numero_formateado }}"
                                    class="inline-flex items-center bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded text-[10px] font-bold transition shadow-2xs uppercase">
                                     🖨️
                                 </a>

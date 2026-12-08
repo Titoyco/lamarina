@@ -16,7 +16,7 @@
         },
         imprimir() {
             const targetUrl = this.etiquetaUrl + '?cantidad=' + this.etiquetaCantidad + '&motivo=' + encodeURIComponent(this.etiquetaMotivo) + '&autoprint=1';
-            window.open(targetUrl, '_blank');
+            window.openAppModal(targetUrl, '🏷️ Imprimir Etiqueta — ' + this.etiquetaCodigo, { printable: true });
             this.modalEtiquetas = false;
         },
 
@@ -793,7 +793,7 @@
                                     :badgeColor="$esGenerico ? 'blue' : ($esAgotado ? 'rose' : ($esBajo ? 'amber' : 'emerald'))" />
 
                                 <x-context-menu.group label="Etiquetas y Barcode">
-                                    <x-context-menu.item href="{{ route('productos.etiqueta', $producto->id) }}" icon="printer" color="amber" target="_blank">
+                                    <x-context-menu.item href="{{ route('productos.etiqueta', $producto->id) }}" icon="printer" color="amber" data-app-modal="🏷️ Etiqueta — {{ $producto->codigo }}">
                                         Reimprimir Etiquetas (Por daño / falla)
                                     </x-context-menu.item>
                                 </x-context-menu.group>
@@ -1426,7 +1426,7 @@
                                         x-text="m.stock_nuevo !== null ? (m.stock_anterior + ' → ' + m.stock_nuevo) : '—'"></td>
                                     <td class="py-2 px-3 font-mono whitespace-nowrap">
                                         <template x-if="m.comprobante_url">
-                                            <a :href="m.comprobante_url" target="_blank"
+                                            <a :href="m.comprobante_url"
                                                class="font-black text-indigo-600 dark:text-indigo-400 hover:underline"
                                                x-text="m.comprobante"></a>
                                         </template>

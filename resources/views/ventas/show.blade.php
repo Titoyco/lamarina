@@ -437,7 +437,7 @@
             <!-- Fila 2: Barra de Acciones -->
             <div class="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-700/80">
                 @if($venta->credito)
-                    <a href="{{ route('creditos.pagare', $venta->credito->id) }}" target="_blank"
+                    <a href="{{ route('creditos.pagare', $venta->credito->id) }}" data-app-modal="📋 Pagaré Crédito #{{ $venta->credito->full_identificador }}"
                        class="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap">
                         <span>📋 Pagaré de Crédito</span>
                     </a>
@@ -462,13 +462,13 @@
                     </button>
                 @endif
 
-                <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a5']) }}" target="_blank"
+                <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a5']) }}" data-app-modal="📄 Comprobante #{{ $venta->comprobante }} (Media A4)"
                    class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap"
                    title="Imprimir Factura en Media Hoja A4 (210×148 mm — Solo Original)">
                     <span>📄 Imprimir Media A4</span>
                 </a>
 
-                <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'ticket']) }}" target="_blank"
+                <a href="{{ route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'ticket']) }}" data-app-modal="🖨️ Ticket #{{ $venta->comprobante }} (80mm)"
                    class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg shadow-sm transition inline-flex items-center gap-1.5 uppercase whitespace-nowrap">
                     <span>🖨️ Ticket (80mm)</span>
                 </a>
@@ -535,7 +535,7 @@
                     <span class="font-black uppercase block">✓ Crédito Personal #{{ session('pagare_nuevo_codigo') }} generado por cambio de medio de pago</span>
                     <span>La factura fiscal no se modificó. Imprimí el Pagaré para que firme el cliente.</span>
                 </div>
-                <a href="{{ session('pagare_nuevo_url') }}" target="_blank"
+                <a href="{{ session('pagare_nuevo_url') }}" data-app-modal="📋 Imprimir Pagaré de Crédito"
                    class="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-xs uppercase shadow-sm transition">
                     🖨️ Imprimir Pagaré de Crédito
                 </a>
@@ -553,7 +553,7 @@
                     @endif
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                    <a href="{{ route('ventas.imprimir', ['venta' => session('nc_generada_id'), 'formato' => 'a4']) }}" target="_blank"
+                    <a href="{{ route('ventas.imprimir', ['venta' => session('nc_generada_id'), 'formato' => 'a4']) }}" data-app-modal="🖨️ Imprimir Nota de Crédito"
                        class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs uppercase shadow-sm transition">
                         🖨️ Imprimir Nota de Crédito
                     </a>
@@ -588,7 +588,7 @@
                        class="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-black text-xs uppercase shadow-sm transition">
                         {{ $vincEsNc ? '📄 Ver Nota de Crédito (' . $vincComp . ')' : '🛒 Ver Nueva Venta (' . $vincComp . ')' }}
                     </a>
-                    <a href="{{ route('ventas.imprimir', ['venta' => $vincId, 'formato' => 'a5']) }}" target="_blank"
+                    <a href="{{ route('ventas.imprimir', ['venta' => $vincId, 'formato' => 'a5']) }}" data-app-modal="🖨️ Imprimir Comprobante Vinculado"
                        class="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-teal-100 text-teal-800 dark:text-teal-200 border border-teal-300 dark:border-teal-700 font-bold text-xs uppercase transition">
                         🖨️ Imprimir
                     </a>
@@ -657,7 +657,7 @@
                             </div>
                             <div class="flex items-center gap-2">
                                 <span class="font-mono font-black text-emerald-700 dark:text-emerald-400">$ {{ number_format((float) ($fp['total'] ?? 0), 2, ',', '.') }}</span>
-                                <a href="{{ route('ventas.imprimir', ['venta' => $fp['venta_id'], 'formato' => 'a5']) }}" target="_blank"
+                                <a href="{{ route('ventas.imprimir', ['venta' => $fp['venta_id'], 'formato' => 'a5']) }}" data-app-modal="🖨️ Imprimir Comprobante (1/2 A4)"
                                    class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold">
                                     🖨️ 1/2 A4
                                 </a>
@@ -699,7 +699,7 @@
                             </div>
                             <div class="flex items-center gap-2">
                                 <span class="font-mono font-black text-sky-700 dark:text-sky-300">$ {{ number_format((float) ($dev['total'] ?? 0), 2, ',', '.') }}</span>
-                                <a href="{{ route('ventas.imprimir', ['venta' => $dev['nc_id'], 'formato' => 'a4']) }}" target="_blank"
+                                <a href="{{ route('ventas.imprimir', ['venta' => $dev['nc_id'], 'formato' => 'a4']) }}" data-app-modal="🖨️ Imprimir Nota de Crédito (A4)"
                                    class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold">
                                     🖨️ A4
                                 </a>
@@ -866,7 +866,7 @@
                                 📊 Estado de Cuenta →
                             </a>
                         @endif
-                        <a href="{{ route('creditos.pagare', $venta->credito->id) }}" target="_blank" class="inline-flex items-center px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg transition uppercase">
+                        <a href="{{ route('creditos.pagare', $venta->credito->id) }}" data-app-modal="📋 Pagaré Crédito #{{ $venta->credito->full_identificador }}" class="inline-flex items-center px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg transition uppercase">
                             Imprimir Pagaré 📋
                         </a>
                         <a href="{{ route('creditos.show', $venta->credito->id) }}" class="inline-flex items-center px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-lg transition uppercase">

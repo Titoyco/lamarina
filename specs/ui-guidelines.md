@@ -1355,4 +1355,14 @@ Para evitar cualquier ambigüedad entre ambos conceptos financieros, las vistas 
   - Nueva columna **`A Pagar (Mes)`** con codificación cromática inmediata: **verde** (`bg-emerald-50 text-emerald-700`) si está al día y **rojo** (`bg-rose-50 text-rose-700`) con etiqueta `⚠ CON MORA` si posee cuotas vencidas o intereses.
   - Prop `:highlight="true"` en `<x-context-menu.item>` aplicada a las dos opciones superiores del menú del cliente: **`📊 Estado de Cuenta`** y **`💵 Cobrar Cuotas / Recibo`**.
 - **`ventas/create.blade.php` (POS):**
-  - Botón **`📊 Estado de Cuenta`** (`target="_blank"`) disponible tanto en los resultados del buscador de clientes (cabecera y modal de cobro) como junto a la tarjeta del cliente seleccionado para consultar el estado crediticio sin abandonar la venta actual.
+  - Botón **`📊 Estado de Cuenta`** (`data-app-modal-embed`) disponible tanto en los resultados del buscador de clientes (cabecera y modal de cobro) como junto a la tarjeta del cliente seleccionado para consultar el estado crediticio dentro del modal integrado sin abandonar la venta actual ni abrir pestañas externas.
+
+---
+
+## 30. Modo App de Escritorio (PWA) y Modal Universal Sin Ventanas Emergentes
+
+- **Manifiesto PWA:** `public/manifest.webmanifest` (`display: standalone`, `theme_color: #1e40af`) enlazado desde `layouts/app.blade.php` para permitir instalar el sistema en PC como aplicación de escritorio independiente.
+- **Modal Universal (`#appGlobalModal`, `window.openAppModal(url, title, opts)`):**
+  - Definido en `layouts/app.blade.php` con delegador global para `a[data-app-modal]` (impresiones: facturas, tickets, recibos, pagarés, etiquetas, Cierre Z, Nota de Presentación) y `a[data-app-modal-embed]` (vistas operativas incrustadas con `?embed=1` sin navbar, como Estado de Cuenta o Presupuesto desde el POS).
+  - Incluye barra superior con título, `🖨️ Imprimir`, `🔄 Recargar`, `✕ Cerrar (ESC)` y puente `postMessage('close-app-modal')` desde vistas imprimibles (`productos/etiqueta`, `recibos/imprimir`, `ventas/imprimir`, `bancos/envios/nota-presentacion`) y desde iframes embebidos.
+  - **Regla estricta:** Prohibido usar `target="_blank"` o `window.open()` en enlaces internos de la aplicación; únicamente se conserva `target="_blank"` para el enlace externo al Monitor Local Go (`http://127.0.0.1:8585`) en `sistema/impresion/index.blade.php`.

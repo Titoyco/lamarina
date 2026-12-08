@@ -41,7 +41,7 @@
                        class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-black text-xs uppercase shadow-sm">
                         🏦 {{ $envio->banco === 'BTF' ? 'Descargar BTF (.prn 132 chars)' : 'Descargar BCH (.txt 250 chars)' }}
                     </a>
-                    <a href="{{ route('bancos.envios.nota-presentacion', $envio->id) }}" target="_blank"
+                    <a href="{{ route('bancos.envios.nota-presentacion', $envio->id) }}" data-app-modal="Nota de Presentación — {{ $envio->banco }} {{ $envio->periodo }}"
                        class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-bold text-xs uppercase shadow-sm">
                         🖨️ Nota de Presentación
                     </a>

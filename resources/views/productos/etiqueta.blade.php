@@ -374,7 +374,7 @@
                 🪟 Windows
             </button>
 
-            <button onclick="window.close(); if(history.length > 1) history.back();" class="btn btn-back">
+            <button onclick="if(window.parent && window.parent !== window){ window.parent.postMessage('close-app-modal','*'); } else { window.close(); if(history.length > 1) history.back(); }" class="btn btn-back">
                 Cerrar
             </button>
         </div>

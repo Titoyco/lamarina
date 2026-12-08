@@ -480,12 +480,12 @@
                                                 Cierre Z
                                             </a>
                                         @else
-                                            <a href="{{ route('cajas.comprobante', ['caja' => $caja->id, 'formato' => 'ticket']) }}" target="_blank"
+                                            <a href="{{ route('cajas.comprobante', ['caja' => $caja->id, 'formato' => 'ticket']) }}" data-app-modal="🖨️ Ticket Cierre Z (80mm)"
                                                class="bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold text-[10px] py-1 px-2 rounded-lg transition"
                                                title="Ticket Cierre Z (80mm)">
                                                 🖨️
                                             </a>
-                                            <a href="{{ route('cajas.comprobante', ['caja' => $caja->id, 'formato' => 'a4']) }}" target="_blank"
+                                            <a href="{{ route('cajas.comprobante', ['caja' => $caja->id, 'formato' => 'a4']) }}" data-app-modal="📄 Comprobante Cierre Z A4"
                                                class="bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-[10px] py-1 px-2 rounded-lg transition"
                                                title="Comprobante Cierre Z A4">
                                                 📄

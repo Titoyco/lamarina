@@ -533,11 +533,11 @@
                                            class="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase shadow-sm transition">
                                             <span>👁️ Ver</span>
                                         </a>
-                                        <a href="{{ route('ventas.imprimir', ['venta' => $v->id, 'formato' => 'a5']) }}" target="_blank" title="Imprimir Factura Media Hoja A4 (Solo Original)"
+                                        <a href="{{ route('ventas.imprimir', ['venta' => $v->id, 'formato' => 'a5']) }}" data-app-modal="📄 Comprobante #{{ $v->comprobante }} (1/2 A4)" title="Imprimir Factura Media Hoja A4 (Solo Original)"
                                            class="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 font-mono text-[10px] font-bold uppercase transition">
                                             1/2 A4
                                         </a>
-                                        <a href="{{ route('ventas.imprimir', ['venta' => $v->id, 'formato' => 'ticket']) }}" target="_blank" title="Imprimir Ticket Térmico (80mm)"
+                                        <a href="{{ route('ventas.imprimir', ['venta' => $v->id, 'formato' => 'ticket']) }}" data-app-modal="🖨️ Ticket #{{ $v->comprobante }} (80mm)" title="Imprimir Ticket Térmico (80mm)"
                                            class="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 font-mono text-[10px] font-bold uppercase transition">
                                             80mm
                                         </a>

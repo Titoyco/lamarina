@@ -6,6 +6,10 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ config('app.name', 'LaMarina Créditos') }}</title>
     <link rel="icon" type="image/x-icon" href="{{ asset('img/favicon.ico') }}">
+    <link rel="manifest" href="{{ asset('manifest.webmanifest') }}">
+    <meta name="theme-color" content="#1e40af">
+    <meta name="application-name" content="Tiendas La Marina">
+    <meta name="mobile-web-app-capable" content="yes">
     
     {{-- Prevención de FOUC para Modo Oscuro --}}
     <script>
@@ -249,6 +253,150 @@
     </div>
 
     <x-notification-modal />
+
+    @if(!request()->boolean('embed') && !request()->boolean('popup'))
+    <!-- Modal Universal de la App de Escritorio (evita abrir ventanas/pestañas externas) -->
+    <div id="appGlobalModal"
+         class="fixed inset-0 z-[9990] hidden items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-xs"
+         role="dialog" aria-modal="true">
+        <div class="relative bg-white dark:bg-slate-900 rounded-xl border border-slate-300 dark:border-slate-700 shadow-2xl w-full max-w-[96vw] xl:max-w-[1360px] h-[92vh] flex flex-col overflow-hidden">
+            <div class="px-3.5 py-2 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0 border-b border-slate-700">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span id="appGlobalModalTitle" class="text-xs font-black uppercase tracking-wider truncate">Vista Previa</span>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" id="appGlobalModalPrintBtn"
+                            class="hidden px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold uppercase cursor-pointer">
+                        🖨️ Imprimir
+                    </button>
+                    <button type="button" id="appGlobalModalReloadBtn"
+                            class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px] font-bold cursor-pointer"
+                            title="Recargar vista">
+                        🔄
+                    </button>
+                    <button type="button" id="appGlobalModalCloseBtn"
+                            class="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black uppercase cursor-pointer">
+                        ✕ Cerrar (ESC)
+                    </button>
+                </div>
+            </div>
+            <div class="relative flex-1 bg-slate-100 dark:bg-slate-950">
+                <div id="appGlobalModalLoader" class="absolute inset-0 flex items-center justify-center bg-white/80 dark:bg-slate-900/80 z-10 text-xs font-bold text-slate-600 dark:text-slate-300">
+                    ⏳ Cargando...
+                </div>
+                <iframe id="appGlobalModalFrame" src="about:blank" class="w-full h-full border-0 bg-white"></iframe>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            const modal = document.getElementById('appGlobalModal');
+            const frame = document.getElementById('appGlobalModalFrame');
+            const titleEl = document.getElementById('appGlobalModalTitle');
+            const loader = document.getElementById('appGlobalModalLoader');
+            const printBtn = document.getElementById('appGlobalModalPrintBtn');
+            const reloadBtn = document.getElementById('appGlobalModalReloadBtn');
+            const closeBtn = document.getElementById('appGlobalModalCloseBtn');
+
+            function appendEmbedParam(url) {
+                if (!url) return url;
+                if (/[?&]embed=1\b/i.test(url)) return url;
+                return url + (url.indexOf('?') === -1 ? '?embed=1' : '&embed=1');
+            }
+
+            window.openAppModal = function(url, title, opts) {
+                if (!url || !modal || !frame) return;
+                opts = opts || {};
+                const finalUrl = opts.embed ? appendEmbedParam(url) : url;
+                const isPrintable = opts.printable === true || /\/(imprimir|pagare|etiqueta|etiquetas-lote|comprobante|nota-presentacion)\b/i.test(url);
+
+                titleEl.textContent = title || (isPrintable ? '🖨️ Vista de Impresión' : 'Vista Previa');
+                printBtn.classList.toggle('hidden', !isPrintable);
+                loader.classList.remove('hidden');
+
+                frame.src = finalUrl;
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                document.body.style.overflow = 'hidden';
+            };
+
+            window.closeAppModal = function() {
+                if (!modal || !frame) return;
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                frame.src = 'about:blank';
+                document.body.style.overflow = '';
+            };
+
+            if (frame) {
+                frame.addEventListener('load', function() {
+                    loader.classList.add('hidden');
+                });
+            }
+            if (closeBtn) closeBtn.addEventListener('click', window.closeAppModal);
+            if (reloadBtn) reloadBtn.addEventListener('click', function() {
+                if (frame && frame.src && frame.src !== 'about:blank') {
+                    loader.classList.remove('hidden');
+                    frame.src = frame.src;
+                }
+            });
+            if (printBtn) printBtn.addEventListener('click', function() {
+                try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) {}
+            });
+            if (modal) {
+                modal.addEventListener('click', function(e) {
+                    if (e.target === modal) window.closeAppModal();
+                });
+            }
+            document.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape' && modal && !modal.classList.contains('hidden')) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    window.closeAppModal();
+                }
+            }, true);
+
+            window.addEventListener('message', function(e) {
+                if (e && e.data === 'close-app-modal') {
+                    window.closeAppModal();
+                }
+            });
+
+            // Delegador universal para enlaces internos con data-app-modal o data-app-modal-embed
+            document.addEventListener('click', function(e) {
+                const a = e.target.closest('a[data-app-modal], a[data-app-modal-embed]');
+                if (!a) return;
+                if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return;
+                const href = a.getAttribute('href');
+                if (!href || href === '#' || href.startsWith('javascript:')) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const isEmbed = a.hasAttribute('data-app-modal-embed');
+                const title = a.getAttribute('data-app-modal-embed') || a.getAttribute('data-app-modal') || a.getAttribute('title') || a.textContent.trim();
+                window.openAppModal(href, title, { embed: isEmbed, printable: !isEmbed });
+            }, true);
+        })();
+    </script>
+    @else
+    <script>
+        (function() {
+            document.addEventListener('click', function(e) {
+                const a = e.target.closest('a[data-app-modal], a[data-app-modal-embed]');
+                if (!a) return;
+                const href = a.getAttribute('href');
+                if (!href || href === '#' || href.startsWith('javascript:')) return;
+                if (window.top && typeof window.top.openAppModal === 'function') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const isEmbed = a.hasAttribute('data-app-modal-embed');
+                    const title = a.getAttribute('data-app-modal-embed') || a.getAttribute('data-app-modal') || a.getAttribute('title') || a.textContent.trim();
+                    window.top.openAppModal(href, title, { embed: isEmbed, printable: !isEmbed });
+                }
+            }, true);
+        })();
+    </script>
+    @endif
 
     <!-- Soporte universal para teclado numérico (punto decimal y coma) en todos los inputs numéricos -->
     <script>

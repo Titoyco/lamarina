@@ -25,7 +25,7 @@
 <body>
     <div class="no-print">
         <button class="btn" onclick="window.print()">🖨️ Imprimir Nota de Presentación</button>
-        <a class="btn btn-sec" href="{{ route('bancos.envios.show', $envio->id) }}">← Volver al Envío</a>
+        <a class="btn btn-sec" href="{{ route('bancos.envios.show', $envio->id) }}" onclick="if(window.parent && window.parent !== window){ event.preventDefault(); window.parent.postMessage('close-app-modal','*'); }">← Cerrar / Volver</a>
     </div>
 
     <h1>Nota de Presentación — Débito Automático ({{ $envio->banco_nombre }})</h1>

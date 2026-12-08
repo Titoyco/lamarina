@@ -1,0 +1,24 @@
+{
+  "name": "Tiendas La Marina — Sistema de Gestión",
+  "short_name": "La Marina",
+  "description": "Sistema integral de Facturación POS, Stock, Cajas y Créditos Personales — Tiendas La Marina",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#1e40af",
+  "lang": "es-AR",
+  "icons": [
+    {
+      "src": "/img/logo_velero.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/img/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

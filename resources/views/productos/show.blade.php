@@ -615,7 +615,7 @@
                             Cancelar
                         </button>
                         <button type="button" 
-                                @click="window.open('{{ route('productos.etiqueta', $producto->id) }}?cantidad=' + etiquetaCantidad + '&motivo=' + encodeURIComponent(etiquetaMotivo) + '&autoprint=1', '_blank'); modalEtiquetas = false;" 
+                                @click="window.openAppModal('{{ route('productos.etiqueta', $producto->id) }}?cantidad=' + etiquetaCantidad + '&motivo=' + encodeURIComponent(etiquetaMotivo) + '&autoprint=1', '🏷️ Imprimir Etiqueta — {{ $producto->codigo }}', { printable: true }); modalEtiquetas = false;" 
                                 class="px-4 py-1.5 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg shadow-sm flex items-center gap-1.5">
                             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
                             <span>Reimprimir <span x-text="etiquetaCantidad"></span> <span x-text="etiquetaCantidad == 1 ? 'Etiqueta' : 'Etiquetas'"></span> (Sin alterar stock)</span>

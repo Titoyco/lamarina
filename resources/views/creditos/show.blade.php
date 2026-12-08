@@ -60,7 +60,7 @@
                 </button>
             @endif
 
-            <a href="{{ route('creditos.pagare', $credito) }}" target="_blank" class="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 px-3 py-1.5 rounded-md text-xs font-bold shadow-sm hover:bg-slate-50 dark:hover:bg-slate-700 transition-all uppercase flex items-center">
+            <a href="{{ route('creditos.pagare', $credito) }}" data-app-modal="Pagaré Crédito #{{ $credito->full_identificador }}" class="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 px-3 py-1.5 rounded-md text-xs font-bold shadow-sm hover:bg-slate-50 dark:hover:bg-slate-700 transition-all uppercase flex items-center">
                 📄 Reimprimir Pagaré
             </a>
         </div>
