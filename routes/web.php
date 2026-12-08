@@ -186,6 +186,14 @@ Route::middleware('auth')->group(function () {
     // --- MÓDULO MOVIMIENTOS DE STOCK ---
     Route::get('/stock/movimientos', [\App\Http\Controllers\StockMovimientoController::class, 'index'])->name('stock.movimientos');
 
+    // --- MÓDULO MÓVIL INDEPENDIENTE: ESCÁNER DE CÁMARA Y TRASLADOS ENTRE SUCURSALES ---
+    Route::prefix('movil/traslados')->group(function () {
+        Route::get('/', [\App\Http\Controllers\MovilTrasladoController::class, 'index'])->name('movil.traslados.index');
+        Route::get('/buscar', [\App\Http\Controllers\MovilTrasladoController::class, 'buscar'])->name('movil.traslados.buscar');
+        Route::post('/aprobar', [\App\Http\Controllers\MovilTrasladoController::class, 'aprobar'])->name('movil.traslados.aprobar');
+        Route::post('/deshacer', [\App\Http\Controllers\MovilTrasladoController::class, 'deshacer'])->name('movil.traslados.deshacer');
+    });
+
     // --- MÓDULO CATEGORÍAS Y SUBCATEGORÍAS ---
     Route::prefix('categorias')->group(function () {
         Route::get('/', [\App\Http\Controllers\ProductoCategoriaController::class, 'index'])->name('categorias.index');

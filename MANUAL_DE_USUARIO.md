@@ -682,6 +682,17 @@ Control integral de mercaderías, costos, precios de venta al público, categor�
 
 ---
 
+### Tarea 6.8: Escáner Móvil de Traslados con Cámara del Celular (`/movil/traslados`)
+- **Ubicación:** Abrir directamente en el celular **`https://app.tiendaslamarina.com.ar/movil/traslados`** (o desde **Stock → Traslados** tocar **`📱 Escáner Celular (Cámara)`**). Es un módulo independiente optimizado 100% para pantalla táctil que no interfiere con el resto del sistema.
+- **Paso a Paso:**
+  1. Verifique las sucursales (viene precargado **Origen: Ushuaia — San Martín** → **Destino: Ushuaia — Antártida**, editable o invertible con `⇄`, y con modo alternativo **`➕ Solo Ingreso`** para mercadería que no viene de otra sucursal).
+  2. Toque **`📷 Activar Cámara para Escanear`** y permita el acceso a la cámara trasera (puede activar la linterna `🔦` en depósitos con poca luz). También puede escribir un código/descripción en el buscador debajo.
+  3. Apunte al código de barras de la prenda: al leerlo emite un sonido + vibración y muestra la tarjeta con el **stock actual en Origen y Destino** y el selector táctil de **Cantidad (`−` / `+`)**.
+  4. Elija **`✅ Aprobar Traslado`** para descontar de Origen y sumar en Destino al instante, o **`➕ Al Lote`** para acumular varias prendas y aprobarlas todas juntas.
+  5. Debajo verá la lista **✅ Aprobados Hoy** con el stock actualizado y el botón **`↩ Deshacer`** para revertir cualquier escaneo erróneo en un toque.
+
+---
+
 ## Capítulo 7: Módulo Compras y Remitos de Proveedores — [Compras]
 
 Ingreso formal de mercaderías enviadas por proveedores mayoristas, actualización de costos e incremento automático del inventario.

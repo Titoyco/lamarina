@@ -947,3 +947,11 @@ Implementado de forma homogénea en todos los controladores de listado del siste
 | GET/POST | `/api/logs`, `/api/logs/stream`, `/api/logs/clear` | Historial circular (500 eventos) y streaming SSE en tiempo real para la consola del Monitor |
 
 - **Validación previa de disponibilidad (`validarCanalParaImprimir` / `verificarCanalFiscalDisponible`):** antes de imprimir en cualquier canal, el Monitor verifica si el canal está en `modo_conexion = "ninguna"` (`Sin impresora`), si la impresora de Windows no existe o está `Offline`/con error, o si la IP no responde. En cualquiera de esos casos responde **HTTP `503 Service Unavailable`** con `{ exito: false, disponible: false, codigo: "SIN_IMPRESORA" | "IMPRESORA_NO_EXISTE" | "IMPRESORA_NO_DISPONIBLE", canal, mensaje }` y lo registra en la consola en vivo; `print-monitor-client.js` muestra el motivo exacto al usuario y ofrece fallback opcional a Windows.
+
+### 17.3 Módulo Móvil Independiente de Escáner y Traslados (`/movil/traslados`)
+| Método | URI | Name | Controlador@Método | Middleware | Descripción |
+|---|---|---|---|---|---|
+| GET | `/movil/traslados` | `movil.traslados.index` | `MovilTrasladoController@index` | `auth` | Interfaz standalone mobile-first con escáner de cámara trasera (`html5-qrcode.min.js` local) y predeterminados `US` → `UA` |
+| GET | `/movil/traslados/buscar` | `movil.traslados.buscar` | `MovilTrasladoController@buscar` | `auth` | Búsqueda JSON por código de barras/SKU/descripción devolviendo stock actual en Origen y Destino |
+| POST | `/movil/traslados/aprobar` | `movil.traslados.aprobar` | `MovilTrasladoController@aprobar` | `auth` | Aprueba atómicamente 1 prenda o lote (`modo = traslado` o `solo_ingreso`) con comprobante `MOV-YYYYMMDD-HHMMSS` |
+| POST | `/movil/traslados/deshacer` | `movil.traslados.deshacer` | `MovilTrasladoController@deshacer` | `auth` | Reversión compensatoria (`REV-MOV-...`) de un traslado móvil del día, restaurando origen y destino |
