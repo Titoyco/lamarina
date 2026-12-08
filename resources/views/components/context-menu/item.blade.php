@@ -7,6 +7,7 @@
     'disabled' => false,
     'confirm' => null,
     'badge' => null,
+    'highlight' => false,
 ])
 
 @php
@@ -17,6 +18,15 @@
         'rose' => 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-700 dark:hover:text-rose-300',
         'amber' => 'text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 hover:text-amber-900 dark:hover:text-amber-300',
     ][$color] ?? 'text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-700/60';
+
+    if ($highlight) {
+        $highlightClasses = [
+            'blue'    => 'bg-blue-50 dark:bg-blue-950/70 text-blue-900 dark:text-blue-200 font-black border-l-4 border-l-blue-600 hover:bg-blue-100 dark:hover:bg-blue-900/80',
+            'emerald' => 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-900 dark:text-emerald-200 font-black border-l-4 border-l-emerald-600 hover:bg-emerald-100 dark:hover:bg-emerald-900/80',
+            'amber'   => 'bg-amber-50 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 font-black border-l-4 border-l-amber-500 hover:bg-amber-100 dark:hover:bg-amber-900/80',
+        ][$color] ?? 'bg-indigo-50 dark:bg-indigo-950/70 font-black border-l-4 border-l-indigo-600';
+        $colorClasses = $highlightClasses;
+    }
 
     $iconColors = [
         'slate' => 'text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300',

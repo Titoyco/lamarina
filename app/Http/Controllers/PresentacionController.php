@@ -111,16 +111,20 @@ class PresentacionController extends Controller
             // 2. Cerrar la presentación actual de la provincia
             $presentacionActual->update(['fecha_fin' => $ahora]);
 
-            // 3. Crear la nueva presentación para esta provincia
-            $nuevaPresentacion = Presentacion::create([
-                'id_provincia'              => $idProvincia,
-                'numero'                    => $presentacionActual->numero + 1,
-                'fecha_inicio'              => $ahora,
-                'fecha_fin'                 => null,
-                'interes_credito'           => $factorCredito,
-                'interes_mora'              => $factorMora,
-                'primera_cuota_sin_interes' => $primeraSinInteres,
-            ]);
+            // 3. Abrir (o reutilizar placeholder futuro) la nueva presentación para esta provincia
+            $nuevaPresentacion = Presentacion::updateOrCreate(
+                [
+                    'id_provincia' => $idProvincia,
+                    'numero'       => $presentacionActual->numero + 1,
+                ],
+                [
+                    'fecha_inicio'              => $ahora,
+                    'fecha_fin'                 => null,
+                    'interes_credito'           => $factorCredito,
+                    'interes_mora'              => $factorMora,
+                    'primera_cuota_sin_interes' => $primeraSinInteres,
+                ]
+            );
 
             $numeroNuevo = $nuevaPresentacion->numero;
 

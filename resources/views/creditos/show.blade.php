@@ -17,12 +17,32 @@
             </div>
         </div>
 
-        <div class="flex items-center space-x-2">
+        <div class="flex flex-wrap items-center gap-2">
             @php
                 $tienePagos = $credito->cuotas->contains(function ($c) {
                     return (float) $c->entrego > 0 || $c->fecha_cobro !== null;
                 });
+                $presOrigenNum = (int) ($credito->presentacion?->numero ?? 0);
+                $loteActivoProvNum = (int) ($presentacionActivaProv?->numero ?? 0);
             @endphp
+
+            @if(!$credito->fecha_cancelacion)
+                <button type="button"
+                        x-data=""
+                        x-on:click="$dispatch('open-modal', 'modal-mover-presentacion')"
+                        class="bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-600 hover:text-white text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 px-3 py-1.5 rounded-md text-xs font-bold shadow-sm transition-all uppercase flex items-center cursor-pointer"
+                        title="Adelantar (-1), correr (+1) o pasar al mes en curso">
+                    📅 Mover Pres. (-1 / +1)
+                </button>
+            @endif
+
+            <button type="button"
+                    x-data=""
+                    x-on:click="$dispatch('open-modal', 'modal-transferir-credito')"
+                    class="bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-600 hover:text-white text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 px-3 py-1.5 rounded-md text-xs font-bold shadow-sm transition-all uppercase flex items-center cursor-pointer"
+                    title="Transferir titularidad de este crédito a otro cliente">
+                🔁 Transferir Cliente
+            </button>
 
             @if(! $tienePagos)
                 <button type="button"
@@ -84,10 +104,17 @@
                     @endif
                     <div class="text-[9px] font-bold text-blue-600 dark:text-blue-400 mt-0.5">SUC: {{ $credito->sucursal->nombre ?? 'N/D' }}</div>
                 </div>
-                <div class="col-span-2 border-t border-slate-200 dark:border-slate-700 pt-1.5 mt-1 flex justify-between items-center text-xs">
+                <div class="col-span-2 border-t border-slate-200 dark:border-slate-700 pt-1.5 mt-1 flex flex-wrap justify-between items-center gap-2 text-xs">
                     <div>
                         <span class="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase">Otorgado:</span>
                         <span class="text-[10px] font-bold text-slate-800 dark:text-slate-200">{{ $credito->fecha_credito ? \Carbon\Carbon::parse($credito->fecha_credito)->format('d/m/Y') : 'N/D' }}</span>
+                    </div>
+                    <div>
+                        <span class="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase">Lote Origen:</span>
+                        <span class="text-[10px] font-mono font-black text-indigo-700 dark:text-indigo-400">#{{ $presOrigenNum ?: '-' }}</span>
+                        @if($loteActivoProvNum > 0)
+                            <span class="text-[9px] text-slate-400 font-mono">(Activo: #{{ $loteActivoProvNum }})</span>
+                        @endif
                     </div>
                     @if($credito->venta)
                         <div>
@@ -156,6 +183,12 @@
                             <span class="font-mono font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-700/80 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-600 text-[10px]">
                                 {{ $cuota->num_cuota }} / {{ $credito->cantidad_cuotas }}
                             </span>
+                            @if($presOrigenNum > 0)
+                                @php $loteCuotaRow = $presOrigenNum + (int) $cuota->num_cuota; @endphp
+                                <span class="block text-[9px] font-mono mt-0.5 {{ ($loteActivoProvNum > 0 && $loteCuotaRow === $loteActivoProvNum) ? 'text-emerald-700 font-black' : (($loteActivoProvNum > 0 && $loteCuotaRow < $loteActivoProvNum && (float) $cuota->saldo_actual > 0) ? 'text-rose-700 font-black' : 'text-slate-400') }}">
+                                    Lote #{{ $loteCuotaRow }}{{ ($loteActivoProvNum > 0 && $loteCuotaRow === $loteActivoProvNum) ? ' (Mes)' : '' }}
+                                </span>
+                            @endif
                             @if($envCuotaInfo)
                                 <a href="{{ route('bancos.envios.show', $envCuotaInfo['envio_id']) }}"
                                    class="mt-1 inline-block px-1.5 py-0.5 rounded bg-sky-100 border border-sky-300 text-sky-900 text-[9px] font-black uppercase whitespace-nowrap"
@@ -209,6 +242,146 @@
             </tbody>
         </table>
     </div>
+
+    <!-- Modales de Gestión Operativa (Mover Presentación + Transferir Cliente + Anulaciones) -->
+    @if(!$credito->fecha_cancelacion)
+        <x-modal name="modal-mover-presentacion" maxWidth="md">
+            <div class="p-4 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 space-y-3">
+                <div class="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700">
+                    <h3 class="text-xs font-black text-slate-800 dark:text-white uppercase flex items-center gap-1.5">
+                        <span>📅</span>
+                        <span>Mover Presentación — Crédito #{{ $credito->full_identificador }}</span>
+                    </h3>
+                    <button type="button" x-on:click="$dispatch('close')" class="text-slate-400 hover:text-slate-600 text-sm font-bold">&times;</button>
+                </div>
+
+                <div class="bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 rounded-lg p-2.5 text-xs space-y-1">
+                    <div>Lote origen actual: <strong class="font-mono text-indigo-800 dark:text-indigo-300">#{{ $presOrigenNum ?: '-' }}</strong> → 1° Cuota vence en Lote <strong class="font-mono">#{{ $presOrigenNum ? ($presOrigenNum + 1) : '-' }}</strong></div>
+                    <div>Lote activo actual de la provincia: <strong class="font-mono text-emerald-700 dark:text-emerald-400">#{{ $loteActivoProvNum ?: '-' }}</strong></div>
+                    <p class="text-[11px] text-slate-600 dark:text-slate-300 pt-1">
+                        <strong>Adelantar (-1)</strong> acerca todas las cuotas 1 mes (por ejemplo, pasa Cuota 1 al mes en curso). <strong>Correr (+1)</strong> las posterga 1 mes.
+                    </p>
+                </div>
+
+                <form method="POST" action="{{ route('creditos.mover-presentacion', $credito) }}" class="space-y-3" x-data="{ accionSel: 'adelantar' }">
+                    @csrf
+                    <input type="hidden" name="accion" :value="accionSel">
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <button type="submit" @click="accionSel = 'adelantar'"
+                                class="p-2.5 rounded-lg border-2 border-emerald-500 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-900 text-center transition cursor-pointer">
+                            <div class="text-xs font-black uppercase">⏪ Adelantar (-1)</div>
+                            <div class="text-[10px] font-mono mt-0.5">Lote #{{ $presOrigenNum }} → #{{ max(1, $presOrigenNum - 1) }}</div>
+                            <div class="text-[9px] opacity-80">1° cuota: #{{ max(1, $presOrigenNum - 1) + 1 }}</div>
+                        </button>
+
+                        <button type="submit" @click="accionSel = 'al_mes_en_curso'"
+                                @if($loteActivoProvNum <= 1 || $presOrigenNum === ($loteActivoProvNum - 1)) disabled @endif
+                                class="p-2.5 rounded-lg border-2 border-indigo-500 bg-indigo-50 hover:bg-indigo-600 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed text-indigo-900 text-center transition cursor-pointer">
+                            <div class="text-xs font-black uppercase">🎯 Al Mes Actual</div>
+                            <div class="text-[10px] font-mono mt-0.5">Lote → #{{ max(1, $loteActivoProvNum - 1) }}</div>
+                            <div class="text-[9px] opacity-80">1° cuota en #{{ $loteActivoProvNum }}</div>
+                        </button>
+
+                        <button type="submit" @click="accionSel = 'atrasar'"
+                                class="p-2.5 rounded-lg border-2 border-amber-500 bg-amber-50 hover:bg-amber-600 hover:text-white text-amber-900 text-center transition cursor-pointer">
+                            <div class="text-xs font-black uppercase">⏩ Correr (+1)</div>
+                            <div class="text-[10px] font-mono mt-0.5">Lote #{{ $presOrigenNum }} → #{{ $presOrigenNum + 1 }}</div>
+                            <div class="text-[9px] opacity-80">1° cuota: #{{ $presOrigenNum + 2 }}</div>
+                        </button>
+                    </div>
+
+                    <div>
+                        <label class="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase block mb-1">Motivo (opcional)</label>
+                        <input type="text" name="motivo" placeholder="Ej: Cliente pidió descontar a partir del mes en curso..."
+                               class="w-full text-xs rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white">
+                    </div>
+                </form>
+            </div>
+        </x-modal>
+    @endif
+
+    {{-- Modal Transferir Crédito a Otro Cliente --}}
+    <x-modal name="modal-transferir-credito" maxWidth="md">
+        <div class="p-4 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 space-y-3"
+             x-data="{
+                q: '',
+                resultados: [],
+                buscando: false,
+                destino: null,
+                async buscar() {
+                    if (this.q.trim().length < 2) { this.resultados = []; return; }
+                    this.buscando = true;
+                    try {
+                        const r = await fetch('{{ route('clientes.buscar') }}?q=' + encodeURIComponent(this.q.trim()));
+                        const d = await r.json();
+                        this.resultados = (Array.isArray(d) ? d : (d.data || [])).filter(c => Number(c.id) !== {{ (int) $credito->id_cliente }});
+                    } finally { this.buscando = false; }
+                }
+             }">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700">
+                <h3 class="text-xs font-black text-slate-800 dark:text-white uppercase flex items-center gap-1.5">
+                    <span>🔁</span>
+                    <span>Transferir Crédito #{{ $credito->full_identificador }}</span>
+                </h3>
+                <button type="button" x-on:click="$dispatch('close')" class="text-slate-400 hover:text-slate-600 text-sm font-bold">&times;</button>
+            </div>
+
+            <div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded p-2.5 text-[11px] text-amber-950 dark:text-amber-200">
+                Titular actual: <strong class="uppercase">{{ $credito->cliente->nombre }}</strong> (DNI {{ $credito->cliente->dni }}) •
+                Saldo pendiente: <strong class="font-mono">$ {{ number_format($totalSaldo, 2, ',', '.') }}</strong>.
+                Se registrará una novedad formal en ambos legajos.
+            </div>
+
+            <form method="POST" action="{{ route('creditos.transferir', $credito) }}" class="space-y-3">
+                @csrf
+                <input type="hidden" name="nuevo_cliente_id" :value="destino ? destino.id : ''">
+
+                <div>
+                    <label class="text-[10px] font-bold uppercase text-slate-700 dark:text-slate-300 block mb-1">Buscar Cliente Destino (DNI, Nombre, CUIT o Cuenta) *</label>
+                    <input type="text" x-model="q" @input.debounce.300ms="buscar()"
+                           placeholder="Escriba DNI o nombre del nuevo titular..."
+                           class="w-full text-xs rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white">
+
+                    <div x-show="resultados.length > 0 && !destino" class="mt-1 border border-slate-200 dark:border-slate-700 rounded-lg max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-950">
+                        <template x-for="c in resultados" :key="c.id">
+                            <button type="button" @click="destino = c; resultados = []; q = c.nombre;"
+                                    class="w-full text-left px-2.5 py-1.5 hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs flex items-center justify-between cursor-pointer">
+                                <span class="font-bold uppercase text-slate-900 dark:text-white" x-text="c.nombre"></span>
+                                <span class="font-mono text-[10px] text-slate-500" x-text="'DNI ' + (c.dni || '-')"></span>
+                            </button>
+                        </template>
+                    </div>
+
+                    <template x-if="destino">
+                        <div class="mt-2 p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 flex items-center justify-between text-xs">
+                            <div>
+                                <span class="text-[9px] font-black uppercase text-emerald-700 block">✓ Nuevo Titular Seleccionado</span>
+                                <strong class="uppercase text-slate-900 dark:text-white" x-text="destino.nombre"></strong>
+                                <span class="font-mono text-[10px] text-slate-600 dark:text-slate-300 ml-1" x-text="'(DNI ' + (destino.dni || '-') + ')'"></span>
+                            </div>
+                            <button type="button" @click="destino = null; q = '';" class="text-rose-600 font-bold text-xs px-2 cursor-pointer">Cambiar</button>
+                        </div>
+                    </template>
+                </div>
+
+                <div>
+                    <label class="text-[10px] font-bold uppercase text-slate-700 dark:text-slate-300 block mb-1">Motivo de la transferencia *</label>
+                    <textarea name="motivo" rows="2" required minlength="5"
+                              placeholder="Ej: Crédito cargado por error en titular incorrecto / Cesión autorizada..."
+                              class="w-full text-xs rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white p-2 resize-none"></textarea>
+                </div>
+
+                <div class="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-2">
+                    <button type="button" x-on:click="$dispatch('close')" class="px-3 py-1.5 rounded bg-slate-100 text-slate-700 font-bold text-xs uppercase cursor-pointer">Cancelar</button>
+                    <button type="submit" :disabled="!destino"
+                            class="px-3 py-1.5 rounded bg-amber-600 hover:bg-amber-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-black text-xs uppercase cursor-pointer">
+                        🔁 Confirmar Transferencia
+                    </button>
+                </div>
+            </form>
+        </div>
+    </x-modal>
 
     <!-- Modales de Anulación Operativa -->
     {{-- Modal Anular Crédito Completo --}}

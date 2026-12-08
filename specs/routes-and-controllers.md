@@ -85,6 +85,8 @@ métodos inexistentes) y `php -l` sobre cada archivo modificado.
 | ❌ ~~PUT~~ | ~~`/creditos/{credito}/cuotas/{cuota}`~~ | ~~`creditos.cuotas.update`~~ | **RUTA ELIMINADA** (`@updateCuota` no existe → 500) | — |
 | POST | `/creditos/{cuota}/pagar` | `creditos.pagar` | `CreditoController@pagarCuota` | `auth` |
 | POST | `/creditos/cuotas/{cuota}/anular-pago` | `creditos.cuotas.anular-pago` | `CreditoController@anularPago` | `auth` ✅ Compensatoria: reabre cuota y crédito si estaba cancelado, asienta traza en `cliente_novedades` |
+| POST | `/creditos/{credito}/transferir` | `creditos.transferir` | `CreditoController@transferir` | `auth` ✅ Transfiere el crédito a otro cliente titular (bloqueado si tiene débito bancario confirmado pendiente) y registra novedad en ambos legajos |
+| POST | `/creditos/{credito}/mover-presentacion` | `creditos.mover-presentacion` | `CreditoController@moverPresentacion` | `auth` ✅ Mueve `creditos.id_presentacion` (`adelantar` `-1`, `al_mes_en_curso`, `atrasar` `+1`), sin alterar `Presentacion::activaParaProvincia()` y registrando novedad |
 | DELETE | `/creditos/{credito}/anular` | `creditos.anular` | `CreditoController@anularCredito` | `auth` ✅ Compensatoria: elimina crédito y cuotas en cascada (bloqueado si posee pagos), asienta en `cliente_novedades` |
 | POST | `/creditos/refinanciar` | `creditos.refinanciar` | `CreditoController@refinanciar` | `auth` ✅ Refinanciación libre desde Estado de Cuenta: cancela créditos seleccionados y crea un nuevo crédito `tipo_credito = 'R'` con importe libre (quita/descuento o recargo) y 1 a 20 cuotas sin restricciones de cupo/mora/tasa |
 | GET | `/sistema` | `sistema.index` | closure → `view('sistema.index')` | `auth` |

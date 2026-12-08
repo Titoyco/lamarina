@@ -1350,3 +1350,9 @@ Para evitar cualquier ambigüedad entre ambos conceptos financieros, las vistas 
   - Panel de distribución estratégica de prioridades (BCH), sección colapsable de registros omitidos/excluidos, indicador `★ Mora bonif.` en ítems cobrados post-corte y botón `🗑️` por registro para limpiar borradores o ítems erróneos sin afectar cuotas.
 - **`clientes/estado-cuenta.blade.php` y `creditos/show.blade.php`:**
   - Alerta superior azul (`bg-sky-50 border-sky-300`) y chips **`📤 Enviado BTF/BCH YYYY-MM (C...)`** sobre cada crédito activo y sobre cada cuota individual enviada en un lote **confirmado** pendiente (nunca muestra borradores).
+  - En `creditos/show.blade.php`: botones **`📅 Mover Pres. (-1 / +1)`** y **`🔁 Transferir Cliente`** con sus respectivos modales interactivos, más visualización de `Lote Origen` y `Lote #N` en cada fila de cuota.
+- **`clientes/index.blade.php` y `components/context-menu/item.blade.php`:**
+  - Nueva columna **`A Pagar (Mes)`** con codificación cromática inmediata: **verde** (`bg-emerald-50 text-emerald-700`) si está al día y **rojo** (`bg-rose-50 text-rose-700`) con etiqueta `⚠ CON MORA` si posee cuotas vencidas o intereses.
+  - Prop `:highlight="true"` en `<x-context-menu.item>` aplicada a las dos opciones superiores del menú del cliente: **`📊 Estado de Cuenta`** y **`💵 Cobrar Cuotas / Recibo`**.
+- **`ventas/create.blade.php` (POS):**
+  - Botón **`📊 Estado de Cuenta`** (`target="_blank"`) disponible tanto en los resultados del buscador de clientes (cabecera y modal de cobro) como junto a la tarjeta del cliente seleccionado para consultar el estado crediticio sin abandonar la venta actual.

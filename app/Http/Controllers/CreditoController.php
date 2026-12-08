@@ -268,6 +268,7 @@ class CreditoController extends Controller
         $credito->load([
             'cliente',
             'sucursal',
+            'presentacion',
             'autorizado.cliente',
             'cuotas' => function ($q) {
                 $q->orderBy('num_cuota', 'asc');
@@ -284,13 +285,16 @@ class CreditoController extends Controller
             ? \App\Services\DebitoBancarioService::obtenerEnviadosAlCobroCliente((int) $credito->id_cliente)
             : ['cuotas' => [], 'creditos' => []];
 
+        $presentacionActivaProv = Presentacion::activaParaSucursal($credito->id_sucursal ?? 1);
+
         return view('creditos.show', compact(
             'credito', 
             'totalValorBase', 
             'totalIntereses', 
             'totalEntrego', 
             'totalSaldo',
-            'enviadosAlCobro'
+            'enviadosAlCobro',
+            'presentacionActivaProv'
         ));
     }
 
@@ -395,6 +399,171 @@ class CreditoController extends Controller
         });
 
         return redirect()->route('creditos.index')->with('success', 'Crédito anulado y eliminado del padrón correctamente.');
+    }
+
+    /**
+     * Transfiere la titularidad de un crédito a otro cliente dejando auditoría en ambos legajos.
+     */
+    public function transferir(Request $request, Credito $credito)
+    {
+        $validated = $request->validate([
+            'nuevo_cliente_id' => ['required', 'integer', 'exists:clientes,id'],
+            'motivo'           => ['required', 'string', 'min:5', 'max:255'],
+        ], [
+            'nuevo_cliente_id.required' => 'Debe seleccionar el cliente destino.',
+            'motivo.required'           => 'Debe ingresar el motivo de la transferencia.',
+            'motivo.min'                => 'El motivo debe tener al menos 5 caracteres.',
+        ]);
+
+        $nuevoClienteId = (int) $validated['nuevo_cliente_id'];
+        if ($nuevoClienteId === (int) $credito->id_cliente) {
+            return back()->with('error', 'El cliente destino es el mismo titular actual del crédito.');
+        }
+
+        // Guardia de seguridad: no transferir si alguna cuota está actualmente enviada al cobro bancario pendiente
+        $enviados = \App\Services\DebitoBancarioService::obtenerEnviadosAlCobroCliente((int) $credito->id_cliente);
+        if (isset($enviados['creditos'][$credito->id])) {
+            return back()->with('error', 'No se puede transferir este crédito porque tiene cuotas enviadas al cobro bancario pendientes de devolución. Concilie primero la devolución del banco.');
+        }
+
+        $clienteOrigen = $credito->cliente;
+        $clienteDestino = Cliente::findOrFail($nuevoClienteId);
+
+        DB::transaction(function () use ($credito, $clienteOrigen, $clienteDestino, $validated) {
+            $credLock = Credito::lockForUpdate()->findOrFail($credito->id);
+
+            $autTitularDestino = ClienteAutorizado::where('id_titular', $clienteDestino->id)
+                ->where('id_autorizado', $clienteDestino->id)
+                ->first();
+
+            $credLock->update([
+                'id_cliente'    => $clienteDestino->id,
+                'id_autorizado' => $autTitularDestino?->id,
+            ]);
+
+            $user = auth()->user();
+            $ident = $credLock->full_identificador;
+            $saldo = (float) $credLock->cuotas()->sum('saldo_actual');
+            $montoTxt = '$' . number_format($saldo, 2, ',', '.');
+
+            if ($clienteOrigen) {
+                $clienteOrigen->novedades()->create([
+                    'user_id'        => $user?->id,
+                    'usuario_nombre' => $user?->name ?? 'Operador',
+                    'tipo'           => 0,
+                    'origen_accion'  => 'transferencia_credito',
+                    'mensaje'        => "TRANSFERENCIA DE CRÉDITO SALIENTE: Crédito #{$ident} (Saldo: {$montoTxt}) transferido a {$clienteDestino->nombre} (DNI {$clienteDestino->dni}). Motivo: {$validated['motivo']}",
+                ]);
+            }
+
+            $clienteDestino->novedades()->create([
+                'user_id'        => $user?->id,
+                'usuario_nombre' => $user?->name ?? 'Operador',
+                'tipo'           => 0,
+                'origen_accion'  => 'transferencia_credito',
+                'mensaje'        => "TRANSFERENCIA DE CRÉDITO ENTRANTE: Crédito #{$ident} (Saldo: {$montoTxt}) recibido desde " . ($clienteOrigen?->nombre ?? ('Cliente #' . $credito->id_cliente)) . " (DNI " . ($clienteOrigen?->dni ?? '-') . "). Motivo: {$validated['motivo']}",
+            ]);
+        });
+
+        return redirect()->route('creditos.show', $credito->id)
+            ->with('success', "✓ Crédito #{$credito->full_identificador} transferido correctamente a {$clienteDestino->nombre} (DNI {$clienteDestino->dni}).");
+    }
+
+    /**
+     * Adelanta (-1), corre (+1) o lleva al mes en curso la presentación (lote origen) de un crédito.
+     * Recuerda: lote exigible de cada cuota = presentacion.numero + num_cuota.
+     * - Adelantar (-1): acerca todas las cuotas 1 mes (si estaba en lote activo, cuota 1 pasa al mes en curso).
+     * - Atrasar (+1): posterga todas las cuotas 1 mes.
+     * - Al mes en curso: fija lote origen = (loteActivo - 1) para que Cuota 1 venza en el lote activo actual.
+     */
+    public function moverPresentacion(Request $request, Credito $credito)
+    {
+        $validated = $request->validate([
+            'accion' => ['required', 'in:adelantar,atrasar,al_mes_en_curso'],
+            'motivo' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        if ($credito->fecha_cancelacion !== null) {
+            return back()->with('error', 'No se puede mover la presentación de un crédito ya cancelado.');
+        }
+
+        // Guardia: no mover mientras tenga cuotas enviadas al banco pendientes
+        $enviados = \App\Services\DebitoBancarioService::obtenerEnviadosAlCobroCliente((int) $credito->id_cliente);
+        if (isset($enviados['creditos'][$credito->id])) {
+            return back()->with('error', 'No se puede mover la presentación mientras el crédito tenga cuotas enviadas al cobro bancario pendientes de devolución.');
+        }
+
+        $credito->load(['presentacion', 'sucursal', 'cliente']);
+        $idProvincia = (int) ($credito->presentacion?->id_provincia
+            ?: $credito->sucursal?->id_provincia
+            ?: (in_array((int) $credito->id_sucursal, [1, 2], true) ? 2 : 1));
+
+        $presActiva = Presentacion::activaParaProvincia($idProvincia);
+        $loteActivo = (int) ($presActiva?->numero ?? 0);
+        $numActual = (int) ($credito->presentacion?->numero ?? $loteActivo);
+
+        if ($numActual <= 0) {
+            return back()->with('error', 'No se pudo determinar la presentación actual del crédito.');
+        }
+
+        $accion = $validated['accion'];
+        if ($accion === 'adelantar') {
+            $targetNumero = max(1, $numActual - 1);
+        } elseif ($accion === 'atrasar') {
+            $targetNumero = $numActual + 1;
+        } else {
+            // Al mes en curso: Cuota 1 (num_cuota=1) debe caer en $loteActivo => presOrigen = $loteActivo - 1
+            if ($loteActivo <= 1) {
+                return back()->with('error', 'No hay una presentación activa válida para adelantar al mes en curso.');
+            }
+            $targetNumero = $loteActivo - 1;
+        }
+
+        if ($targetNumero === $numActual) {
+            return back()->with('error', "El crédito ya se encuentra en la presentación #{$numActual} (Cuota 1 en lote #" . ($numActual + 1) . ").");
+        }
+
+        DB::transaction(function () use ($credito, $idProvincia, $presActiva, $numActual, $targetNumero, $accion, $validated) {
+            $credLock = Credito::lockForUpdate()->findOrFail($credito->id);
+
+            $targetPres = Presentacion::where('id_provincia', $idProvincia)
+                ->where('numero', $targetNumero)
+                ->first();
+
+            if (!$targetPres) {
+                // Crear placeholder con fecha_fin NO NULA para no interferir con Presentacion::activaParaProvincia()
+                $targetPres = Presentacion::create([
+                    'id_provincia'              => $idProvincia,
+                    'numero'                    => $targetNumero,
+                    'fecha_inicio'              => $presActiva?->fecha_inicio ?? now()->toDateString(),
+                    'fecha_fin'                 => $presActiva?->fecha_inicio ?? now()->toDateString(),
+                    'interes_credito'           => $presActiva?->interes_credito ?? 0.06,
+                    'interes_mora'              => $presActiva?->interes_mora ?? 0.06,
+                    'primera_cuota_sin_interes' => $presActiva?->primera_cuota_sin_interes ?? true,
+                ]);
+            }
+
+            $credLock->update(['id_presentacion' => $targetPres->id]);
+
+            $user = auth()->user();
+            $etiquetaAccion = match ($accion) {
+                'adelantar'       => 'ADELANTAR (-1 presentación)',
+                'atrasar'         => 'CORRER (+1 presentación)',
+                'al_mes_en_curso' => 'ADELANTAR AL MES EN CURSO',
+            };
+            $motivoTxt = trim((string) ($validated['motivo'] ?? '')) ?: 'Ajuste operativo de calendario de cuotas';
+
+            $credito->cliente?->novedades()->create([
+                'user_id'        => $user?->id,
+                'usuario_nombre' => $user?->name ?? 'Operador',
+                'tipo'           => 0,
+                'origen_accion'  => 'cambio_presentacion_credito',
+                'mensaje'        => "CAMBIO DE PRESENTACIÓN ({$etiquetaAccion}): Crédito #{$credito->full_identificador} movido de lote origen #{$numActual} → #{$targetNumero} (Cuota 1: lote #" . ($numActual + 1) . " → #" . ($targetNumero + 1) . "). Motivo: {$motivoTxt}",
+            ]);
+        });
+
+        return redirect()->route('creditos.show', $credito->id)
+            ->with('success', "✓ Crédito #{$credito->full_identificador} movido de presentación #{$numActual} → #{$targetNumero} (1° cuota ahora en lote #" . ($targetNumero + 1) . ").");
     }
 
     public function create(Request $request)

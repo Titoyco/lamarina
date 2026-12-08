@@ -315,10 +315,17 @@
                                             </div>
 
                                             <div class="flex items-center gap-1 shrink-0">
+                                                <a :href="'{{ url('/clientes') }}/' + cl.id + '/estado-cuenta'"
+                                                   target="_blank"
+                                                   @click.stop
+                                                   class="px-2 py-1 rounded-md text-[10px] font-black bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 cursor-pointer shadow-sm"
+                                                   title="Abrir Estado de Cuenta del cliente en nueva pestaña (sin perder la venta actual)">
+                                                    <span>📊 Estado Cta</span>
+                                                </a>
                                                 <button type="button" 
                                                         @click.stop="verLegajoDirecto(cl)"
                                                         class="px-2 py-1 rounded-md text-[10px] font-bold bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-950 dark:hover:bg-indigo-900 text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 flex items-center gap-1 cursor-pointer"
-                                                        title="Ver estado de cuenta y legajo del cliente">
+                                                        title="Ver ficha rápida del cliente">
                                                     <span>📋 Legajo</span>
                                                 </button>
                                                 <button type="button" 
@@ -365,8 +372,14 @@
                                         <span class="text-indigo-600 dark:text-indigo-400 font-bold underline flex items-center gap-0.5">📋 Ver Legajo</span>
                                     </div>
                                 </div>
+                                <a :href="'{{ url('/clientes') }}/' + clienteSeleccionado.id + '/estado-cuenta'"
+                                   target="_blank"
+                                   class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-black text-[10px] uppercase shadow-sm transition flex items-center gap-1 shrink-0"
+                                   title="Ver Estado de Cuenta completo del cliente en nueva pestaña">
+                                    <span>📊 Estado de Cuenta</span>
+                                </a>
                                 <button type="button" @click="deseleccionarCliente()" 
-                                        class="text-xs text-rose-600 hover:text-rose-800 font-bold p-1 hover:bg-rose-100 rounded-lg transition cursor-pointer ml-1"
+                                        class="text-xs text-rose-600 hover:text-rose-800 font-bold p-1 hover:bg-rose-100 rounded-lg transition cursor-pointer ml-0.5"
                                         title="Cambiar cliente (F2)">
                                     ✕
                                 </button>
@@ -1401,6 +1414,11 @@
                                         class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer">
                                     Usar Saldo a Favor
                                 </button>
+                                <a :href="'{{ url('/clientes') }}/' + clienteSeleccionado.id + '/estado-cuenta'"
+                                   target="_blank"
+                                   class="px-2 py-0.5 rounded text-[10px] font-black bg-blue-600 hover:bg-blue-700 text-white shadow-sm cursor-pointer">
+                                    📊 Estado Cta
+                                </a>
                                 <button type="button" @click="modalCobro = false; abrirModalCredito();"
                                         class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 hover:bg-indigo-200 text-indigo-700 border border-indigo-300 cursor-pointer">
                                     📋 Legajo
@@ -1435,9 +1453,8 @@
                                  @click.away="sugerenciasClientesModalCobro = []"
                                  class="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg shadow-xl z-50 max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
                                 <template x-for="cl in sugerenciasClientesModalCobro" :key="'mc-' + cl.id">
-                                    <button type="button" @click="seleccionarClienteDesdeModalCobro(cl)"
-                                            class="w-full text-left px-2.5 py-1.5 hover:bg-indigo-50 dark:hover:bg-slate-800 transition flex items-center justify-between gap-2 text-xs cursor-pointer">
-                                        <div>
+                                    <div class="w-full text-left px-2.5 py-1.5 hover:bg-indigo-50 dark:hover:bg-slate-800 transition flex items-center justify-between gap-2 text-xs">
+                                        <div class="flex-grow cursor-pointer" @click="seleccionarClienteDesdeModalCobro(cl)">
                                             <div class="flex items-center gap-1.5">
                                                 <span class="font-bold text-slate-900 dark:text-white uppercase" x-text="cl.nombre"></span>
                                                 <span class="px-1 py-0.5 rounded text-[9px] font-black uppercase border"
@@ -1453,8 +1470,19 @@
                                                 </template>
                                             </div>
                                         </div>
-                                        <span class="text-[10px] font-bold text-emerald-700 shrink-0">Elegir ↵</span>
-                                    </button>
+                                        <div class="flex items-center gap-1 shrink-0">
+                                            <a :href="'{{ url('/clientes') }}/' + cl.id + '/estado-cuenta'"
+                                               target="_blank"
+                                               @click.stop
+                                               class="px-2 py-1 rounded text-[10px] font-black bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
+                                                📊 Estado Cta
+                                            </a>
+                                            <button type="button" @click="seleccionarClienteDesdeModalCobro(cl)"
+                                                    class="px-2 py-1 rounded text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer">
+                                                Elegir ↵
+                                            </button>
+                                        </div>
+                                    </div>
                                 </template>
                             </div>
                         </div>

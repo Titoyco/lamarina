@@ -140,13 +140,18 @@
                             {!! $sortIndicator('localidad') !!}
                         </a>
                     </th>
-                    <th class="py-2 px-3 border-r border-slate-200 dark:border-slate-700/60 w-36 text-right">
-                        <a href="{{ $sortUrl('saldo') }}" class="group flex items-center justify-end space-x-1 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors" title="Ordenar por Saldo Actual">
-                            <span>Saldo Actual</span>
+                    <th class="py-2 px-3 border-r border-slate-200 dark:border-slate-700/60 w-40 text-right">
+                        <span title="Total a pagar este mes (atrasado + cuota del mes + Cta. Cte.). Verde: Al día · Rojo: Con mora">
+                            A Pagar (Mes)
+                        </span>
+                    </th>
+                    <th class="py-2 px-3 border-r border-slate-200 dark:border-slate-700/60 w-32 text-right">
+                        <a href="{{ $sortUrl('saldo') }}" class="group flex items-center justify-end space-x-1 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors" title="Ordenar por Saldo Cta. Cte.">
+                            <span>Cta. Cte.</span>
                             {!! $sortIndicator('saldo') !!}
                         </a>
                     </th>
-                    <th class="py-2 px-3 w-40">Contacto</th>
+                    <th class="py-2 px-3 w-36">Contacto</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-slate-200 dark:divide-slate-700/60">
@@ -193,6 +198,16 @@
                                     :badge="$estaSuspendido ? 'Suspendido' : 'Normal'"
                                     :badgeColor="$estaSuspendido ? 'rose' : 'emerald'" />
 
+                                <x-context-menu.group label="Acciones Principales">
+                                    <x-context-menu.item href="{{ route('clientes.estado-cuenta', $cliente->id) }}" icon="money" color="blue" :highlight="true" badge="Ver">
+                                        📊 Estado de Cuenta
+                                    </x-context-menu.item>
+
+                                    <x-context-menu.item href="{{ route('recibos.create', ['cliente_id' => $cliente->id]) }}" icon="plus" color="emerald" :highlight="true" badge="Recibo">
+                                        💵 Cobrar Cuotas / Recibo
+                                    </x-context-menu.item>
+                                </x-context-menu.group>
+
                                 <x-context-menu.group label="Operaciones de Crédito">
                                     @if(!$estaSuspendido)
                                         <x-context-menu.item href="{{ route('ventas.create', ['id_cliente' => $cliente->id, 'medio_pago' => 'credito_personal']) }}" icon="plus" color="emerald">
@@ -203,10 +218,6 @@
                                             Crédito Suspendido
                                         </x-context-menu.item>
                                     @endif
-
-                                    <x-context-menu.item href="{{ route('clientes.estado-cuenta', $cliente->id) }}" icon="money" color="blue">
-                                        Estado de Cuenta
-                                    </x-context-menu.item>
 
                                     <x-context-menu.item href="{{ route('creditos.index', ['cliente_id' => $cliente->id, 'estado' => 'all']) }}" icon="history">
                                         Historial de Créditos
@@ -271,8 +282,32 @@
                             <p class="text-[9px] text-slate-400 dark:text-slate-500">{{ $cliente->localidad->provincia->nombre ?? '' }}</p>
                         </td>
                         
-                        {{-- Saldo --}}
-                        <td class="py-2 px-3 font-mono font-bold text-right text-slate-900 dark:text-slate-100 border-r border-slate-200/60 dark:border-slate-700/60 tabular-nums text-[13px]">
+                        {{-- A Pagar Este Mes + Indicador de Mora (Rojo = Mora · Verde = Al día) --}}
+                        @php
+                            $rc = $resumenClientes[$cliente->id] ?? ['a_pagar' => 0.0, 'atrasado' => 0.0, 'este_mes' => 0.0, 'deuda_ctacte' => 0.0, 'tiene_mora' => false];
+                            $tieneMoraRow = (bool) $rc['tiene_mora'];
+                            $aPagarRow = (float) $rc['a_pagar'];
+                        @endphp
+                        <td class="py-1.5 px-3 border-r border-slate-200/60 dark:border-slate-700/60 text-right">
+                            <div class="inline-flex flex-col items-end px-2 py-0.5 rounded-md border {{ $tieneMoraRow ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300' : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300' }}"
+                                 title="Atrasado: ${{ number_format($rc['atrasado'], 2, ',', '.') }} · Este mes: ${{ number_format($rc['este_mes'], 2, ',', '.') }} · Cta.Cte.: ${{ number_format($rc['deuda_ctacte'], 2, ',', '.') }}">
+                                <span class="font-mono font-black tabular-nums text-[12px] leading-tight">
+                                    $ {{ number_format($aPagarRow, 2, ',', '.') }}
+                                </span>
+                                @if($tieneMoraRow)
+                                    <span class="text-[9px] font-black uppercase tracking-tight leading-tight text-rose-700 dark:text-rose-300">
+                                        ⚠ CON MORA
+                                    </span>
+                                @else
+                                    <span class="text-[9px] font-bold uppercase tracking-tight leading-tight text-emerald-700 dark:text-emerald-300">
+                                        ✓ {{ $aPagarRow > 0 ? 'AL DÍA' : 'SIN VTO.' }}
+                                    </span>
+                                @endif
+                            </div>
+                        </td>
+
+                        {{-- Saldo Cta. Cte. --}}
+                        <td class="py-2 px-3 font-mono font-bold text-right text-slate-700 dark:text-slate-300 border-r border-slate-200/60 dark:border-slate-700/60 tabular-nums text-[12px]">
                             $ {{ number_format($cliente->saldo, 2, ',', '.') }}
                         </td>
 
@@ -352,9 +387,9 @@
                                 {{ $autorizado->localidad->nombre ?? 'Heredada' }}
                             </td>
                             
-                            {{-- Saldo (Vacío para autorizados ya que es compartido con titular) --}}
-                            <td class="py-1.5 px-3 font-mono text-right text-slate-400 dark:text-slate-500 border-r border-slate-200/60 dark:border-slate-700/60 tabular-nums italic text-[10px]">
-                                (Comparte saldo titular)
+                            {{-- A Pagar + Saldo (Vacío para autorizados) --}}
+                            <td class="py-1.5 px-3 font-mono text-right text-slate-400 dark:text-slate-500 border-r border-slate-200/60 dark:border-slate-700/60 tabular-nums italic text-[10px]" colspan="2">
+                                (Comparte cuenta titular)
                             </td>
 
                             {{-- Teléfono --}}
@@ -366,7 +401,7 @@
 
                 @empty
                     <tr>
-                        <td colspan="5" class="px-4 py-12 text-center text-slate-400 dark:text-slate-500 font-medium text-xs italic bg-slate-50 dark:bg-slate-900/30">
+                        <td colspan="6" class="px-4 py-12 text-center text-slate-400 dark:text-slate-500 font-medium text-xs italic bg-slate-50 dark:bg-slate-900/30">
                             No se encontraron clientes registrados en el padrón con los filtros seleccionados.
                         </td>
                     </tr>

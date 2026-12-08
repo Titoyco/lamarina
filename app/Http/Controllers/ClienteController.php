@@ -169,12 +169,81 @@ class ClienteController extends Controller
 
         $clientes = $query->paginate(15)->withQueryString();
 
+        // Cálculo masivo (1 sola consulta) de "A Pagar Este Mes" y estado de Mora para los clientes de la página actual
+        $resumenClientes = [];
+        $pageClienteIds = $clientes->pluck('id')->all();
+        if (!empty($pageClienteIds)) {
+            $loteActivoPorProv = [
+                1 => \App\Models\Presentacion::getNumeroActivaParaProvincia(1),
+                2 => \App\Models\Presentacion::getNumeroActivaParaProvincia(2),
+            ];
+
+            foreach ($clientes as $cli) {
+                $deudaCtaCte = ((float) ($cli->saldo ?? 0) < 0) ? round(abs((float) $cli->saldo), 2) : 0.0;
+                $resumenClientes[$cli->id] = [
+                    'atrasado'     => 0.0,
+                    'este_mes'     => 0.0,
+                    'deuda_ctacte' => $deudaCtaCte,
+                    'a_pagar'      => $deudaCtaCte,
+                    'tiene_mora'   => false,
+                ];
+            }
+
+            $cuotasPage = \Illuminate\Support\Facades\DB::table('cuotas as q')
+                ->join('creditos as cr', 'q.id_credito', '=', 'cr.id')
+                ->leftJoin('presentaciones as p', 'cr.id_presentacion', '=', 'p.id')
+                ->whereIn('cr.id_cliente', $pageClienteIds)
+                ->whereNull('cr.fecha_cancelacion')
+                ->whereNull('q.fecha_cobro')
+                ->where('q.saldo_actual', '>', 0)
+                ->get([
+                    'cr.id_cliente',
+                    'cr.id_sucursal',
+                    'q.num_cuota',
+                    'q.saldo_actual',
+                    'q.intereses',
+                    'p.numero as pres_numero',
+                    'p.id_provincia as pres_prov',
+                ]);
+
+            foreach ($cuotasPage as $q) {
+                $cid = (int) $q->id_cliente;
+                if (!isset($resumenClientes[$cid])) {
+                    continue;
+                }
+                $saldo = round((float) $q->saldo_actual, 2);
+                $intereses = round((float) $q->intereses, 2);
+                $provId = (int) ($q->pres_prov ?: (in_array((int) $q->id_sucursal, [1, 2], true) ? 2 : 1));
+                $loteActivo = (int) ($loteActivoPorProv[$provId] ?? 0);
+                $presNum = (int) ($q->pres_numero ?? 0);
+                $loteCuota = $presNum > 0 ? ($presNum + (int) $q->num_cuota) : 0;
+
+                if ($intereses > 0) {
+                    $resumenClientes[$cid]['tiene_mora'] = true;
+                }
+
+                if ($loteActivo > 0 && $loteCuota > 0) {
+                    if ($loteCuota < $loteActivo) {
+                        $resumenClientes[$cid]['atrasado'] = round($resumenClientes[$cid]['atrasado'] + $saldo, 2);
+                        $resumenClientes[$cid]['tiene_mora'] = true;
+                    } elseif ($loteCuota === $loteActivo) {
+                        $resumenClientes[$cid]['este_mes'] = round($resumenClientes[$cid]['este_mes'] + $saldo, 2);
+                    }
+                }
+            }
+
+            foreach ($resumenClientes as $cid => &$rc) {
+                $rc['a_pagar'] = round($rc['atrasado'] + $rc['este_mes'] + $rc['deuda_ctacte'], 2);
+            }
+            unset($rc);
+        }
+
         $sucursales   = Sucursal::orderBy('nombre')->get();
         $localidades  = Localidad::orderBy('nombre')->get();
         $provincias   = Provincia::orderBy('nombre')->get();
         $estadosBanco = EstadoBanco::orderBy('codigo')->get();
 
-        return view('clientes.index', compact('clientes', 'sucursales', 'localidades', 'provincias', 'estadosBanco', 'sort', 'direction'));
+        return view('clientes.index', compact('clientes', 'resumenClientes', 'sucursales', 'localidades', 'provincias', 'estadosBanco', 'sort', 'direction'));
     }
 
     public function create()

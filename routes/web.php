@@ -85,6 +85,8 @@ Route::middleware('auth')->group(function () {
         // Route::put('/{credito}/cuotas/{cuota}', [CreditoController::class, 'updateCuota'])->name('creditos.cuotas.update');
         Route::post('/{cuota}/pagar', [CreditoController::class, 'pagarCuota'])->name('creditos.pagar');
         Route::post('/cuotas/{cuota}/anular-pago', [CreditoController::class, 'anularPago'])->name('creditos.cuotas.anular-pago');
+        Route::post('/{credito}/transferir', [CreditoController::class, 'transferir'])->name('creditos.transferir');
+        Route::post('/{credito}/mover-presentacion', [CreditoController::class, 'moverPresentacion'])->name('creditos.mover-presentacion');
         Route::delete('/{credito}/anular', [CreditoController::class, 'anularCredito'])->name('creditos.anular');
     });
 
