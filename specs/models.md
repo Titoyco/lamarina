@@ -723,3 +723,13 @@ Migración: `2026_12_07_170000_separate_credito_personal_and_cuenta_corriente.ph
   - `id_cuota = null` (distingue este renglón de un cobro de cuota común).
   - `saldo_anterior` / `saldo_nuevo` reflejando la reducción exacta de la deuda en Cuenta Corriente.
 - Al anular el recibo (`ReciboController::anular()`), todo `ReciboDetalle` con `id_credito !== null && id_cuota === null` dispara la verificación de que el `Credito` asociado no tenga cuotas con `entrego > 0`; si está limpio, elimina sus cuotas y el `Credito`, y restituye `clientes.saldo`.
+
+---
+
+## 16. Esquema de Configuración Local del Monitor de Impresión (`puente-impresion/config.json` y `localStorage`)
+
+- **`puente-impresion/config.json` (retrocompatible con `puente-hasar`):**
+  - Mantiene las claves legacy (`punto_venta_id`, `punto_venta_numero`, `sucursal`, `puerto_local: 8585`, `puerto_local_https: 8586`, `hasar_ip`, `hasar_puerto`, `modelo`).
+  - Agrega el mapa `canales` con 4 entradas (`fiscal`, `etiquetas`, `comandera`, `documentos`), cada una con `habilitado`, `modo_conexion` (`windows` | `ip`), `impresora_windows`, `ip`, `puerto` y `propiedades` específicas (en `etiquetas`: `lenguaje` EPL2/ZPL, `ancho_mm`, `alto_mm`, `gap_mm`, `dpi`, `oscuridad`, `velocidad`, `offset_x`, `offset_y`, `mostrar_precio`, `cabecera`; en `comandera`: `modo_impresion`, `ancho_mm`, `caracteres_linea`, `cortar_papel`, `abrir_cajon`, `imprimir_qr`; en `documentos`: `formato_defecto`, `copias`).
+- **`localStorage['lamarina_print_config_v1']` (por puesto en navegador):**
+  - Almacena `host`, `puerto_http`, `puerto_https`, `fallback_windows` y el mapa `rutas` (`etiquetas`, `facturas_a4`, `facturas_ticket`, `pagares`, `recibos`, `cierre_z`, `fiscal_hasar`) con valor `'monitor'` o `'windows'`.

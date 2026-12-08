@@ -1,0 +1,20 @@
+@echo off
+title LA MARINA — MONITOR DE IMPRESION UNIFICADO
+color 0B
+cd /d "%~dp0"
+
+echo ==============================================================
+echo    INICIANDO LA MARINA — MONITOR DE IMPRESION UNIFICADO v2.0
+echo ==============================================================
+echo.
+echo Cerrando instancias previas si existieran...
+taskkill /f /im "LaMarina-PrintMonitor.exe" >nul 2>&1
+taskkill /f /im "puente-hasar.exe" >nul 2>&1
+taskkill /f /im "puente-hasar prog.exe" >nul 2>&1
+timeout /t 1 /nobreak >nul
+
+echo Iniciando servicio (HTTP :8585 / HTTPS :8586) y ventana Monitor...
+echo.
+"LaMarina-PrintMonitor.exe"
+
+pause

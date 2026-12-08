@@ -52,10 +52,16 @@
             @endif
         </div>
         <div class="flex items-center space-x-2">
-            <button onclick="window.print()" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs py-1.5 px-4 rounded-lg shadow transition uppercase flex items-center space-x-1">
+            <button onclick="imprimirReciboMonitor()" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs py-1.5 px-4 rounded-lg shadow transition uppercase flex items-center space-x-1 cursor-pointer">
                 <span>🖨️ Mandar a Imprimir</span>
             </button>
-            <button onclick="window.close()" class="bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition uppercase">
+            <button onclick="imprimirReciboMonitor({ forzarMonitor: true })" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition uppercase cursor-pointer" title="Enviar directo al Monitor La Marina">
+                🟢 Monitor
+            </button>
+            <button onclick="imprimirReciboMonitor({ forzarWindows: true })" class="bg-slate-600 hover:bg-slate-500 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition uppercase cursor-pointer" title="Imprimir por diálogo clásico de Windows">
+                🪟 Win
+            </button>
+            <button onclick="window.close()" class="bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition uppercase cursor-pointer">
                 ✕ Cerrar
             </button>
         </div>
@@ -296,5 +302,18 @@
 
     </div>
 
+    <script src="{{ asset('js/print-monitor-client.js') }}"></script>
+    <script>
+        function imprimirReciboMonitor(extra) {
+            if (window.LaMarinaPrint) {
+                window.LaMarinaPrint.despacharImpresion('recibos', Object.assign({
+                    titulo: 'Recibo #{{ $recibo->numero_recibo }}',
+                    formato: 'a4'
+                }, extra || {}));
+            } else {
+                window.print();
+            }
+        }
+    </script>
 </body>
 </html>

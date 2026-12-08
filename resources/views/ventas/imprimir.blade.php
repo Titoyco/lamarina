@@ -115,8 +115,14 @@
                 📄 Media A4 (Solo Orig.)
             </a>
 
-            <button onclick="window.print()" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs py-1.5 px-4 rounded-lg shadow transition uppercase flex items-center space-x-1">
+            <button onclick="imprimirComprobanteVenta()" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs py-1.5 px-4 rounded-lg shadow transition uppercase flex items-center space-x-1 cursor-pointer">
                 <span>🖨️ Imprimir</span>
+            </button>
+            <button onclick="imprimirComprobanteVenta({ forzarMonitor: true })" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition uppercase cursor-pointer" title="Enviar directo al Monitor La Marina">
+                🟢 Monitor
+            </button>
+            <button onclick="imprimirComprobanteVenta({ forzarWindows: true })" class="bg-slate-600 hover:bg-slate-500 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition uppercase cursor-pointer" title="Imprimir por diálogo clásico de Windows">
+                🪟 Win
             </button>
             <button onclick="window.close()" class="bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition uppercase">
                 ✕ Cerrar
@@ -682,5 +688,53 @@
         </div>
     @endif
 
+    @php
+        $ventaTicketPayload = [
+            'empresa'         => (string) ($venta->sucursal?->nombre_fantasia ?: 'TIENDAS LA MARINA'),
+            'cuit'            => (string) ($venta->sucursal?->cuit ?? ''),
+            'domicilio'       => (string) ($venta->sucursal?->direccion ?? ''),
+            'titulo'          => (string) $venta->tipo_comprobante_nombre,
+            'comprobante'     => (string) $venta->comprobante,
+            'fecha'           => $venta->fecha ? $venta->fecha->format('d/m/Y H:i') : '',
+            'cliente'         => (string) ($venta->cliente_nombre ?: 'CONSUMIDOR FINAL'),
+            'cliente_doc'     => (string) ($venta->cliente_documento ?? ''),
+            'items'           => $venta->items->map(function ($it) {
+                return [
+                    'codigo'          => (string) ($it->codigo_producto ?? ''),
+                    'descripcion'     => (string) $it->descripcion,
+                    'cantidad'        => (float) $it->cantidad,
+                    'precio_unitario' => (float) ($it->cantidad > 0 ? round($it->subtotal / $it->cantidad, 2) : $it->precio_unitario),
+                    'alicuota_iva'    => 0,
+                ];
+            })->values()->all(),
+            'subtotal'        => (float) $venta->subtotal,
+            'descuento'       => (float) $venta->descuento,
+            'total'           => (float) $venta->total,
+            'medio_pago'      => (string) $venta->medio_pago_formateado,
+            'cae'             => (string) ($venta->cae ?? ''),
+            'cae_vencimiento' => $venta->cae_vencimiento ? $venta->cae_vencimiento->format('d/m/Y') : '',
+            'qr'              => (string) ($venta->afip_qr ?? ''),
+            'leyenda_fiscal'  => $venta->esExentoIva() ? 'Operacion Exenta de IVA - Ley 19.640' : '',
+            'pie'             => 'Gracias por su compra - www.tiendaslamarina.com.ar',
+        ];
+    @endphp
+    <script src="{{ asset('js/print-monitor-client.js') }}"></script>
+    <script>
+        const VENTA_FORMATO = @js($formato);
+        const VENTA_TICKET_DATA = @json($ventaTicketPayload);
+
+        function imprimirComprobanteVenta(extra) {
+            const tipoDoc = VENTA_FORMATO === 'ticket' ? 'facturas_ticket' : 'facturas_a4';
+            if (window.LaMarinaPrint) {
+                window.LaMarinaPrint.despacharImpresion(tipoDoc, Object.assign({
+                    titulo: @js($venta->tipo_comprobante_nombre . ' #' . $venta->comprobante),
+                    formato: VENTA_FORMATO === 'ticket' ? 'ticket' : 'a5',
+                    ticketData: VENTA_FORMATO === 'ticket' ? VENTA_TICKET_DATA : null
+                }, extra || {}));
+            } else {
+                window.print();
+            }
+        }
+    </script>
 </body>
 </html>

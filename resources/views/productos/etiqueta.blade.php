@@ -361,9 +361,17 @@
                 </div>
             </form>
 
-            <button onclick="window.print()" class="btn btn-print">
+            <button onclick="ejecutarImpresionEtiqueta()" class="btn btn-print">
                 <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
                 Imprimir {{ $cantidad }} {{ $cantidad == 1 ? 'Etiqueta' : 'Etiquetas' }}
+            </button>
+
+            <button onclick="ejecutarImpresionEtiqueta({ forzarMonitor: true })" class="btn" style="background: #7c3aed; color: #fff;" title="Enviar directo a Zebra TLP 2844 / GC420t vía Monitor">
+                🏷️ Directo Zebra
+            </button>
+
+            <button onclick="ejecutarImpresionEtiqueta({ forzarWindows: true })" class="btn" style="background: #475569; color: #fff;" title="Abrir diálogo de impresión clásico de Windows">
+                🪟 Windows
             </button>
 
             <button onclick="window.close(); if(history.length > 1) history.back();" class="btn btn-back">
@@ -457,13 +465,35 @@
         @endfor
     </div>
 
+    <script src="{{ asset('js/print-monitor-client.js') }}"></script>
     <script>
+        const ETIQUETA_PAYLOAD = {
+            items: [{
+                codigo: @js((string) ($producto->codigo ?? $code)),
+                codigo_barras: @js((string) $code),
+                descripcion: @js((string) $producto->descripcion),
+                precio: {{ (float) $precioVenta }},
+                talle: @js((string) ($producto->talle ?? '')),
+                cantidad: {{ (int) $cantidad }}
+            }]
+        };
+
+        function ejecutarImpresionEtiqueta(extra) {
+            if (window.LaMarinaPrint) {
+                window.LaMarinaPrint.despacharImpresion('etiquetas', Object.assign({
+                    etiquetasPayload: ETIQUETA_PAYLOAD
+                }, extra || {}));
+            } else {
+                window.print();
+            }
+        }
+
         // Disparo automático de impresión si se especifica autoprint=1
         document.addEventListener('DOMContentLoaded', function () {
             const params = new URLSearchParams(window.location.search);
             if (params.get('autoprint') === '1') {
                 setTimeout(function () {
-                    window.print();
+                    ejecutarImpresionEtiqueta();
                 }, 400);
             }
         });

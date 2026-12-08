@@ -64,9 +64,10 @@ Para la capacitación del personal de caja, administración y mostrador, consult
 - Cobranza de cuotas y Cuenta Corriente con recibos oficiales, permitiendo abonar con **Dinero en Cuenta (`saldo_a_favor`)** con reversión automática al anular recibos.
 - **Envíos y Devoluciones Bancarias (`/bancos/envios`):** Histórico mes a mes diferenciado para **BTF** (1 envío agrupado por cliente, propagando el motivo de rechazo a todos sus créditos enviados) y **Banco del Chubut** (1 envío por crédito), acreditación automática a **Dinero en Cuenta** ante dobles cobros banco+sucursal, y visualización completa en el Estado de Cuenta del cliente.
 
-### 4. Control de Inventario, Stock Multiesucursal y Accesibilidad Visual
+### 4. Control de Inventario, Stock Multiesucursal, Impresión Unificada y Accesibilidad Visual
 - Catálogo de productos, códigos de barra, categorías y subcategorías.
 - Control de stock por sucursal con traslados inter-sucursales, remitos de proveedor y menú contextual rápido por prenda para **Ajustar Stock por Recuento** (`Fijar` / `Sumar` / `Descontar`) y **Ver Historial de Movimientos** (enlaces directos a cada comprobante y remito).
+- **Monitor y Servicio de Impresión Unificado (`puente-impresion/` + `/sistema/impresion`):** Amplía el puente Hasar 2G en Go (`HTTP :8585` / `HTTPS :8586`) en un único monitor gráfico Windows con 4 canales independientes (**Fiscal Hasar 2G**, **Etiquetas Zebra TLP 2844 / GC420t** en EPL2/ZPL RAW, **Comandera Térmica** 58/80mm ESC/POS con QR, y **Documentos/Pagarés HP Láser / Epson** silenciosos), desplegables con disponibilidad en vivo (IP o Windows), acceso directo a Propiedades/Preferencias de Windows, consola de comandos en tiempo real (SSE) y selector por tipo de comprobante en **⚙️ Sistema → Impresoras y Monitor Local** (*Servicio Propio* vs *Windows/Navegador*).
 - **Alto Contraste en Modo Claro y Modo Oscuro:** Reglas globales en `resources/css/app.css` garantizan en todos los formularios del sistema campos oscuros (`#020617`) con texto blanco en modo oscuro y texto oscuro (`#0f172a`) sobre fondo blanco en modo claro.
 
 ### 5. Copias de Seguridad (Backup y Restauración)

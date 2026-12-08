@@ -1323,3 +1323,15 @@ Para evitar cualquier ambigüedad entre ambos conceptos financieros, las vistas 
   - El modal **Cambiar Medio de Pago** soporta `cpEsCtaCte` exigiendo cliente y mostrando aviso explicativo.
 - **`cajas/index.blade.php`**, **`clientes/form.blade.php`** y **`sistema/medios_pago/{index,form}.blade.php`:**
   - Eliminadas todas las etiquetas mixtas *"Crédito / Cta Cte"*; ahora `credito` (`📄 Crédito Personal`), `ctacte` (`📒 Cuenta Corriente`) y `saldo_favor` (`💰 Dinero en Cuenta`) figuran como categorías separadas.
+
+---
+
+## 28. UI de Configuración de Impresión y Monitor Gráfico Local
+
+- **`sistema/index.blade.php` → tarjeta `🖨️ Impresoras y Monitor Local` (`sistema.impresion.index`):**
+  - Muestra estado en vivo del Monitor (`🟢 Monitor Conectado` / `🔴 Monitor Desconectado`), configuración de host/puertos por puesto, botones masivos *Usar Monitor en Todos* / *Usar Windows en Todos*, tabla de enrutamiento por tipo de comprobante (*Etiquetas*, *Pagarés*, *Facturas Media A4/A4*, *Tickets*, *Recibos*, *Cierre Z*, *Fiscal Hasar*) y asignación rápida de impresoras Windows/IP con acceso a Propiedades nativas de Windows y pruebas por canal.
+- **Cliente JS compartido (`public/js/print-monitor-client.js` → `window.LaMarinaPrint`):**
+  - Integrado en las 6 vistas imprimibles (`productos/etiqueta.blade.php`, `productos/etiquetas-lote.blade.php`, `creditos/pagare.blade.php`, `ventas/imprimir.blade.php`, `recibos/imprimir.blade.php`, `cajas/comprobante.blade.php`).
+  - El botón principal respeta automáticamente la preferencia del puesto (`Monitor` vs `Windows`), acompañado de botones explícitos de acceso rápido (**`🏷️ Directo Zebra` / `🟢 Monitor`** y **`🪟 Windows`**).
+- **Monitor Gráfico de Escritorio (`puente-impresion/ui/monitor.html`):**
+  - Interfaz oscura autocontenida (0 dependencias CDN, funciona 100% offline) con 4 tarjetas de canal, desplegables con indicador en vivo 🟢/🔴, modal de Ficha de Propiedades + Propiedades/Preferencias de Windows y consola SSE filtrable por canal/estado con inspector de tramas XML/EPL2/ZPL/ESC-POS.

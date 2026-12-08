@@ -1,0 +1,168 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// EventoLog representa un comando recibido o evento de impresión para el Monitor en vivo
+type EventoLog struct {
+	ID         int64  `json:"id"`
+	Timestamp  string `json:"timestamp"`
+	Canal      string `json:"canal"`      // fiscal | etiquetas | comandera | documentos | sistema
+	Estado     string `json:"estado"`     // ok | enviando | error | info | alerta
+	Comando    string `json:"comando"`    // Ej: "FACTURA B", "ETIQUETA EPL2 (x4)", "PAGARE A4"
+	Destino    string `json:"destino"`    // Ej: "IP 192.168.0.199:80" o "Windows: ZDesigner TLP 2844"
+	Mensaje    string `json:"mensaje"`    // Resumen legible
+	Detalle    string `json:"detalle"`    // Payload / XML / EPL2 / ZPL / Respuesta completa
+	DuracionMs int64  `json:"duracion_ms,omitempty"`
+}
+
+type MonitorLogger struct {
+	mu          sync.RWMutex
+	eventos     []EventoLog
+	maxEventos  int
+	subscribers map[chan EventoLog]struct{}
+	seq         int64
+}
+
+var monitorLog = &MonitorLogger{
+	eventos:     make([]EventoLog, 0, 500),
+	maxEventos:  500,
+	subscribers: make(map[chan EventoLog]struct{}),
+}
+
+func registrarLog(canal, estado, comando, destino, mensaje, detalle string, duracionMs int64) EventoLog {
+	ev := EventoLog{
+		ID:         atomic.AddInt64(&monitorLog.seq, 1),
+		Timestamp:  time.Now().Format("15:04:05.000"),
+		Canal:      canal,
+		Estado:     estado,
+		Comando:    comando,
+		Destino:    destino,
+		Mensaje:    mensaje,
+		Detalle:    detalle,
+		DuracionMs: duracionMs,
+	}
+
+	monitorLog.mu.Lock()
+	if len(monitorLog.eventos) >= monitorLog.maxEventos {
+		monitorLog.eventos = monitorLog.eventos[1:]
+	}
+	monitorLog.eventos = append(monitorLog.eventos, ev)
+	subs := make([]chan EventoLog, 0, len(monitorLog.subscribers))
+	for ch := range monitorLog.subscribers {
+		subs = append(subs, ch)
+	}
+	monitorLog.mu.Unlock()
+
+	// Notificar sin bloquear
+	for _, ch := range subs {
+		select {
+		case ch <- ev:
+		default:
+		}
+	}
+
+	// Espejo en consola stdout
+	icono := "ℹ️"
+	switch estado {
+	case "ok":
+		icono = "✅"
+	case "error":
+		icono = "❌"
+	case "enviando":
+		icono = "⏳"
+	case "alerta":
+		icono = "⚠️"
+	}
+	if duracionMs > 0 {
+		fmt.Printf("[%s] %s [%s] %s -> %s | %s (%dms)\n", ev.Timestamp, icono, canal, comando, destino, mensaje, duracionMs)
+	} else {
+		fmt.Printf("[%s] %s [%s] %s -> %s | %s\n", ev.Timestamp, icono, canal, comando, destino, mensaje)
+	}
+
+	return ev
+}
+
+func obtenerLogs() []EventoLog {
+	monitorLog.mu.RLock()
+	defer monitorLog.mu.RUnlock()
+	copia := make([]EventoLog, len(monitorLog.eventos))
+	copy(copia, monitorLog.eventos)
+	return copia
+}
+
+func limpiarLogs() {
+	monitorLog.mu.Lock()
+	monitorLog.eventos = monitorLog.eventos[:0]
+	monitorLog.mu.Unlock()
+	registrarLog("sistema", "info", "LIMPIAR", "Consola", "Historial de consola limpiado por el operador.", "", 0)
+}
+
+func handleLogs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"exito":   true,
+		"eventos": obtenerLogs(),
+	})
+}
+
+func handleLogsClear(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	limpiarLogs()
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"exito": true})
+}
+
+func handleLogsStream(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "Streaming no soportado", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	ch := make(chan EventoLog, 64)
+	monitorLog.mu.Lock()
+	monitorLog.subscribers[ch] = struct{}{}
+	monitorLog.mu.Unlock()
+
+	defer func() {
+		monitorLog.mu.Lock()
+		delete(monitorLog.subscribers, ch)
+		monitorLog.mu.Unlock()
+	}()
+
+	// Enviar ping inicial
+	fmt.Fprintf(w, "event: ping\ndata: ok\n\n")
+	flusher.Flush()
+
+	ctx := r.Context()
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev := <-ch:
+			data, _ := json.Marshal(ev)
+			fmt.Fprintf(w, "data: %s\n\n", data)
+			flusher.Flush()
+		case <-ticker.C:
+			fmt.Fprintf(w, ": keepalive\n\n")
+			flusher.Flush()
+		}
+	}
+}

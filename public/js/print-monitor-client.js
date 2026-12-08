@@ -1,0 +1,288 @@
+/**
+ * Cliente unificado del Monitor de Impresión La Marina (HTTP :8585 / HTTPS :8586)
+ * Permite elegir por cada tipo de comprobante si imprime vía Servicio Propio (Monitor)
+ * o mediante el diálogo clásico de impresión de Windows (window.print).
+ */
+(function (window) {
+    'use strict';
+
+    const STORAGE_KEY = 'lamarina_print_config_v1';
+
+    const DEFAULT_CONFIG = {
+        host: '127.0.0.1',
+        puerto_http: 8585,
+        puerto_https: 8586,
+        fallback_windows: true,
+        rutas: {
+            etiquetas: 'windows',        // 'monitor' | 'windows'
+            facturas_a4: 'windows',      // 'monitor' | 'windows'
+            facturas_ticket: 'windows',  // 'monitor' | 'windows'
+            pagares: 'windows',          // 'monitor' | 'windows'
+            recibos: 'windows',          // 'monitor' | 'windows'
+            cierre_z: 'windows',         // 'monitor' | 'windows'
+            fiscal_hasar: 'monitor',     // 'monitor' | 'windows'
+        }
+    };
+
+    function getConfig() {
+        try {
+            const raw = window.localStorage.getItem(STORAGE_KEY);
+            if (!raw) return JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+            const parsed = JSON.parse(raw);
+            return {
+                host: parsed.host || DEFAULT_CONFIG.host,
+                puerto_http: parseInt(parsed.puerto_http, 10) || DEFAULT_CONFIG.puerto_http,
+                puerto_https: parseInt(parsed.puerto_https, 10) || DEFAULT_CONFIG.puerto_https,
+                fallback_windows: parsed.fallback_windows !== false,
+                rutas: Object.assign({}, DEFAULT_CONFIG.rutas, parsed.rutas || {}),
+            };
+        } catch (e) {
+            return JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+        }
+    }
+
+    function saveConfig(cfg) {
+        const merged = {
+            host: (cfg.host || DEFAULT_CONFIG.host).trim(),
+            puerto_http: parseInt(cfg.puerto_http, 10) || DEFAULT_CONFIG.puerto_http,
+            puerto_https: parseInt(cfg.puerto_https, 10) || DEFAULT_CONFIG.puerto_https,
+            fallback_windows: cfg.fallback_windows !== false,
+            rutas: Object.assign({}, DEFAULT_CONFIG.rutas, cfg.rutas || {}),
+        };
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        return merged;
+    }
+
+    function getBaseUrls() {
+        const cfg = getConfig();
+        const httpUrl = `http://${cfg.host}:${cfg.puerto_http}`;
+        const httpsUrl = `https://${cfg.host}:${cfg.puerto_https}`;
+        // En navegadores modernos (Chrome/Edge), http://127.0.0.1 es "potentially trustworthy",
+        // probamos primero HTTPS si estamos en HTTPS y si falla probamos HTTP local.
+        if (window.location.protocol === 'https:') {
+            return [httpsUrl, httpUrl];
+        }
+        return [httpUrl, httpsUrl];
+    }
+
+    function getMonitorPageUrl() {
+        const cfg = getConfig();
+        return `http://${cfg.host}:${cfg.puerto_http}/`;
+    }
+
+    async function requestMonitor(path, options) {
+        const urls = getBaseUrls();
+        let lastErr = null;
+        for (const base of urls) {
+            try {
+                const controller = new AbortController();
+                const timeoutMs = (options && options.timeoutMs) || 15000;
+                const timer = setTimeout(() => controller.abort(), timeoutMs);
+                const res = await fetch(base + path, Object.assign({
+                    signal: controller.signal,
+                    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+                }, options || {}));
+                clearTimeout(timer);
+
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || data.exito === false) {
+                    const err = new Error(data.mensaje || `Error HTTP ${res.status}`);
+                    err.fromMonitor = true;
+                    err.data = data;
+                    throw err;
+                }
+                return { base, data };
+            } catch (e) {
+                if (e && e.fromMonitor) {
+                    throw e; // El monitor respondió con un error de impresora/negocio: no reintentar otro protocolo
+                }
+                lastErr = e;
+            }
+        }
+        const errConn = new Error('No se pudo conectar con La Marina Print Monitor (verifique que LaMarina-PrintMonitor.exe esté abierto en esta PC).');
+        errConn.connectionError = true;
+        errConn.cause = lastErr;
+        throw errConn;
+    }
+
+    function usaMonitor(tipoDoc) {
+        const cfg = getConfig();
+        return (cfg.rutas && cfg.rutas[tipoDoc]) === 'monitor';
+    }
+
+    function capturarHtmlImprimible(formato) {
+        const clone = document.documentElement.cloneNode(true);
+        // Remover toolbars de pantalla, botones no-print y scripts antes de enviar al motor PDF
+        clone.querySelectorAll('.no-print, .toolbar, script, [data-no-print]').forEach(el => el.remove());
+
+        // Convertir rutas relativas de imágenes/css a absolutas para que headless Edge las resuelva desde file:///
+        const origin = window.location.origin;
+        clone.querySelectorAll('img[src]').forEach(img => {
+            const src = img.getAttribute('src') || '';
+            if (src.startsWith('/')) img.setAttribute('src', origin + src);
+        });
+        clone.querySelectorAll('link[href]').forEach(lnk => {
+            const href = lnk.getAttribute('href') || '';
+            if (href.startsWith('/')) lnk.setAttribute('href', origin + href);
+        });
+
+        // Asegurar limpieza de padding/fondo de pantalla en el clon
+        const styleFix = document.createElement('style');
+        styleFix.textContent = `
+            body { background: #ffffff !important; padding: 0 !important; margin: 0 !important; }
+            .no-print, .toolbar { display: none !important; }
+        `;
+        const head = clone.querySelector('head');
+        if (head) head.appendChild(styleFix);
+
+        return '<!DOCTYPE html>\n' + clone.outerHTML;
+    }
+
+    function mostrarAviso(mensaje, esError) {
+        let el = document.getElementById('lamarina-print-toast');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'lamarina-print-toast';
+            el.className = 'no-print';
+            el.style.cssText = 'position:fixed;bottom:18px;right:18px;z-index:99999;padding:10px 16px;border-radius:10px;font-family:system-ui,sans-serif;font-size:12.5px;font-weight:700;box-shadow:0 12px 30px rgba(0,0,0,.35);max-width:420px;transition:opacity .2s;';
+            document.body.appendChild(el);
+        }
+        el.style.background = esError ? '#9f1239' : '#065f46';
+        el.style.color = '#ffffff';
+        el.style.border = esError ? '1px solid #fb7185' : '1px solid #34d399';
+        el.textContent = mensaje;
+        el.style.display = 'block';
+        clearTimeout(el._t);
+        el._t = setTimeout(() => { el.style.display = 'none'; }, 4500);
+    }
+
+    async function consultarEstado(refresh) {
+        const q = refresh ? '?refresh=1&ping=1' : '';
+        const { base, data } = await requestMonitor('/api/estado' + q, { method: 'GET', timeoutMs: 8000 });
+        return Object.assign({ base_url: base }, data);
+    }
+
+    async function guardarCanalMonitor(canalId, canalObj) {
+        const { data } = await requestMonitor('/api/config', {
+            method: 'POST',
+            body: JSON.stringify({ canal_id: canalId, canal: canalObj }),
+        });
+        return data;
+    }
+
+    async function abrirPropiedadesWindows(impresora, preferencias) {
+        const { data } = await requestMonitor('/api/impresora/propiedades', {
+            method: 'POST',
+            body: JSON.stringify({ impresora: impresora, preferencias: !!preferencias }),
+        });
+        return data;
+    }
+
+    async function probarCanal(canalId) {
+        const { data } = await requestMonitor('/api/prueba', {
+            method: 'POST',
+            body: JSON.stringify({ canal: canalId }),
+            timeoutMs: 25000,
+        });
+        return data;
+    }
+
+    async function imprimirEtiquetas(payload) {
+        const { data } = await requestMonitor('/imprimir/etiqueta', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+            timeoutMs: 20000,
+        });
+        return data;
+    }
+
+    async function imprimirTicket(payload) {
+        const { data } = await requestMonitor('/imprimir/ticket', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+            timeoutMs: 25000,
+        });
+        return data;
+    }
+
+    async function imprimirDocumentoActual(opts) {
+        opts = opts || {};
+        const tipoDoc = opts.tipoDoc || 'facturas_a4';
+        const html = opts.html || capturarHtmlImprimible(opts.formato || 'a4');
+        const endpoint = (tipoDoc === 'facturas_ticket' || opts.canal === 'comandera')
+            ? '/imprimir/ticket'
+            : '/imprimir/documento';
+
+        const payload = endpoint === '/imprimir/ticket'
+            ? Object.assign({ titulo: opts.titulo || document.title, html: html }, opts.ticketData || {})
+            : {
+                titulo: opts.titulo || document.title,
+                formato: opts.formato || 'a4',
+                html: html,
+                copias: opts.copias || 1,
+            };
+
+        const { data } = await requestMonitor(endpoint, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+            timeoutMs: 30000,
+        });
+        return data;
+    }
+
+    /**
+     * Despachador inteligente: si el usuario configuró 'monitor' para este tipoDoc,
+     * envía al Monitor Local; si eligió 'windows', llama a window.print().
+     */
+    async function despacharImpresion(tipoDoc, opts) {
+        opts = opts || {};
+        const forzarMonitor = !!opts.forzarMonitor;
+        const forzarWindows = !!opts.forzarWindows;
+
+        if (forzarWindows || (!forzarMonitor && !usaMonitor(tipoDoc))) {
+            window.print();
+            return { modo: 'windows', exito: true };
+        }
+
+        try {
+            mostrarAviso('⏳ Enviando impresión al Monitor La Marina...', false);
+            let res;
+            if (tipoDoc === 'etiquetas' && opts.etiquetasPayload) {
+                res = await imprimirEtiquetas(opts.etiquetasPayload);
+            } else {
+                res = await imprimirDocumentoActual(Object.assign({ tipoDoc: tipoDoc }, opts));
+            }
+            mostrarAviso('✅ ' + (res.mensaje || 'Impresión enviada correctamente.'), false);
+            return { modo: 'monitor', exito: true, data: res };
+        } catch (err) {
+            const cfg = getConfig();
+            mostrarAviso('❌ ' + err.message, true);
+            if (err.connectionError && cfg.fallback_windows && !forzarMonitor) {
+                if (window.confirm(err.message + '\n\n¿Desea imprimir ahora usando el diálogo clásico de Windows?')) {
+                    window.print();
+                    return { modo: 'windows_fallback', exito: true };
+                }
+            }
+            return { modo: 'monitor', exito: false, error: err.message };
+        }
+    }
+
+    window.LaMarinaPrint = {
+        STORAGE_KEY,
+        DEFAULT_CONFIG,
+        getConfig,
+        saveConfig,
+        getBaseUrls,
+        getMonitorPageUrl,
+        usaMonitor,
+        consultarEstado,
+        guardarCanalMonitor,
+        abrirPropiedadesWindows,
+        probarCanal,
+        imprimirEtiquetas,
+        imprimirTicket,
+        imprimirDocumentoActual,
+        despacharImpresion,
+        mostrarAviso,
+    };
+})(window);

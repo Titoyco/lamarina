@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>La Marina — Monitor de Impresión Unificado</title>
+<style>
+  :root {
+    --bg: #020617;
+    --panel: #0f172a;
+    --panel-2: #1e293b;
+    --border: #334155;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --green: #10b981;
+    --red: #f43f5e;
+    --amber: #f59e0b;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+    height: 100%;
+  }
+  body { display: flex; flex-direction: column; min-height: 100vh; }
+
+  /* Header */
+  header {
+    background: #0b1224;
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-icon {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: linear-gradient(135deg, #2563eb, #0ea5e9);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; box-shadow: 0 2px 10px rgba(37,99,235,.4);
+  }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: .3px; }
+  .brand small { color: var(--muted); font-size: 11px; display: block; }
+  .header-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    font-size: 11px; font-weight: 700;
+    background: var(--panel-2); border: 1px solid var(--border);
+  }
+  .pill.ok { background: rgba(16,185,129,.14); border-color: rgba(16,185,129,.4); color: #6ee7b7; }
+  .pill.err { background: rgba(244,63,94,.14); border-color: rgba(244,63,94,.4); color: #fda4af; }
+  .pill.warn { background: rgba(245,158,11,.14); border-color: rgba(245,158,11,.4); color: #fcd34d; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.err { background: var(--red); }
+  .dot.warn { background: var(--amber); }
+
+  button, .btn {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 6px 11px;
+    border-radius: 8px;
+    font-size: 11.5px; font-weight: 700;
+    cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    transition: all .15s;
+  }
+  button:hover { background: #293548; border-color: #475569; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
+  .btn-primary:hover { background: #1d4ed8; }
+  .btn-success { background: #059669; border-color: #10b981; color: #fff; }
+  .btn-success:hover { background: #047857; }
+  .btn-amber { background: #b45309; border-color: #d97706; color: #fff; }
+  .btn-amber:hover { background: #92400e; }
+  .btn-danger { background: #be123c; border-color: #e11d48; color: #fff; }
+  .btn-danger:hover { background: #9f1239; }
+  .btn-sm { padding: 4px 8px; font-size: 11px; }
+
+  main {
+    flex: 1;
+    display: flex; flex-direction: column;
+    gap: 12px;
+    padding: 14px 18px;
+    max-width: 1440px; width: 100%; margin: 0 auto;
+  }
+
+  /* Grid de 4 canales */
+  .channels-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 860px) {
+    .channels-grid { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .card-title {
+    display: flex; align-items: center; gap: 8px;
+    font-weight: 800; font-size: 13.5px;
+  }
+  .card-sub { font-size: 11px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+
+  .selector-row {
+    display: flex; gap: 6px; align-items: center;
+  }
+  select, input[type="text"], input[type="number"] {
+    background: #020617;
+    color: #ffffff;
+    border: 1px solid #475569;
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    width: 100%;
+    outline: none;
+  }
+  select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56,189,248,.2); }
+  select option, select optgroup { background: #0f172a; color: #ffffff; }
+
+  .card-footer {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    border-top: 1px solid rgba(51,65,85,.6);
+    padding-top: 8px;
+  }
+  .card-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  /* Consola Monitor */
+  .console-card {
+    flex: 1;
+    min-height: 290px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .console-toolbar {
+    background: #0b1224;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 12px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .filter-group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .chip {
+    padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 700;
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+    cursor: pointer;
+  }
+  .chip.active { background: #1d4ed8; border-color: #3b82f6; color: #fff; }
+  .console-body {
+    flex: 1;
+    overflow-y: auto;
+    max-height: 360px;
+    background: #020617;
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: 11.5px;
+    padding: 6px 0;
+  }
+  .log-row {
+    display: grid;
+    grid-template-columns: 78px 86px 76px 175px 190px 1fr 56px;
+    gap: 8px;
+    align-items: center;
+    padding: 5px 12px;
+    border-bottom: 1px solid rgba(30,41,59,.65);
+    cursor: pointer;
+  }
+  .log-row:hover { background: rgba(30,41,59,.75); }
+  .log-time { color: #64748b; }
+  .badge {
+    display: inline-block; text-align: center;
+    padding: 1px 6px; border-radius: 5px; font-size: 10px; font-weight: 800; text-transform: uppercase;
+  }
+  .ch-fiscal { background: rgba(245,158,11,.18); color: #fcd34d; border: 1px solid rgba(245,158,11,.35); }
+  .ch-etiquetas { background: rgba(167,139,250,.18); color: #ddd6fe; border: 1px solid rgba(167,139,250,.35); }
+  .ch-comandera { background: rgba(56,189,248,.18); color: #bae6fd; border: 1px solid rgba(56,189,248,.35); }
+  .ch-documentos { background: rgba(16,185,129,.18); color: #a7f3d0; border: 1px solid rgba(16,185,129,.35); }
+  .ch-sistema { background: rgba(148,163,184,.18); color: #cbd5e1; border: 1px solid rgba(148,163,184,.35); }
+
+  .st-ok { color: #34d399; font-weight: 800; }
+  .st-error { color: #fb7185; font-weight: 800; }
+  .st-enviando { color: #38bdf8; font-weight: 800; }
+  .st-alerta { color: #fbbf24; font-weight: 800; }
+  .st-info { color: #94a3b8; font-weight: 700; }
+  .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Modales */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(2,6,23,.82);
+    backdrop-filter: blur(2px);
+    display: none; align-items: center; justify-content: center;
+    padding: 16px; z-index: 1000;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    width: 100%; max-width: 620px;
+    max-height: 90vh; overflow-y: auto;
+    box-shadow: 0 25px 60px rgba(0,0,0,.6);
+  }
+  .modal-head {
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .modal-head h2 { margin: 0; font-size: 14.5px; font-weight: 800; }
+  .modal-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .modal-foot {
+    padding: 10px 16px; border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .field label {
+    display: block; font-size: 10.5px; font-weight: 800; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 4px;
+  }
+  .field-full { grid-column: 1 / -1; }
+  .check-row { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .check-row input { width: 16px; height: 16px; }
+  pre.payload-box {
+    background: #020617; border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px; color: #e2e8f0; font-size: 11px; overflow: auto; max-height: 360px;
+    white-space: pre-wrap; word-break: break-all; margin: 0;
+  }
+  .toast {
+    position: fixed; bottom: 16px; right: 16px; z-index: 2000;
+    padding: 10px 14px; border-radius: 10px; font-weight: 700; font-size: 12px;
+    background: #064e3b; color: #ecfdf5; border: 1px solid #10b981;
+    box-shadow: 0 10px 30px rgba(0,0,0,.4); display: none;
+  }
+  .toast.err { background: #881337; color: #fff1f2; border-color: #f43f5e; }
+  .toast.show { display: block; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-icon">🖨️</div>
+    <div>
+      <h1>LA MARINA — Monitor de Impresión Unificado</h1>
+      <small id="hdr-sub">Cargando servicio local...</small>
+    </div>
+  </div>
+  <div class="header-right">
+    <span class="pill ok" id="pill-srv"><span class="dot ok"></span> Servicio Activo</span>
+    <span class="pill" id="pill-sse"><span class="dot warn"></span> Consola...</span>
+    <button onclick="cargarEstado(true)" id="btn-refresh">🔄 Actualizar Impresoras</button>
+  </div>
+</header>
+
+<main>
+  <!-- 4 Canales de Impresión -->
+  <section class="channels-grid" id="channels-grid">
+    <!-- Renderizado dinámicamente -->
+  </section>
+
+  <!-- Consola Monitor en Tiempo Real -->
+  <section class="console-card">
+    <div class="console-toolbar">
+      <div class="filter-group">
+        <strong style="font-size:12px;margin-right:6px;">📟 MONITOR DE COMANDOS</strong>
+        <button class="chip active" data-ch="todos" onclick="setFiltroCanal('todos', this)">Todos</button>
+        <button class="chip" data-ch="fiscal" onclick="setFiltroCanal('fiscal', this)">Fiscal</button>
+        <button class="chip" data-ch="etiquetas" onclick="setFiltroCanal('etiquetas', this)">Etiquetas</button>
+        <button class="chip" data-ch="comandera" onclick="setFiltroCanal('comandera', this)">Comandera</button>
+        <button class="chip" data-ch="documentos" onclick="setFiltroCanal('documentos', this)">Documentos</button>
+        <button class="chip" data-ch="sistema" onclick="setFiltroCanal('sistema', this)">Sistema</button>
+      </div>
+      <div class="filter-group">
+        <select id="filtro-estado" onchange="renderLogs()" style="width:auto;padding:4px 8px;font-size:11px;">
+          <option value="todos">Estado: Todos</option>
+          <option value="ok">✅ OK</option>
+          <option value="error">❌ Errores</option>
+          <option value="enviando">⏳ Enviando</option>
+        </select>
+        <input type="text" id="filtro-texto" oninput="renderLogs()" placeholder="Buscar comando..." style="width:155px;padding:4px 8px;font-size:11px;">
+        <label style="font-size:11px;display:flex;align-items:center;gap:4px;color:var(--muted);cursor:pointer;">
+          <input type="checkbox" id="chk-autoscroll" checked> Auto-scroll
+        </label>
+        <button class="btn-sm" onclick="limpiarConsola()">🧹 Limpiar</button>
+      </div>
+    </div>
+    <div class="console-body" id="console-body"></div>
+  </section>
+</main>
+
+<!-- Modal Ficha de Configuración de Canal -->
+<div class="modal-backdrop" id="modal-config" onclick="if(event.target===this) cerrarModalConfig()">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="mc-title">⚙️ Ficha de Configuración</h2>
+      <button class="btn-sm" onclick="cerrarModalConfig()">✕</button>
+    </div>
+    <div class="modal-body" id="mc-body"></div>
+    <div class="modal-foot">
+      <div class="card-actions" id="mc-win-actions"></div>
+      <div class="card-actions">
+        <button onclick="cerrarModalConfig()">Cancelar</button>
+        <button class="btn-primary" onclick="guardarFichaCanal()">💾 Guardar Configuración</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Detalle de Evento / Payload -->
+<div class="modal-backdrop" id="modal-log" onclick="if(event.target===this) cerrarModalLog()">
+  <div class="modal" style="max-width:720px;">
+    <div class="modal-head">
+      <h2 id="ml-title">Detalle del Comando</h2>
+      <button class="btn-sm" onclick="cerrarModalLog()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="ml-meta" style="font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:12px;"></div>
+      <pre class="payload-box" id="ml-detalle"></pre>
+    </div>
+    <div class="modal-foot">
+      <button onclick="copiarDetalleLog()">📋 Copiar Detalle</button>
+      <button class="btn-primary" onclick="cerrarModalLog()">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const CANALES_META = [
+  { id: 'fiscal',     icono: '🖨️', titulo: 'Controlador Fiscal (Hasar 2G)',        desc: 'Facturas Fiscales Hasar 2G y Cierre Z (XML/HTTP)' },
+  { id: 'etiquetas',  icono: '🏷️', titulo: 'Etiquetas (Zebra TLP 2844 / GC420t)',  desc: 'Código de barras EPL2 / ZPL II directo (RAW)' },
+  { id: 'comandera',  icono: '🧾', titulo: 'Comandera Térmica (Tickets / ARCA)',   desc: 'Factura digital con QR, Recibos y Cierre Z (ESC/POS)' },
+  { id: 'documentos', icono: '📄', titulo: 'Documentos / Pagarés (Láser / Epson)', desc: 'Pagarés, Facturas Media A4 / A4 y Recibos silenciosos' },
+];
+
+let estadoActual = { config: {}, canales: {}, impresoras: [] };
+let logsLista = [];
+let filtroCanal = 'todos';
+let canalEditando = null;
+let detalleLogActual = '';
+
+function mostrarToast(msg, esError = false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (esError ? ' err' : '');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), 3500);
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+async function cargarEstado(refresh = false) {
+  const btn = document.getElementById('btn-refresh');
+  btn.disabled = true;
+  btn.textContent = refresh ? '🔄 Escaneando...' : '🔄 Cargando...';
+  try {
+    const res = await fetch('/api/estado' + (refresh ? '?refresh=1&ping=1' : ''));
+    const data = await res.json();
+    if (!data.exito) throw new Error(data.mensaje || 'Error cargando estado');
+    estadoActual = data;
+    document.getElementById('hdr-sub').textContent =
+      `HTTP :${data.puerto} | HTTPS :${data.puerto_tls} • Sucursal: ${data.sucursal || 'General'} • ${(data.impresoras || []).length} impresora(s) en Windows`;
+    renderCanales();
+    if (refresh) mostrarToast('Impresoras y disponibilidad actualizadas');
+  } catch (e) {
+    mostrarToast('Error consultando servicio: ' + e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🔄 Actualizar Impresoras';
+  }
+}
+
+function resumenPropiedades(canal) {
+  const p = canal.propiedades || {};
+  if (canal.id === 'fiscal') {
+    return `${p.modelo || 'Hasar 2G'} • PV ${p.punto_venta_numero || estadoActual.config?.punto_venta_numero || '-'} • ${canal.ip || 'sin IP'}:${canal.puerto || 80}`;
+  }
+  if (canal.id === 'etiquetas') {
+    return `${p.lenguaje || 'EPL2'} • ${p.ancho_mm || 50}×${p.alto_mm || 23.5} mm • Gap ${p.gap_mm || 3}mm • Osc ${p.oscuridad ?? 10}`;
+  }
+  if (canal.id === 'comandera') {
+    return `${(p.modo_impresion || 'escpos').toUpperCase()} • ${p.ancho_mm || 80}mm (${p.caracteres_linea || 48} col) • Corte: ${p.cortar_papel !== false ? 'Sí' : 'No'}`;
+  }
+  if (canal.id === 'documentos') {
+    return `Formato ${(p.formato_defecto || 'a4').toUpperCase()} • Copias: ${p.copias || 1}`;
+  }
+  return '';
+}
+
+function renderCanales() {
+  const grid = document.getElementById('channels-grid');
+  const impresoras = estadoActual.impresoras || [];
+  grid.innerHTML = CANALES_META.map(meta => {
+    const c = estadoActual.canales?.[meta.id] || { id: meta.id, modo_conexion: 'windows', impresora_windows: '', ip: '', puerto: 9100, disponible: false, estado_texto: 'Sin configurar', propiedades: {} };
+    const valorActual = c.modo_conexion === 'ip' ? '__IP__' : (c.impresora_windows || '');
+    const badgeClass = c.disponible ? 'ok' : (c.estado_texto === 'Sin configurar' ? 'warn' : 'err');
+    const dotClass = badgeClass;
+
+    // Construir opciones del desplegable: IP + Impresoras Windows con disponibilidad en vivo
+    let optsHtml = `<option value="">-- Seleccionar impresora o modo --</option>`;
+    optsHtml += `<option value="__IP__" ${valorActual === '__IP__' ? 'selected' : ''}>🌐 Impresión por IP (${esc(c.ip || 'configurar IP')}:${c.puerto || (meta.id === 'fiscal' ? 80 : 9100)})</option>`;
+    optsHtml += `<optgroup label="Impresoras instaladas en Windows">`;
+    let encontrada = false;
+    for (const imp of impresoras) {
+      const sel = valorActual !== '__IP__' && valorActual.toLowerCase() === imp.nombre.toLowerCase();
+      if (sel) encontrada = true;
+      const ico = imp.disponible ? '🟢' : '🔴';
+      const star = imp.predeterminada ? ' ★' : '';
+      optsHtml += `<option value="${esc(imp.nombre)}" ${sel ? 'selected' : ''}>${ico} ${esc(imp.nombre)}${star} — ${esc(imp.estado_texto)}</option>`;
+    }
+    if (valorActual && valorActual !== '__IP__' && !encontrada) {
+      optsHtml += `<option value="${esc(valorActual)}" selected>🔴 ${esc(valorActual)} — No encontrada en Windows</option>`;
+    }
+    optsHtml += `</optgroup>`;
+
+    const esWindows = c.modo_conexion !== 'ip' && !!c.impresora_windows;
+
+    return `
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><span>${meta.icono}</span><span>${meta.titulo}</span></div>
+            <div class="card-sub">${esc(meta.desc)}</div>
+          </div>
+          <span class="pill ${badgeClass}" title="${esc(c.destino_texto || '')}">
+            <span class="dot ${dotClass}"></span> ${esc(c.estado_texto || 'Desconocido')}
+          </span>
+        </div>
+
+        <div class="selector-row">
+          <select onchange="cambiarSeleccionCanal('${meta.id}', this.value)">
+            ${optsHtml}
+          </select>
+        </div>
+
+        <div class="card-footer">
+          <span class="card-sub">${esc(resumenPropiedades(c))}</span>
+          <div class="card-actions">
+            <button class="btn-sm" onclick="abrirFichaCanal('${meta.id}')">⚙️ Ficha / Config</button>
+            ${esWindows ? `<button class="btn-sm" onclick="abrirPropiedadesWin('${esc(c.impresora_windows)}', false)" title="Abrir ficha de Propiedades de Windows">🪟 Prop. Win</button>` : ''}
+            ${esWindows ? `<button class="btn-sm" onclick="abrirPropiedadesWin('${esc(c.impresora_windows)}', true)" title="Abrir Preferencias de Impresión de Windows">🎛️ Pref.</button>` : ''}
+            <button class="btn-sm btn-success" onclick="probarCanal('${meta.id}', this)">🧪 Probar</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function cambiarSeleccionCanal(canalId, valor) {
+  const c = JSON.parse(JSON.stringify(estadoActual.canales?.[canalId] || { id: canalId, propiedades: {} }));
+  if (valor === '__IP__') {
+    c.modo_conexion = 'ip';
+  } else {
+    c.modo_conexion = 'windows';
+    c.impresora_windows = valor;
+  }
+  c.habilitado = valor !== '';
+  await guardarCanalEnServidor(canalId, c);
+  // Si eligió IP y todavía no tiene IP configurada, abrir la ficha para cargarla
+  if (valor === '__IP__' && !c.ip) {
+    abrirFichaCanal(canalId);
+  }
+}
+
+async function guardarCanalEnServidor(canalId, canalObj) {
+  try {
+    const res = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ canal_id: canalId, canal: canalObj })
+    });
+    const data = await res.json();
+    if (!data.exito) throw new Error(data.mensaje || 'Error guardando');
+    mostrarToast('Configuración de ' + canalId + ' guardada');
+    await cargarEstado(true);
+  } catch (e) {
+    mostrarToast('Error: ' + e.message, true);
+  }
+}
+
+function abrirFichaCanal(canalId) {
+  canalEditando = canalId;
+  const meta = CANALES_META.find(m => m.id === canalId);
+  const c = estadoActual.canales?.[canalId] || { id: canalId, modo_conexion: 'windows', impresora_windows: '', ip: '', puerto: 9100, propiedades: {} };
+  const p = c.propiedades || {};
+  const impresoras = estadoActual.impresoras || [];
+
+  document.getElementById('mc-title').textContent = `${meta.icono} Ficha de Configuración — ${meta.titulo}`;
+
+  let impOptions = `<option value="">-- Ninguna --</option>` + impresoras.map(imp => {
+    const sel = (c.impresora_windows || '').toLowerCase() === imp.nombre.toLowerCase();
+    return `<option value="${esc(imp.nombre)}" ${sel ? 'selected' : ''}>${imp.disponible ? '🟢' : '🔴'} ${esc(imp.nombre)} (${esc(imp.estado_texto)})</option>`;
+  }).join('');
+
+  let camposBase = `
+    <div class="form-grid">
+      <div class="field">
+        <label>Modo de Conexión</label>
+        <select id="fc-modo" onchange="toggleModoFicha()">
+          <option value="windows" ${c.modo_conexion !== 'ip' ? 'selected' : ''}>🪟 Impresora de Windows</option>
+          <option value="ip" ${c.modo_conexion === 'ip' ? 'selected' : ''}>🌐 Conexión Directa por IP (Red)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Estado del Canal</label>
+        <label class="check-row" style="padding-top:6px;">
+          <input type="checkbox" id="fc-habilitado" ${c.habilitado !== false ? 'checked' : ''}> Canal Habilitado
+        </label>
+      </div>
+      <div class="field field-full" id="fc-wrap-win">
+        <label>Impresora en Windows</label>
+        <select id="fc-impresora">${impOptions}</select>
+      </div>
+      <div class="field" id="fc-wrap-ip">
+        <label>Dirección IP</label>
+        <input type="text" id="fc-ip" value="${esc(c.ip || '')}" placeholder="Ej: 192.168.0.199">
+      </div>
+      <div class="field" id="fc-wrap-puerto">
+        <label>Puerto TCP</label>
+        <input type="number" id="fc-puerto" value="${c.puerto || (canalId === 'fiscal' ? 80 : 9100)}">
+      </div>
+    </div>
+  `;
+
+  let camposExtra = '';
+  if (canalId === 'fiscal') {
+    camposExtra = `
+      <div class="form-grid">
+        <div class="field">
+          <label>Modelo Hasar</label>
+          <input type="text" id="fp-modelo" value="${esc(p.modelo || estadoActual.config?.modelo || 'SMH/PT-250F')}">
+        </div>
+        <div class="field">
+          <label>Sucursal</label>
+          <input type="text" id="fp-sucursal" value="${esc(p.sucursal || estadoActual.config?.sucursal || '')}">
+        </div>
+        <div class="field">
+          <label>Punto de Venta</label>
+          <input type="number" id="fp-pv" value="${p.punto_venta_numero || estadoActual.config?.punto_venta_numero || 3}">
+        </div>
+        <div class="field" style="display:flex;align-items:flex-end;gap:6px;">
+          <button type="button" class="btn-amber btn-sm" onclick="cancelarHasar()">⚠️ Cancelar Doc Abierto</button>
+        </div>
+      </div>
+    `;
+  } else if (canalId === 'etiquetas') {
+    camposExtra = `
+      <div class="form-grid">
+        <div class="field">
+          <label>Lenguaje Zebra</label>
+          <select id="fp-lenguaje">
+            <option value="EPL2" ${(p.lenguaje || 'EPL2') === 'EPL2' ? 'selected' : ''}>EPL2 (Zebra TLP 2844 y GC420t — Recomendado)</option>
+            <option value="ZPL" ${p.lenguaje === 'ZPL' ? 'selected' : ''}>ZPL II (Zebra GC420t / TLP 2844-Z)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Cabecera de Etiqueta</label>
+          <input type="text" id="fp-cabecera" value="${esc(p.cabecera || 'LA MARINA')}">
+        </div>
+        <div class="field">
+          <label>Ancho Etiqueta (mm)</label>
+          <input type="number" step="0.5" id="fp-ancho" value="${p.ancho_mm ?? 50}">
+        </div>
+        <div class="field">
+          <label>Alto Etiqueta (mm)</label>
+          <input type="number" step="0.5" id="fp-alto" value="${p.alto_mm ?? 23.5}">
+        </div>
+        <div class="field">
+          <label>Separación / Gap (mm)</label>
+          <input type="number" step="0.5" id="fp-gap" value="${p.gap_mm ?? 3}">
+        </div>
+        <div class="field">
+          <label>Oscuridad / Densidad (0-15)</label>
+          <input type="number" min="0" max="30" id="fp-oscuridad" value="${p.oscuridad ?? 10}">
+        </div>
+        <div class="field">
+          <label>Velocidad (2-6)</label>
+          <input type="number" min="1" max="8" id="fp-velocidad" value="${p.velocidad ?? 3}">
+        </div>
+        <div class="field">
+          <label>Ajuste Fino X / Y (dots)</label>
+          <div style="display:flex;gap:6px;">
+            <input type="number" id="fp-offx" value="${p.offset_x ?? 0}" placeholder="X">
+            <input type="number" id="fp-offy" value="${p.offset_y ?? 0}" placeholder="Y">
+          </div>
+        </div>
+        <div class="field field-full">
+          <label class="check-row">
+            <input type="checkbox" id="fp-precio" ${p.mostrar_precio !== false ? 'checked' : ''}> Imprimir Precio en la etiqueta
+          </label>
+        </div>
+      </div>
+    `;
+  } else if (canalId === 'comandera') {
+    camposExtra = `
+      <div class="form-grid">
+        <div class="field">
+          <label>Motor de Impresión</label>
+          <select id="fp-modo-imp">
+            <option value="escpos" ${(p.modo_impresion || 'escpos') === 'escpos' ? 'selected' : ''}>ESC/POS Directo (Ultra rápido + QR + Corte)</option>
+            <option value="pdf_silencioso" ${p.modo_impresion === 'pdf_silencioso' ? 'selected' : ''}>HTML / PDF Silencioso (Driver Windows)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Ancho de Papel</label>
+          <select id="fp-ancho-mm" onchange="document.getElementById('fp-cols').value = this.value == '58' ? 32 : 48">
+            <option value="80" ${(p.ancho_mm ?? 80) == 80 ? 'selected' : ''}>80 mm (Estándar — 48 cols)</option>
+            <option value="58" ${(p.ancho_mm ?? 80) == 58 ? 'selected' : ''}>58 mm (Compacta POS58 — 32 cols)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Caracteres por Línea</label>
+          <input type="number" id="fp-cols" value="${p.caracteres_linea ?? 48}">
+        </div>
+        <div class="field">
+          <label>Líneas avance final</label>
+          <input type="number" id="fp-avance" value="${p.lineas_avance_fin ?? 4}">
+        </div>
+        <div class="field">
+          <label class="check-row"><input type="checkbox" id="fp-corte" ${p.cortar_papel !== false ? 'checked' : ''}> Cortar papel automáticamente</label>
+        </div>
+        <div class="field">
+          <label class="check-row"><input type="checkbox" id="fp-qr" ${p.imprimir_qr !== false ? 'checked' : ''}> Imprimir Código QR ARCA</label>
+        </div>
+        <div class="field field-full">
+          <label class="check-row"><input type="checkbox" id="fp-cajon" ${p.abrir_cajon === true ? 'checked' : ''}> Enviar pulso para abrir cajón de dinero</label>
+        </div>
+      </div>
+    `;
+  } else if (canalId === 'documentos') {
+    camposExtra = `
+      <div class="form-grid">
+        <div class="field">
+          <label>Formato por defecto</label>
+          <select id="fp-formato">
+            <option value="a4" ${(p.formato_defecto || 'a4') === 'a4' ? 'selected' : ''}>Hoja A4 Completa</option>
+            <option value="a5" ${p.formato_defecto === 'a5' ? 'selected' : ''}>Media Hoja A4 (A5 / 210×148 mm)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Copias por defecto</label>
+          <input type="number" min="1" max="5" id="fp-copias" value="${p.copias ?? 1}">
+        </div>
+      </div>
+    `;
+  }
+
+  document.getElementById('mc-body').innerHTML = camposBase + '<hr style="border:0;border-top:1px solid var(--border);margin:4px 0;">' + camposExtra;
+  toggleModoFicha();
+  document.getElementById('modal-config').classList.add('open');
+}
+
+function toggleModoFicha() {
+  const modo = document.getElementById('fc-modo')?.value;
+  const esIP = modo === 'ip';
+  document.getElementById('fc-wrap-win').style.display = esIP ? 'none' : 'block';
+  document.getElementById('fc-wrap-ip').style.display = esIP ? 'block' : 'none';
+  document.getElementById('fc-wrap-puerto').style.display = esIP ? 'block' : 'none';
+
+  const winActions = document.getElementById('mc-win-actions');
+  if (!esIP) {
+    winActions.innerHTML = `
+      <button type="button" class="btn-sm" onclick="abrirPropiedadesWin(document.getElementById('fc-impresora').value, false)">🪟 Propiedades en Windows</button>
+      <button type="button" class="btn-sm" onclick="abrirPropiedadesWin(document.getElementById('fc-impresora').value, true)">🎛️ Preferencias de Impresión</button>
+    `;
+  } else {
+    winActions.innerHTML = '';
+  }
+}
+
+function cerrarModalConfig() {
+  document.getElementById('modal-config').classList.remove('open');
+  canalEditando = null;
+}
+
+async function guardarFichaCanal() {
+  if (!canalEditando) return;
+  const prev = estadoActual.canales?.[canalEditando] || {};
+  const canal = {
+    id: canalEditando,
+    nombre: prev.nombre || canalEditando,
+    habilitado: document.getElementById('fc-habilitado').checked,
+    modo_conexion: document.getElementById('fc-modo').value,
+    impresora_windows: document.getElementById('fc-impresora').value,
+    ip: document.getElementById('fc-ip').value.trim(),
+    puerto: parseInt(document.getElementById('fc-puerto').value, 10) || (canalEditando === 'fiscal' ? 80 : 9100),
+    propiedades: Object.assign({}, prev.propiedades || {}),
+  };
+
+  if (canalEditando === 'fiscal') {
+    canal.propiedades.modelo = document.getElementById('fp-modelo').value.trim();
+    canal.propiedades.sucursal = document.getElementById('fp-sucursal').value.trim();
+    canal.propiedades.punto_venta_numero = parseInt(document.getElementById('fp-pv').value, 10) || 1;
+  } else if (canalEditando === 'etiquetas') {
+    canal.propiedades.lenguaje = document.getElementById('fp-lenguaje').value;
+    canal.propiedades.cabecera = document.getElementById('fp-cabecera').value.trim();
+    canal.propiedades.ancho_mm = parseFloat(document.getElementById('fp-ancho').value) || 50;
+    canal.propiedades.alto_mm = parseFloat(document.getElementById('fp-alto').value) || 23.5;
+    canal.propiedades.gap_mm = parseFloat(document.getElementById('fp-gap').value) || 3;
+    canal.propiedades.oscuridad = parseInt(document.getElementById('fp-oscuridad').value, 10) || 10;
+    canal.propiedades.velocidad = parseInt(document.getElementById('fp-velocidad').value, 10) || 3;
+    canal.propiedades.offset_x = parseInt(document.getElementById('fp-offx').value, 10) || 0;
+    canal.propiedades.offset_y = parseInt(document.getElementById('fp-offy').value, 10) || 0;
+    canal.propiedades.mostrar_precio = document.getElementById('fp-precio').checked;
+  } else if (canalEditando === 'comandera') {
+    canal.propiedades.modo_impresion = document.getElementById('fp-modo-imp').value;
+    canal.propiedades.ancho_mm = parseInt(document.getElementById('fp-ancho-mm').value, 10) || 80;
+    canal.propiedades.caracteres_linea = parseInt(document.getElementById('fp-cols').value, 10) || 48;
+    canal.propiedades.lineas_avance_fin = parseInt(document.getElementById('fp-avance').value, 10) || 4;
+    canal.propiedades.cortar_papel = document.getElementById('fp-corte').checked;
+    canal.propiedades.imprimir_qr = document.getElementById('fp-qr').checked;
+    canal.propiedades.abrir_cajon = document.getElementById('fp-cajon').checked;
+  } else if (canalEditando === 'documentos') {
+    canal.propiedades.formato_defecto = document.getElementById('fp-formato').value;
+    canal.propiedades.copias = parseInt(document.getElementById('fp-copias').value, 10) || 1;
+  }
+
+  await guardarCanalEnServidor(canalEditando, canal);
+  cerrarModalConfig();
+}
+
+async function abrirPropiedadesWin(nombreImpresora, preferencias) {
+  if (!nombreImpresora) {
+    mostrarToast('Seleccioná primero una impresora de Windows.', true);
+    return;
+  }
+  try {
+    const res = await fetch('/api/impresora/propiedades', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ impresora: nombreImpresora, preferencias: !!preferencias })
+    });
+    const data = await res.json();
+    if (!data.exito) throw new Error(data.mensaje);
+    mostrarToast(data.mensaje);
+  } catch (e) {
+    mostrarToast('Error: ' + e.message, true);
+  }
+}
+
+async function probarCanal(canalId, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '⏳...'; }
+  try {
+    const res = await fetch('/api/prueba', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ canal: canalId })
+    });
+    const data = await res.json();
+    if (!data.exito) throw new Error(data.mensaje || 'Falló la prueba');
+    mostrarToast('✅ ' + data.mensaje);
+  } catch (e) {
+    mostrarToast('❌ ' + e.message, true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🧪 Probar'; }
+  }
+}
+
+async function cancelarHasar() {
+  if (!confirm('¿Enviar orden de CANCELAR documento abierto a la Hasar 2G?')) return;
+  try {
+    const res = await fetch('/cancelar', { method: 'POST' });
+    const data = await res.json();
+    mostrarToast(data.mensaje, !data.exito);
+  } catch (e) {
+    mostrarToast('Error: ' + e.message, true);
+  }
+}
+
+/* ==== CONSOLA EN VIVO ==== */
+function setFiltroCanal(ch, el) {
+  filtroCanal = ch;
+  document.querySelectorAll('.chip[data-ch]').forEach(b => b.classList.remove('active'));
+  if (el) el.classList.add('active');
+  renderLogs();
+}
+
+function iconoEstado(st) {
+  if (st === 'ok') return '✅ OK';
+  if (st === 'error') return '❌ ERROR';
+  if (st === 'enviando') return '⏳ ENV';
+  if (st === 'alerta') return '⚠️ ALERTA';
+  return 'ℹ️ INFO';
+}
+
+function renderLogs() {
+  const cont = document.getElementById('console-body');
+  const fEst = document.getElementById('filtro-estado').value;
+  const fTxt = (document.getElementById('filtro-texto').value || '').toLowerCase().trim();
+
+  const filtrados = logsLista.filter(ev => {
+    if (filtroCanal !== 'todos' && ev.canal !== filtroCanal) return false;
+    if (fEst !== 'todos' && ev.estado !== fEst) return false;
+    if (fTxt) {
+      const hay = `${ev.comando} ${ev.destino} ${ev.mensaje} ${ev.canal}`.toLowerCase();
+      if (!hay.includes(fTxt)) return false;
+    }
+    return true;
+  });
+
+  if (filtrados.length === 0) {
+    cont.innerHTML = `<div style="padding:20px;text-align:center;color:var(--muted);">Sin eventos registrados para el filtro actual.</div>`;
+    return;
+  }
+
+  cont.innerHTML = filtrados.map(ev => `
+    <div class="log-row" onclick="verDetalleLog(${ev.id})" title="Clic para inspeccionar detalle / trama">
+      <span class="log-time">${esc(ev.timestamp)}</span>
+      <span class="badge ch-${esc(ev.canal)}">${esc(ev.canal)}</span>
+      <span class="st-${esc(ev.estado)}">${iconoEstado(ev.estado)}</span>
+      <span class="truncate" style="font-weight:700;color:#e2e8f0;">${esc(ev.comando)}</span>
+      <span class="truncate" style="color:#94a3b8;">${esc(ev.destino)}</span>
+      <span class="truncate" style="color:#cbd5e1;">${esc(ev.mensaje)}</span>
+      <span style="text-align:right;color:#64748b;">${ev.duracion_ms ? ev.duracion_ms + 'ms' : ''}</span>
+    </div>
+  `).join('');
+
+  if (document.getElementById('chk-autoscroll').checked) {
+    cont.scrollTop = cont.scrollHeight;
+  }
+}
+
+function verDetalleLog(id) {
+  const ev = logsLista.find(e => e.id === id);
+  if (!ev) return;
+  document.getElementById('ml-title').textContent = `[${ev.canal.toUpperCase()}] ${ev.comando}`;
+  document.getElementById('ml-meta').innerHTML = `
+    <span>Hora: <strong>${esc(ev.timestamp)}</strong></span>
+    <span>Estado: <strong class="st-${esc(ev.estado)}">${iconoEstado(ev.estado)}</strong></span>
+    <span>Destino: <strong>${esc(ev.destino)}</strong></span>
+    ${ev.duracion_ms ? `<span>Duración: <strong>${ev.duracion_ms} ms</strong></span>` : ''}
+  `;
+  detalleLogActual = ev.detalle ? `${ev.mensaje}\n\n${ev.detalle}` : ev.mensaje;
+  document.getElementById('ml-detalle').textContent = detalleLogActual;
+  document.getElementById('modal-log').classList.add('open');
+}
+
+function cerrarModalLog() { document.getElementById('modal-log').classList.remove('open'); }
+function copiarDetalleLog() {
+  navigator.clipboard?.writeText(detalleLogActual);
+  mostrarToast('Detalle copiado al portapapeles');
+}
+
+async function limpiarConsola() {
+  await fetch('/api/logs/clear', { method: 'POST' });
+  logsLista = [];
+  renderLogs();
+}
+
+async function cargarLogsIniciales() {
+  try {
+    const res = await fetch('/api/logs');
+    const data = await res.json();
+    if (data.exito && Array.isArray(data.eventos)) {
+      logsLista = data.eventos;
+      renderLogs();
+    }
+  } catch (e) {}
+}
+
+function conectarSSE() {
+  const pill = document.getElementById('pill-sse');
+  const es = new EventSource('/api/logs/stream');
+  es.onopen = () => {
+    pill.className = 'pill ok';
+    pill.innerHTML = '<span class="dot ok"></span> Consola en vivo';
+  };
+  es.onmessage = (e) => {
+    try {
+      const ev = JSON.parse(e.data);
+      if (!logsLista.some(x => x.id === ev.id)) {
+        logsLista.push(ev);
+        if (logsLista.length > 500) logsLista.shift();
+        renderLogs();
+      }
+    } catch (_) {}
+  };
+  es.onerror = () => {
+    pill.className = 'pill warn';
+    pill.innerHTML = '<span class="dot warn"></span> Reconectando...';
+  };
+}
+
+cargarEstado(false);
+cargarLogsIniciales();
+conectarSSE();
+</script>
+</body>
+</html>

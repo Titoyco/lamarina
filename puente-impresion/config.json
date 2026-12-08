@@ -1,0 +1,10 @@
+{
+  "punto_venta_id": 3,
+  "punto_venta_numero": 3,
+  "sucursal": "Trelew",
+  "puerto_local": 8585,
+  "puerto_local_https": 8586,
+  "hasar_ip": "192.168.0.199",
+  "hasar_puerto": 80,
+  "modelo": "SMH/PT-250F"
+}

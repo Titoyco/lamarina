@@ -550,4 +550,16 @@ Se adopta como **repositorio base el proyecto `laravel/creditos`** debido a que 
   scp c:\wamp64\www\laravel\creditos\database\backups\lamarina_v4_prod_20261105_085736.zip root@app.tiendaslamarina.com.ar:/var/www/html/app
   ```
 
+---
+
+## 8. Servicio y Monitor Unificado de Impresión Local (`puente-impresion/`)
+
+Evolución del puente fiscal Hasar 2G en **Go** hacia un **Monitor Gráfico de Impresión Unificado** (`LaMarina-PrintMonitor.exe`, puertos `HTTP :8585` / `HTTPS :8586`) que centraliza en cada puesto de trabajo:
+1. **Controlador Fiscal Hasar 2G** (XML/HTTP retrocompatible 100%).
+2. **Etiquetadora Zebra TLP 2844 / GC420t** (EPL2 / ZPL II nativo RAW vía `winspool.drv` o TCP `:9100`).
+3. **Comandera Térmica 58mm / 80mm** (ESC/POS con QR ARCA y corte automático o PDF silencioso).
+4. **Impresora de Documentos / Pagarés (HP Láser / Epson)** (HTML → PDF headless + impresión silenciosa nativa Windows sin cambiar impresora predeterminada).
+
+Incluye interfaz gráfica local con desplegables de impresoras Windows + modo IP, estado de disponibilidad en vivo, fichas de propiedades + acceso directo a Propiedades/Preferencias de Windows, monitor tipo consola en tiempo real (SSE) y pantalla de configuración por puesto en Laravel (`/sistema/impresion`) para alternar por tipo de comprobante entre **Servicio Propio (Monitor)** e **Impresión Windows (Navegador)**.
+
 

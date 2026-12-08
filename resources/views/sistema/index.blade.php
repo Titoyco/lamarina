@@ -160,5 +160,18 @@
             </p>
         </a>
 
+        <!-- 11. Impresoras y Monitor Local (Zebra, Láser, Comandera, Hasar) -->
+        <a href="{{ route('sistema.impresion.index') }}" class="bg-white dark:bg-slate-800/90 rounded-md border border-slate-300 dark:border-slate-700 shadow-sm p-4 hover:border-violet-500 dark:hover:border-violet-400 hover:ring-1 hover:ring-violet-500 transition-all flex flex-col group">
+            <div class="flex items-center space-x-3 mb-2">
+                <div class="p-2 bg-violet-50 dark:bg-violet-950/60 border border-violet-200 dark:border-violet-800 rounded text-violet-600 dark:text-violet-400 group-hover:bg-violet-600 dark:group-hover:bg-violet-600 group-hover:border-violet-600 group-hover:text-white transition-colors">
+                    <span class="text-xl">🖨️</span>
+                </div>
+                <h2 class="font-bold text-[11px] text-slate-800 dark:text-slate-100 uppercase tracking-wider group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors">Impresoras y Monitor Local</h2>
+            </div>
+            <p class="text-[10px] text-slate-500 dark:text-slate-400 font-medium leading-tight">
+                Configuración por puesto: Zebra TLP 2844 / GC420t, HP Láser, Epson, Comandera y Hasar 2G (Servicio Propio vs Windows).
+            </p>
+        </a>
+
     </div>
 </x-app-layout>

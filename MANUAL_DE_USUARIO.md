@@ -579,15 +579,17 @@ Control integral de mercaderías, costos, precios de venta al público, categor�
 
 ---
 
-### Tarea 6.5: Imprimir Etiquetas con Código de Barras
-- **Objetivo:** Imprimir etiquetas adhesivas para colocar en las prendas antes de exhibirlas en el salón de ventas.
-- **Paso a Paso:**
-  1. En el listado de productos, marque la casilla del producto o productos que desea etiquetar.
-  2. Presione el botón **🏷️ Imprimir Etiquetas**.
-  3. En la ventana de configuración:
-     - **Formato de Salida:** Elija entre **Rollo Térmico Continuo** (impresora de etiquetas zebra/pos) o **Planilla A4 con Grilla**.
-     - **Cantidad de Etiquetas por Producto:** Digite cuántas prendas va a marcar (ej: `12` para una docena de remeras).
-  4. Presione **Generar e Imprimir**. Se abrirá el documento listo con el código de barras legible por escáner, nombre de la tienda, talle, descripción y precio de venta.
+### Tarea 6.5: Imprimir Etiquetas con Código de Barras y Configurar el Monitor de Impresión Unificado
+- **Objetivo:** Imprimir etiquetas directamente en la **Zebra TLP 2844** o **Zebra GC420t** sin cambiar la impresora predeterminada de la PC (dejando Facturas y Pagarés en la **HP Láser / Epson**, Tickets en la **Comandera** y Fiscal en la **Hasar 2G**).
+- **Configuración inicial en la PC del mostrador:**
+  1. Inicie **`INICIAR_MONITOR.bat`** (o `LaMarina-PrintMonitor.exe`) en la carpeta `puente-impresion/`. Se abrirá la ventana **La Marina — Monitor de Impresión Unificado**.
+  2. En cada uno de los 4 canales (**Fiscal Hasar 2G**, **Etiquetas Zebra**, **Comandera Térmica**, **Documentos / Pagarés**), elija desde el desplegable si imprime **🌐 Por IP** o en una **impresora instalada en Windows** (el listado muestra en vivo 🟢 *Disponible* / 🔴 *Offline*).
+  3. Presione **`⚙️ Ficha / Config`** para ajustar parámetros (en Zebra: lenguaje `EPL2` para TLP 2844/GC420t o `ZPL`, medida `50×23.5 mm`, densidad, offset) o abrir las **Propiedades / Preferencias nativas de Windows**, y verifique con **`🧪 Probar`**.
+  4. En la parte inferior podrá monitorear en tiempo real todos los comandos recibidos y su estado (`✅ OK` / `❌ ERROR`).
+  5. En el sistema web ingrese a **⚙️ Sistema → 🖨️ Impresoras y Monitor Local** (`/sistema/impresion`) y elija para cada tipo de comprobante (*Etiquetas*, *Pagarés*, *Facturas Media A4*, *Tickets*, *Recibos*, *Cierre Z*, *Fiscal Hasar*) si esta PC utiliza **`🟢 Servicio Propio (Monitor Local)`** o **`🪟 Impresión Windows (Navegador)`**.
+- **Impresión diaria de etiquetas:**
+  1. Desde Stock, seleccione la prenda (o un lote/traslado) y abra la vista de impresión de etiquetas.
+  2. Ajuste la cantidad de copias y presione **Imprimir** (o el acceso directo **`🏷️ Directo Zebra`** / **`🪟 Windows`**). Si el Monitor está activo, las etiquetas saldrán inmediatamente en la Zebra en formato EPL2/ZPL sin abrir diálogo ni afectar la impresora Láser.
 
 ---
 

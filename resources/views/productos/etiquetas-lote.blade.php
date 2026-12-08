@@ -309,9 +309,17 @@
         </div>
 
         <div class="toolbar-actions">
-            <button onclick="window.print()" class="btn btn-print">
+            <button onclick="ejecutarImpresionLote()" class="btn btn-print">
                 <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
                 Imprimir Todo ({{ $totalEtiquetas }} etiquetas)
+            </button>
+
+            <button onclick="ejecutarImpresionLote({ forzarMonitor: true })" class="btn" style="background: #7c3aed; color: #fff;" title="Enviar lote completo directo a Zebra vía Monitor">
+                🏷️ Directo Zebra
+            </button>
+
+            <button onclick="ejecutarImpresionLote({ forzarWindows: true })" class="btn" style="background: #475569; color: #fff;" title="Imprimir por diálogo clásico de Windows">
+                🪟 Windows
             </button>
 
             <a href="{{ route('productos.traslado') }}" class="btn btn-back">
@@ -402,12 +410,37 @@
         @endforeach
     </div>
 
+    @php
+        $loteMonitorItems = collect($etiquetasAImprimir)->map(function ($it) {
+            return [
+                'codigo'        => (string) ($it['producto']->codigo ?? $it['code']),
+                'codigo_barras' => (string) $it['code'],
+                'descripcion'   => (string) $it['producto']->descripcion,
+                'precio'        => (float) $it['precioVenta'],
+                'talle'         => (string) ($it['talle'] ?? ''),
+                'cantidad'      => (int) $it['cantidad'],
+            ];
+        })->values()->all();
+    @endphp
+    <script src="{{ asset('js/print-monitor-client.js') }}"></script>
     <script>
+        const LOTE_ETIQUETAS_PAYLOAD = { items: @json($loteMonitorItems) };
+
+        function ejecutarImpresionLote(extra) {
+            if (window.LaMarinaPrint) {
+                window.LaMarinaPrint.despacharImpresion('etiquetas', Object.assign({
+                    etiquetasPayload: LOTE_ETIQUETAS_PAYLOAD
+                }, extra || {}));
+            } else {
+                window.print();
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', function () {
             const params = new URLSearchParams(window.location.search);
             if (params.get('autoprint') === '1') {
                 setTimeout(function () {
-                    window.print();
+                    ejecutarImpresionLote();
                 }, 400);
             }
         });

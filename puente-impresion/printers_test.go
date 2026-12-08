@@ -1,0 +1,77 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestGenerarTramaZebraEPL2yZPL(t *testing.T) {
+	canal := CanalConfig{
+		ID: "etiquetas",
+		Propiedades: map[string]interface{}{
+			"lenguaje":       "EPL2",
+			"ancho_mm":       50.0,
+			"alto_mm":        23.5,
+			"gap_mm":         3.0,
+			"dpi":            203.0,
+			"oscuridad":      10.0,
+			"velocidad":      3.0,
+			"mostrar_precio": true,
+			"cabecera":       "LA MARINA",
+		},
+	}
+
+	req := PayloadEtiquetas{
+		Items: []EtiquetaItem{{
+			Codigo:       "REM-001",
+			CodigoBarras: "779000123456",
+			Descripcion:  "REMERA ALGODÓN ESTAMPADA",
+			Precio:       18500,
+			Cantidad:     3,
+		}},
+	}
+
+	tramaEPL, lang, cant := generarTramaZebra(canal, req)
+	if lang != "EPL2" || cant != 3 {
+		t.Fatalf("esperaba EPL2 x3, obtuvo %s x%d", lang, cant)
+	}
+	if !strings.Contains(tramaEPL, "q400") || !strings.Contains(tramaEPL, `B20,`) || !strings.Contains(tramaEPL, "P3") || !strings.Contains(tramaEPL, "$18.500") {
+		t.Fatalf("trama EPL2 inesperada:\n%s", tramaEPL)
+	}
+
+	req.Lenguaje = "ZPL"
+	tramaZPL, lang2, cant2 := generarTramaZebra(canal, req)
+	if lang2 != "ZPL" || cant2 != 3 {
+		t.Fatalf("esperaba ZPL x3, obtuvo %s x%d", lang2, cant2)
+	}
+	if !strings.Contains(tramaZPL, "^XA") || !strings.Contains(tramaZPL, "^BCN") || !strings.Contains(tramaZPL, "^PQ3,0,1,Y") || !strings.Contains(tramaZPL, "^XZ") {
+		t.Fatalf("trama ZPL inesperada:\n%s", tramaZPL)
+	}
+}
+
+func TestGenerarTramaEscPos(t *testing.T) {
+	canal := CanalConfig{
+		ID: "comandera",
+		Propiedades: map[string]interface{}{
+			"ancho_mm":         58.0,
+			"caracteres_linea": 32.0,
+			"cortar_papel":     true,
+			"imprimir_qr":      true,
+		},
+	}
+	raw := generarTramaEscPos(canal, PayloadTicket{
+		Empresa:     "LA MARINA",
+		Titulo:      "FACTURA B",
+		Comprobante: "00003-00000123",
+		Total:       25000,
+		CAE:         "74123456789012",
+		QR:          "https://www.afip.gob.ar/fe/qr/?p=TEST",
+	})
+	if len(raw) < 80 {
+		t.Fatalf("trama ESC/POS demasiado corta: %d bytes", len(raw))
+	}
+	s := string(raw)
+	if !strings.Contains(s, "FACTURA B") || !strings.Contains(s, "00003-00000123") || !strings.Contains(s, "74123456789012") {
+		t.Fatalf("faltan datos clave en trama ESC/POS")
+	}
+}

@@ -107,7 +107,9 @@
 <body>
 
     <div class="no-print">
-        <button onclick="window.print()" class="btn">🖨️ Imprimir</button>
+        <button onclick="imprimirCierreZMonitor()" class="btn">🖨️ Imprimir</button>
+        <button onclick="imprimirCierreZMonitor({ forzarMonitor: true })" class="btn" style="background:#059669;">🟢 Monitor</button>
+        <button onclick="imprimirCierreZMonitor({ forzarWindows: true })" class="btn btn-alt">🪟 Windows</button>
         @if($formato === 'ticket')
             <a href="{{ route('cajas.comprobante', ['caja' => $caja->id, 'formato' => 'a4']) }}" class="btn btn-alt">📄 Ver en A4</a>
         @else
@@ -296,5 +298,20 @@
         </div>
     </div>
 
+    <script src="{{ asset('js/print-monitor-client.js') }}"></script>
+    <script>
+        function imprimirCierreZMonitor(extra) {
+            const esTicket = @js($formato === 'ticket');
+            if (window.LaMarinaPrint) {
+                window.LaMarinaPrint.despacharImpresion('cierre_z', Object.assign({
+                    titulo: 'Cierre Z Caja #{{ $caja->id }}',
+                    formato: esTicket ? 'ticket' : 'a4',
+                    canal: esTicket ? 'comandera' : 'documentos'
+                }, extra || {}));
+            } else {
+                window.print();
+            }
+        }
+    </script>
 </body>
 </html>

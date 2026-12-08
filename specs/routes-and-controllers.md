@@ -907,3 +907,26 @@ Implementado de forma homogénea en todos los controladores de listado del siste
 ### 16.3 `VentaController::cambiarMedioPago()` y `MedioPagoController`
 - **`VentaController::cambiarMedioPago()`:** soporta conmutar facturas completadas hacia y desde `cuenta_corriente` (`tipo_base = 'ctacte'`), exigiendo cliente registrado, evitando doble conteo de deuda propia al convertir Cta. Cte. → Crédito Personal, revirtiendo `clientes.saldo` si la factura era Cta. Cte. y cargándolo si pasa a Cta. Cte.
 - **`MedioPagoController` (`store` / `update`):** acepta los valores de `tipo_base` `ctacte` y `saldo_favor` además de `credito`, `efectivo`, `tarjeta`, `banco`, etc.
+
+---
+
+## 17. Monitor y Servicio de Impresión Unificado (`/sistema/impresion` + API Local Go `:8585/:8586`)
+
+### 17.1 Ruta en Laravel
+| Método | URI | Name | Destino | Middleware | Descripción |
+|---|---|---|---|---|---|
+| GET | `/sistema/impresion` | `sistema.impresion.index` | `view('sistema.impresion.index')` | `auth` | Panel por puesto para elegir Servicio Propio (Monitor) vs Windows por tipo de comprobante, ver disponibilidad y asignar impresoras |
+
+### 17.2 Endpoints del Servicio Local (`puente-impresion/`, Go `127.0.0.1:8585` / `:8586`)
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/` / `/monitor` | Interfaz gráfica embebida del Monitor (4 canales + fichas + consola SSE en vivo) |
+| GET/POST | `/status`, `/test`, `/proximo-numero`, `/siguiente-numero`, `/cancelar`, `/cierre-z`, `/imprimir`, `/imprimir/fiscal` | Endpoints Hasar 2G retrocompatibles 100% con log en consola en vivo |
+| POST | `/imprimir/etiqueta` | Genera EPL2 (TLP 2844 / GC420t) o ZPL II y envía RAW a Windows (`winspool.drv`) o TCP IP |
+| POST | `/imprimir/ticket` | Genera ESC/POS (58/80mm con QR y corte) o PDF silencioso hacia Comandera Windows / IP |
+| POST | `/imprimir/documento` | Convierte HTML/URL a PDF (Edge/Chrome headless) e imprime silenciosamente en la impresora Windows exacta (`Windows.Data.Pdf` + `PrintDocument` o `SumatraPDF`) o TCP IP |
+| GET | `/api/estado`, `/api/impresoras` | Estado de los 4 canales y catálogo de impresoras de Windows con disponibilidad real |
+| GET/POST | `/api/config` | Lee o guarda `config.json` (por canal o completo) |
+| POST | `/api/impresora/propiedades` | Abre Propiedades (`/p`) o Preferencias (`/e`) nativas de Windows (`rundll32 printui.dll`) |
+| POST | `/api/prueba` | Envía prueba real al canal seleccionado (`fiscal`, `etiquetas`, `comandera`, `documentos`) |
+| GET/POST | `/api/logs`, `/api/logs/stream`, `/api/logs/clear` | Historial circular (500 eventos) y streaming SSE en tiempo real para la consola del Monitor |

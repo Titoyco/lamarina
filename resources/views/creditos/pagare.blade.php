@@ -3,10 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <title>Pagaré - Crédito #{{ $credito->full_identificador }}</title>
+    <script src="{{ asset('js/print-monitor-client.js') }}"></script>
     <script type="text/javascript">
-        function imprimir() { 
-            setTimeout(function(){ 
-                window.print(); 
+        function imprimirPagare(extra) {
+            if (window.LaMarinaPrint) {
+                window.LaMarinaPrint.despacharImpresion('pagares', Object.assign({
+                    titulo: 'Pagaré Crédito #{{ $credito->full_identificador }}',
+                    formato: 'a4'
+                }, extra || {}));
+            } else {
+                window.print();
+            }
+        }
+        function imprimir() {
+            setTimeout(function(){
+                imprimirPagare();
             }, 400);
         }
     </script>
@@ -121,9 +132,17 @@
     <a href="javascript:window.history.back()" class="btn-accion btn-volver">
         ← Volver
     </a>
-    <button type="button" onclick="window.print()" class="btn-accion btn-imprimir">
-        🖨️ Imprimir Pagaré
-    </button>
+    <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" onclick="imprimirPagare()" class="btn-accion btn-imprimir">
+            🖨️ Imprimir Pagaré
+        </button>
+        <button type="button" onclick="imprimirPagare({ forzarMonitor: true })" class="btn-accion" style="background:#059669;color:#fff;" title="Enviar silencioso a la Láser/Epson vía Monitor">
+            🟢 Directo Monitor
+        </button>
+        <button type="button" onclick="imprimirPagare({ forzarWindows: true })" class="btn-accion btn-volver" title="Abrir diálogo clásico de Windows">
+            🪟 Windows
+        </button>
+    </div>
 </div>
 @endif
 
