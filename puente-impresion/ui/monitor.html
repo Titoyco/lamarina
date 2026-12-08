@@ -407,29 +407,30 @@ function renderCanales() {
   const grid = document.getElementById('channels-grid');
   const impresoras = estadoActual.impresoras || [];
   grid.innerHTML = CANALES_META.map(meta => {
-    const c = estadoActual.canales?.[meta.id] || { id: meta.id, modo_conexion: 'windows', impresora_windows: '', ip: '', puerto: 9100, disponible: false, estado_texto: 'Sin configurar', propiedades: {} };
-    const valorActual = c.modo_conexion === 'ip' ? '__IP__' : (c.impresora_windows || '');
-    const badgeClass = c.disponible ? 'ok' : (c.estado_texto === 'Sin configurar' ? 'warn' : 'err');
+    const c = estadoActual.canales?.[meta.id] || { id: meta.id, habilitado: false, modo_conexion: 'ninguna', impresora_windows: '', ip: '', puerto: 9100, disponible: false, estado_texto: 'Sin impresora (No disponible)', propiedades: {} };
+    const sinImp = !c.habilitado || c.modo_conexion === 'ninguna' || (c.modo_conexion === 'windows' && !c.impresora_windows);
+    const valorActual = sinImp ? '' : (c.modo_conexion === 'ip' ? '__IP__' : (c.impresora_windows || ''));
+    const badgeClass = c.disponible ? 'ok' : (sinImp ? 'warn' : 'err');
     const dotClass = badgeClass;
 
-    // Construir opciones del desplegable: IP + Impresoras Windows con disponibilidad en vivo
-    let optsHtml = `<option value="">-- Seleccionar impresora o modo --</option>`;
+    // Construir opciones del desplegable: 1° "Sin impresora" (predeterminada), luego IP y luego Impresoras Windows con disponibilidad en vivo
+    let optsHtml = `<option value="" ${valorActual === '' ? 'selected' : ''}>🚫 Sin impresora (No disponible en esta terminal)</option>`;
     optsHtml += `<option value="__IP__" ${valorActual === '__IP__' ? 'selected' : ''}>🌐 Impresión por IP (${esc(c.ip || 'configurar IP')}:${c.puerto || (meta.id === 'fiscal' ? 80 : 9100)})</option>`;
     optsHtml += `<optgroup label="Impresoras instaladas en Windows">`;
     let encontrada = false;
     for (const imp of impresoras) {
-      const sel = valorActual !== '__IP__' && valorActual.toLowerCase() === imp.nombre.toLowerCase();
+      const sel = valorActual !== '' && valorActual !== '__IP__' && valorActual.toLowerCase() === imp.nombre.toLowerCase();
       if (sel) encontrada = true;
       const ico = imp.disponible ? '🟢' : '🔴';
       const star = imp.predeterminada ? ' ★' : '';
       optsHtml += `<option value="${esc(imp.nombre)}" ${sel ? 'selected' : ''}>${ico} ${esc(imp.nombre)}${star} — ${esc(imp.estado_texto)}</option>`;
     }
     if (valorActual && valorActual !== '__IP__' && !encontrada) {
-      optsHtml += `<option value="${esc(valorActual)}" selected>🔴 ${esc(valorActual)} — No encontrada en Windows</option>`;
+      optsHtml += `<option value="${esc(valorActual)}" selected>🔴 ${esc(valorActual)} — No existe en Windows</option>`;
     }
     optsHtml += `</optgroup>`;
 
-    const esWindows = c.modo_conexion !== 'ip' && !!c.impresora_windows;
+    const esWindows = !sinImp && c.modo_conexion !== 'ip' && !!c.impresora_windows;
 
     return `
       <div class="card">
@@ -465,13 +466,18 @@ function renderCanales() {
 
 async function cambiarSeleccionCanal(canalId, valor) {
   const c = JSON.parse(JSON.stringify(estadoActual.canales?.[canalId] || { id: canalId, propiedades: {} }));
-  if (valor === '__IP__') {
+  if (valor === '') {
+    c.modo_conexion = 'ninguna';
+    c.impresora_windows = '';
+    c.habilitado = false;
+  } else if (valor === '__IP__') {
     c.modo_conexion = 'ip';
+    c.habilitado = true;
   } else {
     c.modo_conexion = 'windows';
     c.impresora_windows = valor;
+    c.habilitado = true;
   }
-  c.habilitado = valor !== '';
   await guardarCanalEnServidor(canalId, c);
   // Si eligió IP y todavía no tiene IP configurada, abrir la ficha para cargarla
   if (valor === '__IP__' && !c.ip) {
@@ -504,24 +510,27 @@ function abrirFichaCanal(canalId) {
 
   document.getElementById('mc-title').textContent = `${meta.icono} Ficha de Configuración — ${meta.titulo}`;
 
-  let impOptions = `<option value="">-- Ninguna --</option>` + impresoras.map(imp => {
+  let impOptions = `<option value="">🚫 Sin impresora</option>` + impresoras.map(imp => {
     const sel = (c.impresora_windows || '').toLowerCase() === imp.nombre.toLowerCase();
     return `<option value="${esc(imp.nombre)}" ${sel ? 'selected' : ''}>${imp.disponible ? '🟢' : '🔴'} ${esc(imp.nombre)} (${esc(imp.estado_texto)})</option>`;
   }).join('');
+
+  const modoActualFicha = (!c.habilitado || c.modo_conexion === 'ninguna') ? 'ninguna' : (c.modo_conexion === 'ip' ? 'ip' : 'windows');
 
   let camposBase = `
     <div class="form-grid">
       <div class="field">
         <label>Modo de Conexión</label>
         <select id="fc-modo" onchange="toggleModoFicha()">
-          <option value="windows" ${c.modo_conexion !== 'ip' ? 'selected' : ''}>🪟 Impresora de Windows</option>
-          <option value="ip" ${c.modo_conexion === 'ip' ? 'selected' : ''}>🌐 Conexión Directa por IP (Red)</option>
+          <option value="ninguna" ${modoActualFicha === 'ninguna' ? 'selected' : ''}>🚫 Sin impresora (No disponible en esta terminal)</option>
+          <option value="windows" ${modoActualFicha === 'windows' ? 'selected' : ''}>🪟 Impresora de Windows</option>
+          <option value="ip" ${modoActualFicha === 'ip' ? 'selected' : ''}>🌐 Conexión Directa por IP (Red)</option>
         </select>
       </div>
       <div class="field">
         <label>Estado del Canal</label>
         <label class="check-row" style="padding-top:6px;">
-          <input type="checkbox" id="fc-habilitado" ${c.habilitado !== false ? 'checked' : ''}> Canal Habilitado
+          <input type="checkbox" id="fc-habilitado" ${modoActualFicha !== 'ninguna' && c.habilitado !== false ? 'checked' : ''}> Canal Habilitado
         </label>
       </div>
       <div class="field field-full" id="fc-wrap-win">
@@ -669,13 +678,20 @@ function abrirFichaCanal(canalId) {
 
 function toggleModoFicha() {
   const modo = document.getElementById('fc-modo')?.value;
+  const esNinguna = modo === 'ninguna';
   const esIP = modo === 'ip';
-  document.getElementById('fc-wrap-win').style.display = esIP ? 'none' : 'block';
+  document.getElementById('fc-wrap-win').style.display = (!esNinguna && !esIP) ? 'block' : 'none';
   document.getElementById('fc-wrap-ip').style.display = esIP ? 'block' : 'none';
   document.getElementById('fc-wrap-puerto').style.display = esIP ? 'block' : 'none';
 
+  const chk = document.getElementById('fc-habilitado');
+  if (chk) {
+    if (esNinguna) chk.checked = false;
+    else chk.checked = true;
+  }
+
   const winActions = document.getElementById('mc-win-actions');
-  if (!esIP) {
+  if (!esNinguna && !esIP) {
     winActions.innerHTML = `
       <button type="button" class="btn-sm" onclick="abrirPropiedadesWin(document.getElementById('fc-impresora').value, false)">🪟 Propiedades en Windows</button>
       <button type="button" class="btn-sm" onclick="abrirPropiedadesWin(document.getElementById('fc-impresora').value, true)">🎛️ Preferencias de Impresión</button>
@@ -693,12 +709,15 @@ function cerrarModalConfig() {
 async function guardarFichaCanal() {
   if (!canalEditando) return;
   const prev = estadoActual.canales?.[canalEditando] || {};
+  const modoSel = document.getElementById('fc-modo').value;
+  const impSel = document.getElementById('fc-impresora').value;
+  const esNinguna = modoSel === 'ninguna' || (modoSel === 'windows' && !impSel);
   const canal = {
     id: canalEditando,
     nombre: prev.nombre || canalEditando,
-    habilitado: document.getElementById('fc-habilitado').checked,
-    modo_conexion: document.getElementById('fc-modo').value,
-    impresora_windows: document.getElementById('fc-impresora').value,
+    habilitado: !esNinguna && document.getElementById('fc-habilitado').checked,
+    modo_conexion: esNinguna ? 'ninguna' : modoSel,
+    impresora_windows: esNinguna ? '' : impSel,
     ip: document.getElementById('fc-ip').value.trim(),
     puerto: parseInt(document.getElementById('fc-puerto').value, 10) || (canalEditando === 'fiscal' ? 80 : 9100),
     propiedades: Object.assign({}, prev.propiedades || {}),

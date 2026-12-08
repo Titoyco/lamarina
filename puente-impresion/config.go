@@ -94,8 +94,8 @@ func canalesPorDefecto(cfg *Config) map[string]*CanalConfig {
 		"etiquetas": {
 			ID:           "etiquetas",
 			Nombre:       "Impresora de Etiquetas (Zebra TLP 2844 / GC420t)",
-			Habilitado:   true,
-			ModoConexion: "windows",
+			Habilitado:   false,
+			ModoConexion: "ninguna",
 			Puerto:       9100,
 			Propiedades: map[string]interface{}{
 				"lenguaje":       "EPL2", // EPL2 (TLP 2844 y GC420t) o ZPL (GC420t / TLP 2844-Z)
@@ -115,8 +115,8 @@ func canalesPorDefecto(cfg *Config) map[string]*CanalConfig {
 		"comandera": {
 			ID:           "comandera",
 			Nombre:       "Comandera Térmica (Tickets / Factura Digital)",
-			Habilitado:   true,
-			ModoConexion: "windows",
+			Habilitado:   false,
+			ModoConexion: "ninguna",
 			Puerto:       9100,
 			Propiedades: map[string]interface{}{
 				"modo_impresion":    "escpos", // escpos | pdf_silencioso
@@ -131,8 +131,8 @@ func canalesPorDefecto(cfg *Config) map[string]*CanalConfig {
 		"documentos": {
 			ID:           "documentos",
 			Nombre:       "Impresora de Documentos / Pagarés (Láser / Chorro)",
-			Habilitado:   true,
-			ModoConexion: "windows",
+			Habilitado:   false,
+			ModoConexion: "ninguna",
 			Puerto:       9100,
 			Propiedades: map[string]interface{}{
 				"formato_defecto": "a4", // a4 | a5
@@ -162,7 +162,17 @@ func asegurarCanales(cfg *Config) {
 			c.Nombre = def.Nombre
 		}
 		if c.ModoConexion == "" {
-			c.ModoConexion = def.ModoConexion
+			if c.ImpresoraWindows != "" {
+				c.ModoConexion = "windows"
+			} else if c.IP != "" && k == "fiscal" {
+				c.ModoConexion = "ip"
+			} else {
+				c.ModoConexion = "ninguna"
+			}
+		}
+		if c.ModoConexion == "windows" && c.ImpresoraWindows == "" {
+			c.ModoConexion = "ninguna"
+			c.Habilitado = false
 		}
 		if c.Puerto <= 0 {
 			c.Puerto = def.Puerto
@@ -177,9 +187,9 @@ func asegurarCanales(cfg *Config) {
 		}
 	}
 
-	// Sincronizar campos legacy Hasar con canal fiscal
+	// Sincronizar campos legacy Hasar con canal fiscal (sin reactivar si se dejó explícitamente en "ninguna")
 	if f := cfg.Canales["fiscal"]; f != nil {
-		if f.IP == "" && cfg.HasarIP != "" {
+		if f.ModoConexion != "ninguna" && f.IP == "" && cfg.HasarIP != "" {
 			f.IP = cfg.HasarIP
 		}
 		if f.IP != "" {

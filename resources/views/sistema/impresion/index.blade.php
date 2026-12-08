@@ -196,7 +196,7 @@
                         <select :value="valorSelectCanal(ch.id)"
                                 @change="cambiarImpresoraMonitor(ch.id, $event.target.value)"
                                 class="w-full text-xs font-bold py-1.5 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white">
-                            <option value="">-- Sin asignar --</option>
+                            <option value="">🚫 Sin impresora (No disponible en esta terminal)</option>
                             <option value="__IP__" x-text="'🌐 Por IP (' + (canalesMonitor[ch.id]?.ip || 'sin IP') + ':' + (canalesMonitor[ch.id]?.puerto || (ch.id === 'fiscal' ? 80 : 9100)) + ')'"></option>
                             <optgroup label="Impresoras de Windows">
                                 <template x-for="imp in impresorasWin" :key="ch.id + '-' + imp.nombre">
@@ -293,18 +293,23 @@
                 },
                 valorSelectCanal(canalId) {
                     const c = this.canalesMonitor[canalId];
-                    if (!c) return '';
+                    if (!c || !c.habilitado || c.modo_conexion === 'ninguna') return '';
                     return c.modo_conexion === 'ip' ? '__IP__' : (c.impresora_windows || '');
                 },
                 async cambiarImpresoraMonitor(canalId, valor) {
                     const prev = JSON.parse(JSON.stringify(this.canalesMonitor[canalId] || { id: canalId, propiedades: {} }));
-                    if (valor === '__IP__') {
+                    if (valor === '') {
+                        prev.modo_conexion = 'ninguna';
+                        prev.impresora_windows = '';
+                        prev.habilitado = false;
+                    } else if (valor === '__IP__') {
                         prev.modo_conexion = 'ip';
+                        prev.habilitado = true;
                     } else {
                         prev.modo_conexion = 'windows';
                         prev.impresora_windows = valor;
+                        prev.habilitado = true;
                     }
-                    prev.habilitado = valor !== '';
                     try {
                         await window.LaMarinaPrint.guardarCanalMonitor(canalId, prev);
                         this.mostrarAviso('✓ Impresora actualizada en el Monitor local.', false);

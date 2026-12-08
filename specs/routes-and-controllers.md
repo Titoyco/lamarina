@@ -930,3 +930,5 @@ Implementado de forma homogénea en todos los controladores de listado del siste
 | POST | `/api/impresora/propiedades` | Abre Propiedades (`/p`) o Preferencias (`/e`) nativas de Windows (`rundll32 printui.dll`) |
 | POST | `/api/prueba` | Envía prueba real al canal seleccionado (`fiscal`, `etiquetas`, `comandera`, `documentos`) |
 | GET/POST | `/api/logs`, `/api/logs/stream`, `/api/logs/clear` | Historial circular (500 eventos) y streaming SSE en tiempo real para la consola del Monitor |
+
+- **Validación previa de disponibilidad (`validarCanalParaImprimir` / `verificarCanalFiscalDisponible`):** antes de imprimir en cualquier canal, el Monitor verifica si el canal está en `modo_conexion = "ninguna"` (`Sin impresora`), si la impresora de Windows no existe o está `Offline`/con error, o si la IP no responde. En cualquiera de esos casos responde **HTTP `503 Service Unavailable`** con `{ exito: false, disponible: false, codigo: "SIN_IMPRESORA" | "IMPRESORA_NO_EXISTE" | "IMPRESORA_NO_DISPONIBLE", canal, mensaje }` y lo registra en la consola en vivo; `print-monitor-client.js` muestra el motivo exacto al usuario y ofrece fallback opcional a Windows.

@@ -452,9 +452,34 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func verificarCanalFiscalDisponible(overrideIP, comando string) (string, string, string) {
+	canal := obtenerCanal("fiscal")
+	if strings.TrimSpace(overrideIP) != "" {
+		canal.Habilitado = true
+		canal.ModoConexion = "ip"
+		canal.IP = strings.TrimSpace(overrideIP)
+	}
+	if !canal.Habilitado || canal.ModoConexion == "ninguna" || (canal.ModoConexion == "ip" && strings.TrimSpace(canal.IP) == "") {
+		msg := "No se puede imprimir en Controlador Fiscal (Hasar 2G): esta terminal está configurada 'Sin impresora' (no disponible / no configurada)."
+		registrarLog("fiscal", "alerta", comando, "Sin impresora", msg, "", 0)
+		return "", "SIN_IMPRESORA", msg
+	}
+	ip := obtenerIPHasarActiva(overrideIP)
+	if strings.TrimSpace(ip) == "" {
+		msg := "No se puede imprimir en Controlador Fiscal (Hasar 2G): no hay dirección IP configurada."
+		registrarLog("fiscal", "alerta", comando, "Sin IP", msg, "", 0)
+		return "", "SIN_IMPRESORA", msg
+	}
+	return ip, "", ""
+}
+
 func handleTest(w http.ResponseWriter, r *http.Request) {
 	t0 := time.Now()
-	ip := obtenerIPHasarActiva("")
+	ip, codErr, msgErr := verificarCanalFiscalDisponible("", "TEST HASAR")
+	if codErr != "" {
+		responderNoDisponible(w, "fiscal", codErr, msgErr)
+		return
+	}
 	destino := fmt.Sprintf("IP %s (Hasar 2G)", ip)
 	registrarLog("fiscal", "enviando", "TEST HASAR", destino, "Consultando estado del controlador fiscal...", "", 0)
 
@@ -508,7 +533,11 @@ func handleCancelar(w http.ResponseWriter, r *http.Request) {
 
 func handleProximoNumero(w http.ResponseWriter, r *http.Request) {
 	t0 := time.Now()
-	ip := obtenerIPHasarActiva("")
+	ip, codErr, msgErr := verificarCanalFiscalDisponible("", "PROXIMO NUMERO")
+	if codErr != "" {
+		responderNoDisponible(w, "fiscal", codErr, msgErr)
+		return
+	}
 	destino := fmt.Sprintf("IP %s (Hasar 2G)", ip)
 	cfg := obtenerConfigCopia()
 	pv := cfg.PuntoVentaNumero
@@ -591,7 +620,11 @@ func handleImprimir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ipDestino := obtenerIPHasarActiva(req.HasarIP)
+	ipDestino, codErr, msgErr := verificarCanalFiscalDisponible(req.HasarIP, "IMPRIMIR FISCAL")
+	if codErr != "" {
+		responderNoDisponible(w, "fiscal", codErr, msgErr)
+		return
+	}
 	accion := strings.ToLower(strings.TrimSpace(req.Accion))
 	if accion == "" {
 		accion = "factura"
@@ -650,15 +683,20 @@ func handleImprimir(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleCierreZ(w http.ResponseWriter, r *http.Request) {
-	ipDestino := obtenerIPHasarActiva("")
+	overrideIP := ""
 	if r.Method == http.MethodPost {
 		body, err := io.ReadAll(r.Body)
 		if err == nil && len(body) > 0 {
 			var req PayloadImpresion
 			if err := json.Unmarshal(body, &req); err == nil && req.HasarIP != "" {
-				ipDestino = req.HasarIP
+				overrideIP = req.HasarIP
 			}
 		}
+	}
+	ipDestino, codErr, msgErr := verificarCanalFiscalDisponible(overrideIP, "CIERRE Z")
+	if codErr != "" {
+		responderNoDisponible(w, "fiscal", codErr, msgErr)
+		return
 	}
 	cfg := obtenerConfigCopia()
 	resp, nroZ, err := ejecutarCierreZ(ipDestino)

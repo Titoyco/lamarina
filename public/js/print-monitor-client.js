@@ -88,6 +88,9 @@
                 if (!res.ok || data.exito === false) {
                     const err = new Error(data.mensaje || `Error HTTP ${res.status}`);
                     err.fromMonitor = true;
+                    err.codigo = data.codigo || null;
+                    err.disponible = data.disponible;
+                    err.status = res.status;
                     err.data = data;
                     throw err;
                 }
@@ -257,13 +260,14 @@
         } catch (err) {
             const cfg = getConfig();
             mostrarAviso('❌ ' + err.message, true);
-            if (err.connectionError && cfg.fallback_windows && !forzarMonitor) {
+            const esNoDisponible = err.connectionError || ['SIN_IMPRESORA', 'IMPRESORA_NO_DISPONIBLE', 'IMPRESORA_NO_EXISTE'].includes(err.codigo);
+            if (esNoDisponible && cfg.fallback_windows && !forzarMonitor) {
                 if (window.confirm(err.message + '\n\n¿Desea imprimir ahora usando el diálogo clásico de Windows?')) {
                     window.print();
                     return { modo: 'windows_fallback', exito: true };
                 }
             }
-            return { modo: 'monitor', exito: false, error: err.message };
+            return { modo: 'monitor', exito: false, codigo: err.codigo || 'ERROR', error: err.message };
         }
     }
 

@@ -112,11 +112,17 @@ func evaluarEstadoCanales(cfg Config, impresoras []ImpresoraWindows, probarRed b
 			Propiedades:      c.Propiedades,
 		}
 
-		if c.ModoConexion == "ip" {
+		if !c.Habilitado || c.ModoConexion == "ninguna" {
+			ec.ModoConexion = "ninguna"
+			ec.Habilitado = false
+			ec.DestinoTexto = "Sin impresora"
+			ec.Disponible = false
+			ec.EstadoTexto = "Sin impresora (No disponible)"
+		} else if c.ModoConexion == "ip" {
 			ec.DestinoTexto = fmt.Sprintf("IP %s:%d", c.IP, c.Puerto)
 			if strings.TrimSpace(c.IP) == "" {
 				ec.Disponible = false
-				ec.EstadoTexto = "Sin IP configurada"
+				ec.EstadoTexto = "Sin IP configurada (No disponible)"
 			} else if probarRed {
 				ok, txt := probarDisponibilidadIP(c.IP, c.Puerto)
 				ec.Disponible = ok
@@ -127,9 +133,11 @@ func evaluarEstadoCanales(cfg Config, impresoras []ImpresoraWindows, probarRed b
 			}
 		} else {
 			if strings.TrimSpace(c.ImpresoraWindows) == "" {
-				ec.DestinoTexto = "Sin impresora asignada"
+				ec.ModoConexion = "ninguna"
+				ec.Habilitado = false
+				ec.DestinoTexto = "Sin impresora"
 				ec.Disponible = false
-				ec.EstadoTexto = "Sin configurar"
+				ec.EstadoTexto = "Sin impresora (No disponible)"
 			} else {
 				ec.DestinoTexto = "Windows: " + c.ImpresoraWindows
 				if imp, found := mapaImp[strings.ToLower(strings.TrimSpace(c.ImpresoraWindows))]; found {
@@ -137,7 +145,7 @@ func evaluarEstadoCanales(cfg Config, impresoras []ImpresoraWindows, probarRed b
 					ec.EstadoTexto = imp.EstadoTexto
 				} else {
 					ec.Disponible = false
-					ec.EstadoTexto = "No encontrada en Windows"
+					ec.EstadoTexto = "No existe en Windows"
 				}
 			}
 		}
@@ -296,6 +304,76 @@ func handleAbrirPropiedadesWindows(w http.ResponseWriter, r *http.Request) {
 	responderJSON(w, http.StatusOK, map[string]interface{}{"exito": true, "mensaje": "Ventana de " + tipoDlg + " abierta en Windows."})
 }
 
+// validarCanalParaImprimir verifica en tiempo real si el canal está habilitado y su impresora/IP está disponible
+func validarCanalParaImprimir(canal CanalConfig, comando string) (string, string, string) {
+	nombreCanal := canal.Nombre
+	if nombreCanal == "" {
+		nombreCanal = canal.ID
+	}
+
+	if !canal.Habilitado || canal.ModoConexion == "" || canal.ModoConexion == "ninguna" {
+		msg := fmt.Sprintf("No se puede imprimir en '%s': esta terminal está configurada 'Sin impresora' (no disponible / no configurada).", nombreCanal)
+		registrarLog(canal.ID, "alerta", comando, "Sin impresora", msg, "", 0)
+		return "Sin impresora", "SIN_IMPRESORA", msg
+	}
+
+	if canal.ModoConexion == "ip" {
+		if strings.TrimSpace(canal.IP) == "" {
+			msg := fmt.Sprintf("No se puede imprimir en '%s': no tiene una dirección IP configurada.", nombreCanal)
+			registrarLog(canal.ID, "error", comando, "Sin IP", msg, "", 0)
+			return "Sin IP", "SIN_IMPRESORA", msg
+		}
+		destino := fmt.Sprintf("IP %s:%d", canal.IP, canal.Puerto)
+		ok, detalle := probarDisponibilidadIP(canal.IP, canal.Puerto)
+		if !ok {
+			msg := fmt.Sprintf("No se puede imprimir en '%s': la impresora en %s no está disponible (%s).", nombreCanal, destino, detalle)
+			registrarLog(canal.ID, "error", comando, destino, msg, "", 0)
+			return destino, "IMPRESORA_NO_DISPONIBLE", msg
+		}
+		return destino, "", ""
+	}
+
+	// Modo Windows
+	nombreWin := strings.TrimSpace(canal.ImpresoraWindows)
+	if nombreWin == "" {
+		msg := fmt.Sprintf("No se puede imprimir en '%s': no hay ninguna impresora de Windows seleccionada ('Sin impresora').", nombreCanal)
+		registrarLog(canal.ID, "alerta", comando, "Sin impresora", msg, "", 0)
+		return "Sin impresora", "SIN_IMPRESORA", msg
+	}
+	destino := "Windows: " + nombreWin
+	impresoras, err := listarImpresorasWindows(true)
+	if err == nil && len(impresoras) > 0 {
+		encontrada := false
+		for _, imp := range impresoras {
+			if strings.EqualFold(strings.TrimSpace(imp.Nombre), nombreWin) {
+				encontrada = true
+				if !imp.Disponible {
+					msg := fmt.Sprintf("No se puede imprimir en '%s': la impresora '%s' no está disponible (Estado: %s).", nombreCanal, nombreWin, imp.EstadoTexto)
+					registrarLog(canal.ID, "error", comando, destino, msg, "", 0)
+					return destino, "IMPRESORA_NO_DISPONIBLE", msg
+				}
+				break
+			}
+		}
+		if !encontrada {
+			msg := fmt.Sprintf("No se puede imprimir en '%s': la impresora '%s' no existe o fue eliminada de Windows.", nombreCanal, nombreWin)
+			registrarLog(canal.ID, "error", comando, destino, msg, "", 0)
+			return destino, "IMPRESORA_NO_EXISTE", msg
+		}
+	}
+	return destino, "", ""
+}
+
+func responderNoDisponible(w http.ResponseWriter, canalID, codigo, mensaje string) {
+	responderJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
+		"exito":      false,
+		"disponible": false,
+		"codigo":     codigo,
+		"canal":      canalID,
+		"mensaje":    mensaje,
+	})
+}
+
 func handleImprimirEtiqueta(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		responderJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"exito": false, "mensaje": "Use POST"})
@@ -314,15 +392,18 @@ func handleImprimirEtiqueta(w http.ResponseWriter, r *http.Request) {
 
 	canal := obtenerCanal("etiquetas")
 	if strings.TrimSpace(req.Impresora) != "" {
+		canal.Habilitado = true
 		canal.ModoConexion = "windows"
 		canal.ImpresoraWindows = strings.TrimSpace(req.Impresora)
 	}
 
-	trama, lang, totalCant := generarTramaZebra(canal, req)
-	destino := "Windows: " + canal.ImpresoraWindows
-	if canal.ModoConexion == "ip" {
-		destino = fmt.Sprintf("IP %s:%d", canal.IP, canal.Puerto)
+	destino, codErr, msgErr := validarCanalParaImprimir(canal, "ETIQUETA")
+	if codErr != "" {
+		responderNoDisponible(w, "etiquetas", codErr, msgErr)
+		return
 	}
+
+	trama, lang, totalCant := generarTramaZebra(canal, req)
 
 	cmdTitulo := fmt.Sprintf("ETIQUETA %s (x%d)", lang, totalCant)
 	registrarLog("etiquetas", "enviando", cmdTitulo, destino, fmt.Sprintf("Enviando %d etiqueta(s) en formato %s...", totalCant, lang), trama, 0)
@@ -369,14 +450,11 @@ func handleImprimirTicket(w http.ResponseWriter, r *http.Request) {
 
 	canal := obtenerCanal("comandera")
 	if strings.TrimSpace(req.Impresora) != "" {
+		canal.Habilitado = true
 		canal.ModoConexion = "windows"
 		canal.ImpresoraWindows = strings.TrimSpace(req.Impresora)
 	}
 	modoImp := strings.ToLower(propString(canal.Propiedades, "modo_impresion", "escpos"))
-	destino := "Windows: " + canal.ImpresoraWindows
-	if canal.ModoConexion == "ip" {
-		destino = fmt.Sprintf("IP %s:%d", canal.IP, canal.Puerto)
-	}
 
 	titulo := req.Titulo
 	if titulo == "" {
@@ -384,6 +462,12 @@ func handleImprimirTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Comprobante != "" {
 		titulo += " " + req.Comprobante
+	}
+
+	destino, codErr, msgErr := validarCanalParaImprimir(canal, titulo)
+	if codErr != "" {
+		responderNoDisponible(w, "comandera", codErr, msgErr)
+		return
 	}
 
 	// Si el canal está configurado en modo PDF silencioso y llegó HTML/URL (ideal para drivers gráficos de comanderas)
@@ -443,6 +527,7 @@ func handleImprimirDocumento(w http.ResponseWriter, r *http.Request) {
 
 	canal := obtenerCanal("documentos")
 	if strings.TrimSpace(req.Impresora) != "" {
+		canal.Habilitado = true
 		canal.ModoConexion = "windows"
 		canal.ImpresoraWindows = strings.TrimSpace(req.Impresora)
 	}
@@ -454,13 +539,15 @@ func handleImprimirDocumento(w http.ResponseWriter, r *http.Request) {
 		copias = 1
 	}
 
-	destino := "Windows: " + canal.ImpresoraWindows
-	if canal.ModoConexion == "ip" {
-		destino = fmt.Sprintf("IP %s:%d", canal.IP, canal.Puerto)
-	}
 	titulo := req.Titulo
 	if titulo == "" {
 		titulo = "DOCUMENTO A4/PAGARE"
+	}
+
+	destino, codErr, msgErr := validarCanalParaImprimir(canal, titulo)
+	if codErr != "" {
+		responderNoDisponible(w, "documentos", codErr, msgErr)
+		return
 	}
 
 	registrarLog("documentos", "enviando", titulo, destino, fmt.Sprintf("Generando PDF e imprimiendo %d copia(s) silenciosamente...", copias), fmt.Sprintf("Formato: %s | Tamaño HTML: %d bytes | URL: %s", req.Formato, len(req.HTML), req.URL), 0)
@@ -504,9 +591,10 @@ func handleAPIPrueba(w http.ResponseWriter, r *http.Request) {
 	case "etiquetas":
 		t0 := time.Now()
 		canal := obtenerCanal("etiquetas")
-		destino := "Windows: " + canal.ImpresoraWindows
-		if canal.ModoConexion == "ip" {
-			destino = fmt.Sprintf("IP %s:%d", canal.IP, canal.Puerto)
+		destino, codErr, msgErr := validarCanalParaImprimir(canal, "TEST ETIQUETA")
+		if codErr != "" {
+			responderNoDisponible(w, "etiquetas", codErr, msgErr)
+			return
 		}
 		trama, lang, _ := generarTramaZebra(canal, PayloadEtiquetas{
 			Items: []EtiquetaItem{{
@@ -536,9 +624,10 @@ func handleAPIPrueba(w http.ResponseWriter, r *http.Request) {
 	case "comandera":
 		t0 := time.Now()
 		canal := obtenerCanal("comandera")
-		destino := "Windows: " + canal.ImpresoraWindows
-		if canal.ModoConexion == "ip" {
-			destino = fmt.Sprintf("IP %s:%d", canal.IP, canal.Puerto)
+		destino, codErr, msgErr := validarCanalParaImprimir(canal, "TEST COMANDERA")
+		if codErr != "" {
+			responderNoDisponible(w, "comandera", codErr, msgErr)
+			return
 		}
 		datos := generarTramaEscPos(canal, PayloadTicket{
 			Empresa: "TIENDAS LA MARINA",
@@ -572,9 +661,10 @@ func handleAPIPrueba(w http.ResponseWriter, r *http.Request) {
 	case "documentos":
 		t0 := time.Now()
 		canal := obtenerCanal("documentos")
-		destino := "Windows: " + canal.ImpresoraWindows
-		if canal.ModoConexion == "ip" {
-			destino = fmt.Sprintf("IP %s:%d", canal.IP, canal.Puerto)
+		destino, codErr, msgErr := validarCanalParaImprimir(canal, "TEST DOCUMENTO")
+		if codErr != "" {
+			responderNoDisponible(w, "documentos", codErr, msgErr)
+			return
 		}
 		htmlPrueba := fmt.Sprintf(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><style>
 			@page { size: A5 landscape; margin: 10mm; }

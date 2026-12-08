@@ -75,3 +75,34 @@ func TestGenerarTramaEscPos(t *testing.T) {
 		t.Fatalf("faltan datos clave en trama ESC/POS")
 	}
 }
+
+func TestValidarCanalSinImpresora(t *testing.T) {
+	canalSin := CanalConfig{
+		ID:           "etiquetas",
+		Nombre:       "Etiquetas Zebra",
+		Habilitado:   false,
+		ModoConexion: "ninguna",
+	}
+	_, cod, msg := validarCanalParaImprimir(canalSin, "ETIQUETA")
+	if cod != "SIN_IMPRESORA" {
+		t.Fatalf("esperaba SIN_IMPRESORA, obtuvo %s (%s)", cod, msg)
+	}
+	if !strings.Contains(msg, "Sin impresora") {
+		t.Fatalf("mensaje esperado con 'Sin impresora', obtuvo: %s", msg)
+	}
+
+	canalInexistente := CanalConfig{
+		ID:               "etiquetas",
+		Nombre:           "Etiquetas Zebra",
+		Habilitado:       true,
+		ModoConexion:     "windows",
+		ImpresoraWindows: "IMPRESORA_QUE_NO_EXISTE_99999",
+	}
+	_, cod2, msg2 := validarCanalParaImprimir(canalInexistente, "ETIQUETA")
+	if cod2 != "IMPRESORA_NO_EXISTE" {
+		t.Fatalf("esperaba IMPRESORA_NO_EXISTE, obtuvo %s (%s)", cod2, msg2)
+	}
+	if !strings.Contains(msg2, "no existe") {
+		t.Fatalf("mensaje esperado con 'no existe', obtuvo: %s", msg2)
+	}
+}
