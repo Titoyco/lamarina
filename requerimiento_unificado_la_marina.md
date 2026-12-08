@@ -1,8 +1,8 @@
 # Documento de Requerimientos de Software: Plataforma Unificada "La Marina"
 
-**Versión:** 1.0  
-**Fecha:** 15 de Octubre de 2026  
-**Estado:** Propuesta de Especificación Funcional y Técnica para Unificación  
+**Versión:** 2.0 (Actualizada con implementación completa en producción)  
+**Fecha:** 08 de Diciembre de 2026  
+**Estado:** Implementado y Operativo en Producción (`app.tiendaslamarina.com.ar`)  
 **Sistemas de Origen:**
 1. `lamarina2` (Sistema legado PHP/MySQL - Trelew e Interior)
 2. Sistema de Tercero con base Microsoft Access (Ushuaia San Martín y Antártida)

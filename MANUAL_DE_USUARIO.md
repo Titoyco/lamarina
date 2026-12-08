@@ -23,13 +23,16 @@ Bienvenido al **Manual de Usuario Operativo de Tiendas La Marina**. Esta guía h
 
 ## Guía Rápida y Navegación General
 
-### 1. Acceso al Sistema
-1. Abra su navegador web (Google Chrome, Microsoft Edge o Mozilla Firefox).
+### 1. Acceso al Sistema e Instalación como Aplicación de Escritorio (PWA)
+1. Abra su navegador web (Google Chrome o Microsoft Edge).
 2. Ingrese a la dirección web del sistema:
    - **En local / mostrador de sucursal:** `http://localhost/laravel/creditos/public/login` (o la IP asignada a su servidor local).
    - **En servidor de producción:** `https://app.tiendaslamarina.com.ar/login`.
-3. Ingrese su **Nombre de Usuario o Correo Electrónico** y su **Contraseña**.
-4. Presione **Iniciar Sesión**. Por motivos de seguridad y auditoría, las contraseñas están fuertemente encriptadas y cada acción queda registrada con su usuario.
+3. Ingrese su **Nombre de Usuario o Correo Electrónico** y su **Contraseña** y presione **Iniciar Sesión**.
+4. **Instalar como App de Escritorio (Recomendado para cajas y puestos fijos):**
+   - En la barra de direcciones de Chrome o Edge haga clic en el ícono **«Instalar Tiendas La Marina»** (o menú `⋮` → *Guardar y compartir / Aplicaciones* → *Instalar página como aplicación*).
+   - El sistema se abrirá en su propia ventana de escritorio sin pestañas ni barras del navegador.
+   - **Sin ventanas emergentes externas:** todas las vistas previas de impresión (Facturas, Tickets, Pagarés, Recibos, Etiquetas, Cierre Z, Nota de Presentación) y las consultas rápidas desde el POS (**Estado de Cuenta** y **Presupuestos**) se abren dentro de un **Modal Integrado** en la misma ventana (cerrable con `ESC`).
 
 ### 2. Elementos de la Barra Superior de Navegación
 - **Logo Institucional (Inicio):** Al presionar el logo de La Marina regresa a la pantalla principal.
@@ -133,16 +136,15 @@ El módulo de Punto de Venta está optimizado para la velocidad en mostrador. Pe
 
 ---
 
-### Tarea 1.7: Asignar un Cliente Registrado (`F2`)
+### Tarea 1.7: Asignar un Cliente Registrado (`F2`) y Ver su Estado de Cuenta sin Salir del POS
 - **Paso a Paso:**
   1. Presione la tecla `F2` o haga clic en el botón `Buscar Cliente (F2)`.
-  2. Escriba el DNI, CUIT, Apellido o Nombre del cliente.
-  3. A medida que escribe aparecerán las coincidencias. Seleccione al cliente deseado con las flechas y presione `ENTER`.
-  4. En pantalla se cargarán:
-     - Nombre completo y DNI/CUIT.
-     - Estado crediticio: Semáforo verde *(Habilitado)*, amarillo *(Próximo al límite)* o rojo *(Bloqueado / En mora)*.
-     - Límite de crédito asignado y saldo disponible para compras.
-  5. **Para volver a Consumidor Final:** Si desea deseleccionar al cliente, haga clic en el enlace rojo `✕ Cambiar Cliente (F2)`.
+  2. Escriba el DNI, CUIT, Nro. de Cuenta, Apellido o Nombre del cliente.
+  3. A medida que escribe aparecerán las coincidencias con su semáforo crediticio (`✓ HABILITADO` / `⚠ NO HABILITADO`), disponible y aviso si tiene mora.
+     - **Consultar Estado de Cuenta antes o después de elegirlo:** haga clic en el botón azul **`📊 Estado Cta`** / **`📊 Estado de Cuenta`** (disponible tanto en los resultados del buscador, junto a la ficha seleccionada y dentro del modal de cobro). El Estado de Cuenta completo se abrirá en un **modal integrado** sobre el POS **sin perder ningún artículo cargado en el carrito**; presione `ESC` o `✕ Cerrar` para continuar facturando.
+  4. Seleccione al cliente deseado con las flechas y presione `ENTER` (o `Elegir ↵`).
+  5. En pantalla se cargarán su nombre, DNI/CUIT, estado crediticio, límite disponible, deuda en Cuenta Corriente y **Saldo a Favor (Dinero en Cuenta)**.
+  6. **Para volver a Consumidor Final:** haga clic en la `✕` junto a la ficha del cliente.
 
 ---
 
@@ -194,8 +196,6 @@ El módulo de Punto de Venta está optimizado para la velocidad en mostrador. Pe
      - **Efectivo, Tarjeta de Débito, Tarjeta de Crédito, Transferencia/QR o Dinero en Cuenta (`saldo_a_favor`):** cancela la deuda de Cuenta Corriente, registra ingreso en Caja (si corresponde) y emite un **Recibo oficial**.
      - **📄 Crédito Personal:** permite financiar el saldo de Cuenta Corriente en **1 a N cuotas** según el cupo del cliente. El sistema cancela la Cuenta Corriente, da de alta el **Crédito Personal + Cuotas + Pagaré imprimible** y emite el **Recibo oficial** **sin volver a facturar** (ya que las compras ya fueron facturadas originalmente).
   4. **Anulación segura:** si un Recibo de pago de Cuenta Corriente financiado con Crédito Personal se anula antes de registrar cobros sobre sus cuotas, el sistema elimina automáticamente el crédito generado y restituye la deuda en Cuenta Corriente. Si alguna cuota ya fue cobrada, bloquea la anulación solicitando anular esos pagos primero.
-
-- **Migración definitiva desde Access (`db.mdb`) para San Martín (Ushuaia):** Los administradores pueden generar los paquetes portables `san_martin_sync.json.gz` (productos, stock San Martín, clientes, cuentas corrientes, créditos, ventas y cobros Cta. Cte.) y `btf_devoluciones_2026.json.gz`, aplicarlos en Donweb de forma idempotente y ejecutar `app:descontar-antartida-de-san-martin` para descontar del stock de San Martín todo lo vendido y existente en Antártida desde el 03/12/2026.
 
 ---
 
@@ -329,12 +329,12 @@ Agrupa y permite auditar todos los comprobantes comerciales (Facturas A/B/C, Rem
 
 ---
 
-### Tarea 2.9: Reimprimir Comprobantes (Ticket y A4)
+### Tarea 2.9: Reimprimir Comprobantes (Ticket 80mm, Media A4 y Pagaré)
 - **Paso a Paso:**
-  - Desde el listado de ventas o desde la ficha de detalle, dispone de dos botones de impresión:
-    - **Ticket (80mm):** Abre la versión térmica para rollos de caja con formato compacto y código QR.
-    - **Hoja A4:** Abre la factura en tamaño carta/A4 con membrete, tabla discriminada de IVA y talón de firma.
-  - Presione `Ctrl + P` o haga clic en el botón verde superior `Imprimir` para enviar a la impresora.
+  - Desde el listado de **Comprobantes** o desde la ficha de detalle, dispone de botones de impresión directa (`1/2 A4`, `80mm`, `📋 Pagaré`):
+    - **Ticket (80mm):** Versión térmica para rollos de caja con formato compacto y código QR ARCA.
+    - **Media Hoja A4 (Solo Original) / Hoja A4:** Factura comercial con membrete, tabla discriminada de IVA y talón de firma.
+  - Al hacer clic, el comprobante se abre en el **Modal Universal de Impresión** dentro de la misma ventana (sin abrir pestañas externas) y respeta la configuración de su puesto (**Monitor Local** silencioso o **Windows**). Presione `ESC` o `✕ Cerrar` para volver.
 
 ---
 
@@ -419,12 +419,18 @@ Gestiona la base de clientes de la tienda, su ficha personal, líneas de crédit
 
 ---
 
-### Tarea 4.1: Buscar Clientes en el Directorio
+### Tarea 4.1: Buscar Clientes, Semáforo de Mora (`A Pagar Mes`) y Menú Rápido
 - **Ubicación:** Menú principal > **Clientes** (`/clientes`).
 - **Paso a Paso:**
-  1. En el campo de búsqueda escriba el DNI, CUIT, Apellido o Nombre del cliente.
-  2. Puede filtrar por estado crediticio: *Todos*, *Habilitados*, *En Mora* o *Suspendidos*.
-  3. La tabla listará los clientes con su saldo adeudado y su límite de crédito.
+  1. En el campo de búsqueda escriba el DNI, CUIT, Nro. de Cuenta, CBU, Apellido o Nombre del cliente (también encuentra firmas autorizadas).
+  2. Puede filtrar por Sucursal, Provincia, Localidad, Estado (`Normales` / `Suspendidos`), Estado CBU bancario o `Saldo > 0`.
+  3. **Columna `A Pagar (Mes)` con Semáforo de Mora:** muestra al instante cuánto debe abonar el cliente hoy (`Atrasado + Cuota del mes + Cta. Cte.`):
+     - **🟢 Verde (`✓ AL DÍA` / `✓ SIN VTO.`):** el cliente no registra mora.
+     - **🔴 Rojo (`⚠ CON MORA`):** el cliente posee cuotas vencidas de meses anteriores o intereses de mora (apoyando el cursor se ve el desglose *Atrasado · Este mes · Cta. Cte.*).
+  4. **Menú Contextual Resaltado:** al hacer clic en cualquier fila del cliente, se despliega su menú con las dos acciones más usadas destacadas arriba:
+     - **`📊 Estado de Cuenta`** (resaltado azul)
+     - **`💵 Cobrar Cuotas / Recibo`** (resaltado verde)
+     - Debajo figuran *+ Nuevo Crédito (Facturador)*, *Historial de Créditos*, *Ver Legajo Completo* y *Editar Cliente*.
 
 ---
 
@@ -490,6 +496,16 @@ Gestiona la base de clientes de la tienda, su ficha personal, líneas de crédit
 
 ---
 
+### Tarea 4.8: Consultar el Estado de Cuenta, Dinero en Cuenta y Cuotas Enviadas al Cobro
+- **Ubicación:** Menú de cliente > **`📊 Estado de Cuenta`** (`/clientes/{id}/estado-cuenta`).
+- **Qué muestra esta pantalla:**
+  1. **Cinta KPI Superior:** Deuda Total Consolidada (Cuotas + Cta. Cte.), **Lo Atrasado**, **Este Mes**, **Total a Pagar** y proyección de los **Próximos 3 Meses**.
+  2. **Panel de Cuenta Corriente y Dinero en Cuenta (`saldo_a_favor`):** permite ver la deuda abierta en Cuenta Corriente, cobrarla con cualquier medio (incluido **Crédito Personal** sin refacturar), y consultar el **Saldo a Favor / Dinero en Cuenta** generado por devoluciones o dobles cobros bancarios.
+  3. **Indicador `📤 Enviado al Cobro`:** si el cliente tiene cuotas incluidas en un envío bancario **confirmado** que todavía aguarda devolución del banco (BTF o Chubut), aparece una alerta superior celeste y la etiqueta **`📤 Enviado BTF/BCH YYYY-MM (C...)`** sobre cada crédito y cuota afectada (nunca se muestran borradores sin confirmar).
+  4. **Histórico de Envíos y Devoluciones Bancarias (Mes a Mes):** tabla cronológica con todos los débitos confirmados del cliente, resultado (`COBRADO`, `RECHAZADO` con código oficial, `DOBLE COBRO → A FAVOR`) y detalle de **mora post-corte bonificada** cuando corresponda.
+
+---
+
 ## Capítulo 5: Módulo Créditos Personales y Lotes de Presentación — [Créditos]
 
 Gestiona la cartera de financiación propia de la empresa, cobro de cuotas, cálculo de intereses y emisión de pagarés.
@@ -504,14 +520,12 @@ Gestiona la cartera de financiación propia de la empresa, cobro de cuotas, cál
 
 ---
 
-### Tarea 5.2: Cobrar una Cuota de Crédito en Mostrador
+### Tarea 5.2: Cobrar Cuotas de Crédito en Mostrador (y Anular un Pago)
 - **Paso a Paso:**
-  1. Ingrese a la ficha del crédito desde el listado o busque al cliente.
-  2. En la tabla de cuotas observará las cuotas del 1 al 4 con su vencimiento, valor base, intereses devengados y saldo.
-  3. Marque la casilla de la cuota que el cliente desea pagar.
-  4. Seleccione el medio de pago con el que abona (Efectivo, Débito, Transferencia).
-  5. Presione **Procesar Cobranza y Emitir Recibo**.
-  6. El sistema imputará el pago cancelando primero recargos e intereses y luego capital, emitiendo el **Recibo Oficial de Cobranza** para el cliente.
+  1. Desde el menú del cliente presione **`💵 Cobrar Cuotas / Recibo`** (o desde su Estado de Cuenta presione **`💵 Emitir Recibo de Cobranza`**).
+  2. Marque las cuotas a abonar (totales o entregas parciales) y seleccione el medio de pago: Efectivo, Tarjeta, Transferencia o **Dinero en Cuenta (`saldo_a_favor`)**.
+  3. Presione **Emitir Recibo de Cobranza**. El sistema descuenta el saldo, cancela automáticamente el crédito si no queda deuda pendiente y abre el **Recibo Oficial** en el modal de impresión.
+  4. **Anular un pago erróneo:** desde la ficha del crédito (`/creditos/{id}`), presione **`↩ Anular Pago`** en la cuota correspondiente e ingrese el motivo (reabre el crédito si estaba cancelado y deja novedad auditada).
 
 ---
 
@@ -526,9 +540,55 @@ Gestiona la cartera de financiación propia de la empresa, cobro de cuotas, cál
 ### Tarea 5.4: Gestionar Lotes y Presentaciones de Créditos
 - **Objetivo:** Controlar las presentaciones mensuales que agrupan los créditos para su rendición bancaria y seguimiento por lote.
 - **Paso a Paso:**
-  1. En la vista de Créditos, acceda a la pestaña **Lotes / Presentaciones**.
-  2. Verifique la presentación activa de la sucursal y la tasa de interés vigente normalizada (ej: 6% mensual).
-  3. Los nuevos créditos se vincularán automáticamente al lote activo hasta que el administrador cierre la presentación e inicie el ciclo siguiente.
+  1. Ingrese a **⚙️ Sistema → Presentaciones / Lotes** (`/sistema/presentaciones`).
+  2. Verifique la presentación activa de cada provincia (Chubut y Tierra del Fuego) y la tasa de interés y mora vigente.
+  3. Al cerrar un lote (corte mensual), el sistema aplica la mora únicamente a las cuotas impagas vencidas y abre el ciclo siguiente.
+
+---
+
+### Tarea 5.5: Transferir un Crédito a Otro Cliente
+- **Ubicación:** Ficha del Crédito (`/creditos/{id}`) > botón **`🔁 Transferir Cliente`**.
+- **Paso a Paso:**
+  1. Ingrese a la ficha del crédito que necesita reasignar.
+  2. Presione **`🔁 Transferir Cliente`**.
+  3. Busque al **Cliente Destino** por DNI, Nombre, CUIT o Nro. de Cuenta y selecciónelo.
+  4. Escriba el **Motivo de la transferencia** (obligatorio, mínimo 5 caracteres) y presione **`🔁 Confirmar Transferencia`**.
+- **Reglas de seguridad:**
+  - Si el crédito tiene cuotas actualmente enviadas en un lote bancario confirmado pendiente de devolución, el sistema bloquea la transferencia hasta conciliar esa devolución.
+  - Se registra automáticamente una novedad formal tanto en el legajo del cliente saliente como en el del cliente entrante.
+
+---
+
+### Tarea 5.6: Adelantar o Correr la Presentación de un Crédito (`-1` / `Al Mes Actual` / `+1`)
+- **Ubicación:** Ficha del Crédito (`/creditos/{id}`) > botón **`📅 Mover Pres. (-1 / +1)`**.
+- **Objetivo:** Ajustar en qué lote/mes vence la 1° cuota (y las siguientes) de un crédito abierto. Recuerde que el lote de cada cuota se calcula como `Lote Origen + N° Cuota`.
+- **Paso a Paso:**
+  1. En la ficha del crédito verifique el **Lote Origen** actual, el **Lote Activo** de la provincia y el `Lote #N` mostrado debajo de cada cuota.
+  2. Presione **`📅 Mover Pres. (-1 / +1)`** y elija la acción deseada:
+     - **`⏪ Adelantar (-1)`:** resta 1 presentación al lote origen (acerca todas las cuotas 1 mes; ideal si el cliente sacó hoy un crédito y quiere empezar a pagarlo este mismo mes).
+     - **`🎯 Al Mes Actual`:** fija directamente el lote origen en `Lote Activo - 1` para que la **Cuota 1** venza exactamente en el mes en curso.
+     - **`⏩ Correr (+1)`:** suma 1 presentación al lote origen (posterga todas las cuotas 1 mes sin afectar el lote activo de la provincia).
+  3. Opcionalmente ingrese un motivo; el cambio queda auditado en las novedades del cliente.
+
+---
+
+### Tarea 5.7: Envíos y Devoluciones Bancarias Oficiales (BTF Ushuaia y Banco del Chubut)
+- **Ubicación:** Menú principal > **Créditos** > **🏦 Envíos Bancarios** (`/bancos/envios`).
+- **Flujo Seguro en 3 Pasos (A prueba de fallas):**
+  1. **Paso 1 — Generar Borrador (Sin riesgo):**
+     - Seleccione el banco:
+       - **BTF (Ushuaia — Ente `148`):** agrupa todos los créditos/cuotas exigibles del cliente en **1 solo registro consolidado**, con **Fecha de Presentación** (puede ser distinta al día actual) y **Tope de Envío** opcional.
+       - **Banco del Chubut (BCH — CUIT `30-71699602-2`):** selecciona **créditos/cuotas individuales** mediante la **priorización estratégica de 10 niveles**, **Fecha de Presentación**, **3 fechas de vencimiento**, tope individual por cuota (predeterminado `$500.000`) y **Tope Total** (predeterminado `$160.000.000`).
+     - Presione **`📝 Generar Borrador`**. En estado *Borrador* **no se modifica ninguna cuota** ni se pisa ningún envío previo: puede revisar totales, consultar registros omitidos, descargar el archivo oficial (**BTF `.prn` 132 chars ANSI** o **BCH `.txt` 250 chars V2**), imprimir la **Nota de Presentación** o eliminar el borrador libremente.
+  2. **Paso 2 — Confirmar Envío al Banco:**
+     - Al presentar el archivo en el banco, presione **`📤 Confirmar Envío al Banco`**.
+     - El sistema **bloquea automáticamente** confirmar un segundo envío del mismo banco mientras el envío anterior todavía tenga registros pendientes de devolución.
+     - Recién al confirmar se congela la foto de intereses/saldos de cada cuota y aparece la etiqueta **`📤 Enviado al cobro`** en el **Estado de Cuenta** y en el **Detalle del Crédito**.
+  3. **Paso 3 — Importar Devolución Oficial (`OUTDBE-*`, `*.rendi` o CSV):**
+     - Suba el archivo devuelto por el banco en **Procesar Devolución** (el sistema detecta automáticamente el formato oficial **BTF `OUTDBE`** de 132 chars, **BCH `.rendi`** de 250 chars o **CSV**).
+     - **Bonificación automática de mora post-corte (cierre día 20):** si la devolución llega después del cierre del lote (cuando ya se sumó mora) y el débito vuelve **Cobrado (`099` / `ACE`)**, el sistema bonifica automáticamente esa mora posterior al envío dejando la cuota en **`$0,00`**. Si vuelve **Rechazado** (`006`, `R10`, `R08`, etc.), la mora se conserva intacta.
+     - **Doble cobro:** si el cliente ya había pagado en sucursal antes de llegar la devolución cobrada, el importe se acredita automáticamente en **Dinero en Cuenta (`saldo_a_favor`)**.
+     - **Limpieza puntual:** si necesitara quitar un registro erróneo puntual sin alterar pagos ya asentados en cuotas, use el botón **`🗑️`** en la fila del envío.
 
 ---
 
@@ -584,7 +644,7 @@ Control integral de mercaderías, costos, precios de venta al público, categor�
 ### Tarea 6.5: Imprimir Etiquetas con Código de Barras y Configurar el Monitor de Impresión Unificado
 - **Objetivo:** Imprimir etiquetas directamente en la **Zebra TLP 2844** o **Zebra GC420t** sin cambiar la impresora predeterminada de la PC (dejando Facturas y Pagarés en la **HP Láser / Epson**, Tickets en la **Comandera** y Fiscal en la **Hasar 2G**).
 - **Configuración inicial en la PC del mostrador:**
-  1. Inicie **`INICIAR_MONITOR.bat`** (o `LaMarina-PrintMonitor.exe`) en la carpeta `puente-impresion/`. Se abrirá la ventana **La Marina — Monitor de Impresión Unificado**.
+  1. Ingrese en el sistema a **⚙️ Sistema → 🖨️ Impresoras y Monitor Local** (`/sistema/impresion`) y haga clic en **`⬇️ Descargar Monitor PC (.zip)`** para bajar todos los archivos listos en un solo clic (`LaMarina-PrintMonitor.exe`, `INICIAR_MONITOR.bat`, `ABRIR_VENTANA_MONITOR.bat`, `config.json` y guía). Descomprima el ZIP en `C:\LaMarina-PrintMonitor\` y ejecute **`INICIAR_MONITOR.bat`**. Si cierra la ventana web del Monitor sin querer, puede reabrirla en cualquier momento con **`ABRIR_VENTANA_MONITOR.bat`** sin reiniciar el servicio.
   2. En cada uno de los 4 canales (**Fiscal Hasar 2G**, **Etiquetas Zebra**, **Comandera Térmica**, **Documentos / Pagarés**), el desplegable trae como primera opción predeterminada **`🚫 Sin impresora (No disponible en esta terminal)`**. Seleccione esa opción para los canales que no existan en esa PC, o elija **🌐 Por IP** / una **impresora instalada en Windows** (el listado muestra en vivo 🟢 *Disponible* / 🔴 *Offline*). Si la página intenta imprimir en un canal configurado como *Sin impresora* o con una impresora apagada/inexistente, el Monitor responde al instante informando que no está disponible.
   3. Presione **`⚙️ Ficha / Config`** para ajustar parámetros (en Zebra: lenguaje `EPL2` para TLP 2844/GC420t o `ZPL`, medida `50×23.5 mm`, densidad, offset) o abrir las **Propiedades / Preferencias nativas de Windows**, y verifique con **`🧪 Probar`**.
   4. En la parte inferior podrá monitorear en tiempo real todos los comandos recibidos y su estado (`✅ OK` / `❌ ERROR`).
@@ -717,11 +777,11 @@ Auditoría y control de los comprobantes emitidos por pagos de clientes sobre su
 
 ---
 
-### Tarea 9.2: Reimprimir un Recibo de Cobranza
+### Tarea 9.2: Reimprimir o Anular un Recibo de Cobranza
 - **Paso a Paso:**
   1. Busque el recibo por nombre de cliente o número.
-  2. Haga clic en **Imprimir Ticket** (para rollo de 80mm) o **Imprimir A4**.
-  3. Entregue la constancia al cliente si la extravió.
+  2. Haga clic en `🖨️` para abrir la vista de impresión dentro del **Modal Universal** (Ticket 80mm / A4) y entregar la constancia al cliente.
+  3. **Anular un Recibo:** desde el detalle del recibo (`/recibos/{id}`) presione **Anular Recibo**. El sistema revierte los pagos imputados en cuotas, restituye el **Dinero en Cuenta (`saldo_a_favor`)** si se utilizó como medio de pago, y si el recibo había financiado una Cuenta Corriente con **Crédito Personal** sin cuotas pagadas, anula también ese crédito y restituye el saldo de Cuenta Corriente.
 
 ---
 
@@ -779,29 +839,12 @@ Administración técnica de controladores fiscales, facturación digital ante la
 
 ---
 
-### Tarea 10.6: Envíos y Devoluciones Bancarias (BTF Ushuaia y Banco del Chubut)
-- **Ubicación:** Menú principal > **Créditos** > **🏦 Envíos Bancarios** (`/bancos/envios`).
-- **Flujo Seguro en 3 Pasos (A prueba de fallas):**
-  1. **Paso 1 — Generar Borrador (Sin riesgo):**
-     - Seleccione el banco (**BTF Ushuaia** o **Banco del Chubut**), período (`YYYY-MM`), **Fecha de Presentación** (puede ser distinta al día de hoy) y **Tope Total de Envío** (en BCH además cargue las **3 fechas de vencimiento** y el tope individual por cuota, predeterminado `$500.000`).
-     - Presione **📝 Generar Borrador**. Mientras esté en *Borrador*, **no modifica cuotas** ni pisa envíos anteriores: puede revisar el detalle, consultar registros omitidos, descargar el archivo oficial (**BTF `.prn` 132 chars** o **BCH `.txt` 250 chars**), imprimir la **Nota de Presentación** o eliminar el borrador libremente.
-  2. **Paso 2 — Confirmar Envío al Banco:**
-     - Cuando presente el archivo en el banco, presione **📤 Confirmar Envío al Banco**.
-     - El sistema bloquea automáticamente confirmar un segundo envío del mismo banco si el envío anterior aún tiene registros pendientes de devolución.
-     - Al confirmar, todas las cuotas incluidas pasan a mostrarse con el indicador **`📤 Enviado al cobro`** tanto en el **Estado de Cuenta del cliente** como en el **Detalle del Crédito**.
-  3. **Paso 3 — Importar Devolución Oficial (`OUTDBE` / `.rendi` / CSV):**
-     - Al recibir el archivo de devolución del banco (**`OUTDBE-*`** de BTF o **`*.rendi`** de BCH, o un CSV `DNI;MOTIVO`), súbalo en **Procesar Devolución**.
-     - **Bonificación automática de mora post-corte (día 20):** Si la devolución llega después de cerrar el lote mensual (cuando ya se sumó interés de mora) y el registro vuelve **Cobrado (`099` / `ACE`)**, el sistema bonifica automáticamente esa mora posterior al envío dejando la cuota saldada en `$0,00`. Si vuelve **Rechazado** (`006`, `R10`, `R08`, etc.), la mora se mantiene intacta.
-     - **Doble cobro:** Si el cliente ya había pagado en sucursal antes de llegar la devolución cobrada, el importe se acredita automáticamente en **Dinero en Cuenta (`saldo_a_favor`)**.
-
----
-
-### Tarea 10.7: Semáforo de Mora en Clientes, Transferir Crédito y Mover Presentación (-1 / +1)
-- **Listado de Clientes (`/clientes`):** La columna **`A Pagar (Mes)`** muestra el total exigible actual en **verde** (`✓ AL DÍA` / `✓ SIN VTO.`) si no tiene mora o en **rojo** (`⚠ CON MORA`) si registra cuotas vencidas o intereses. Al hacer clic en cualquier cliente, las dos acciones principales resaltadas arriba son **`📊 Estado de Cuenta`** y **`💵 Cobrar Cuotas / Recibo`**.
-- **Acceso rápido desde el POS (`/ventas/crear`):** Tanto en los resultados del buscador de clientes como en la tarjeta del cliente seleccionado (y dentro del modal de cobro) dispone del botón **`📊 Estado de Cuenta`** que abre el estado completo dentro de un **modal integrado** en la misma ventana sin perder la venta en curso ni abrir pestañas externas (ideal para instalar el sistema como **Aplicación de Escritorio** desde Chrome/Edge).
-- **Operaciones sobre un Crédito (`/creditos/{credito}`):**
-  1. **📅 Mover Presentación (`-1` / `Al Mes Actual` / `+1`):** Permite adelantar 1 lote (`-1`), llevar directamente la 1° cuota al mes en curso o correr 1 lote hacia adelante (`+1`) sin alterar el lote activo de la provincia.
-  2. **🔁 Transferir Cliente:** Permite buscar otro cliente titular y transferirle el crédito completo dejando novedad auditada en ambos legajos (bloqueado si posee cuotas pendientes en un envío bancario confirmado).
+### Tarea 10.6: Sincronización y Migración Quirúrgica de Datos (Solo Administradores)
+- **Propósito:** Herramientas de consola (`php artisan`) idempotentes para sincronizar datos entre sucursales sin afectar otras plazas:
+  - **Ushuaia San Martín (`db.mdb` → Donweb):** `app:export-san-martin-mdb` / `app:apply-san-martin-sync` (productos, stock `US`, clientes, cuentas corrientes, créditos, ventas y cobros Cta. Cte.) y `app:export-btf-devoluciones` / `app:import-btf-devoluciones`.
+  - **Regularización de stock San Martín / Antártida:** `app:descontar-antartida-de-san-martin` y `app:descontar-ventas-antartida`.
+  - **Chubut (`lamarina.zip` → Donweb):** `app:export-chubut-sync` / `app:apply-chubut-sync` (presentación activa `#107`, localidades, clientes con `estado_banco`, autorizados, créditos `T`/`I`/`RE`/`DE` con lote origen exacto, cuotas completas, recibos, novedades, devoluciones BCH 2026 y correlativos, sin tocar Ushuaia).
+- *Nota:* Para el uso diario de **Envíos y Devoluciones Bancarias (BTF / BCH)**, consulte la **Tarea 5.7** en el Capítulo 5.
 
 ---
 
@@ -839,6 +882,6 @@ Ajustes individuales de la cuenta del operador y ergonomía de trabajo.
 
 ---
 
-*Manual de Usuario de Tiendas La Marina — Versión 4.3.*  
-*Sistema de Gestión Comercial, Facturación Digital ARCA (WSFEv1), Control de Cajas y Cartera de Créditos.*
+*Manual de Usuario de Tiendas La Marina — Versión 5.0 (Diciembre 2026).*  
+*Sistema de Gestión Comercial (App de Escritorio PWA), Facturación Digital ARCA (WSFEv1), Monitor Unificado de Impresión, Control de Cajas, Cartera de Créditos y Débitos Bancarios Oficiales (BTF / BCH).*
 
