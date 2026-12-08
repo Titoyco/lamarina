@@ -12,7 +12,7 @@ class ApplySanMartinSyncCommand extends Command
 {
     protected $signature = 'app:apply-san-martin-sync
                             {file? : Ruta al archivo san_martin_sync.json.gz (por defecto storage/app/san_martin_sync.json.gz)}
-                            {--sections=all : Secciones a aplicar: all, o separadas por coma (productos,stock,clientes,creditos)}
+                            {--sections=all : Secciones a aplicar: all, o separadas por coma (productos,stock,clientes,creditos,ventas,pagos)}
                             {--dry-run : Simula la sincronización y muestra los cambios sin modificar la base de datos}';
 
     protected $description = 'Aplica un paquete .json.gz exportado desde db.mdb EXCLUSIVAMENTE para la sucursal Ushuaia - San Martín (US), sin tocar Antártida ni Trelew';
@@ -29,7 +29,7 @@ class ApplySanMartinSyncCommand extends Command
         $dryRun = (bool) $this->option('dry-run');
         $sectionsOpt = strtolower(trim((string) ($this->option('sections') ?: 'all')));
         $sections = $sectionsOpt === 'all'
-            ? ['productos', 'stock', 'clientes', 'creditos']
+            ? ['productos', 'stock', 'clientes', 'creditos', 'ventas', 'pagos']
             : array_map('trim', explode(',', $sectionsOpt));
 
         if (!file_exists($filePath)) {
@@ -91,6 +91,24 @@ class ApplySanMartinSyncCommand extends Command
                 $this->syncCreditosSanMartin(
                     $data['lotes_tdf'] ?? [],
                     $data['creditos'] ?? [],
+                    $data['clientes'] ?? [],
+                    $idSucursal,
+                    $dryRun
+                );
+            }
+
+            if (in_array('ventas', $sections, true) && !empty($data['ventas'])) {
+                $this->syncVentasSanMartin(
+                    $data['ventas'],
+                    $data['clientes'] ?? [],
+                    $idSucursal,
+                    $dryRun
+                );
+            }
+
+            if (in_array('pagos', $sections, true) && !empty($data['pagos_ctacte'])) {
+                $this->syncPagosCtaCteSanMartin(
+                    $data['pagos_ctacte'],
                     $data['clientes'] ?? [],
                     $idSucursal,
                     $dryRun
@@ -701,5 +719,374 @@ class ApplySanMartinSyncCommand extends Command
                 DB::table('cuotas')->insert($chunk);
             }
         });
+    }
+
+    protected function asegurarMapaPersonasClientes(array $clientesData): void
+    {
+        if (!empty($this->personaToClienteId)) {
+            return;
+        }
+        $byDni = [];
+        foreach (DB::table('clientes')->get(['id', 'dni', 'obs']) as $c) {
+            if ($c->obs && preg_match('/MDB IDPERSONA:\s*(\d+)/', $c->obs, $m)) {
+                $this->personaToClienteId[(int) $m[1]] = (int) $c->id;
+            }
+            if ($c->dni) {
+                $byDni[ltrim((string) $c->dni, '0') ?: '0'] = (int) $c->id;
+            }
+        }
+        foreach ($clientesData as $cl) {
+            $idp = (int) $cl['id_persona'];
+            if ($idp === 1574) {
+                continue;
+            }
+            $dniNorm = ltrim(preg_replace('/[^0-9]/', '', (string) ($cl['dni'] ?? '')), '0') ?: '0';
+            if (!isset($this->personaToClienteId[$idp]) && isset($byDni[$dniNorm])) {
+                $this->personaToClienteId[$idp] = $byDni[$dniNorm];
+            }
+        }
+    }
+
+    protected function mapearMedioPagoMdb(string $rawPago, bool $tieneCredito): string
+    {
+        if ($tieneCredito) {
+            return 'credito_personal';
+        }
+        $p = strtoupper(trim($rawPago));
+        if (str_contains($p, 'DEBITO') || str_contains($p, 'DÉBITO')) {
+            return 'tarjeta_debito';
+        }
+        if (str_contains($p, 'TARJETA')) {
+            return 'tarjeta_credito';
+        }
+        if (str_contains($p, 'MERCADO') || str_contains($p, 'QR') || str_contains($p, 'GO CUOTAS')) {
+            return 'mercado_pago';
+        }
+        if (str_contains($p, 'TRANSFER')) {
+            return 'transferencia';
+        }
+        if (str_contains($p, 'CTA')) {
+            return 'cuenta_corriente';
+        }
+        if (str_contains($p, 'CREDITO') || str_contains($p, 'CREDIMUNDO')) {
+            return 'credito_personal';
+        }
+        return 'efectivo';
+    }
+
+    protected function syncVentasSanMartin(array $ventas, array $clientesData, int $idSucursal, bool $dryRun): void
+    {
+        $this->info("\n--- 5/6 VENTAS Y DETALLES RECIENTES DE SAN MARTÍN (id_sucursal = {$idSucursal}) ---");
+        $this->asegurarMapaPersonasClientes($clientesData);
+        $now = now()->toDateTimeString();
+
+        $existingOps = DB::table('ventas')
+            ->whereNotNull('id_operacion')
+            ->pluck('id', 'id_operacion')
+            ->toArray();
+
+        $clientesInfo = DB::table('clientes')
+            ->get(['id', 'nombre', 'dni', 'cuit'])
+            ->keyBy('id');
+
+        $productosMap = DB::table('productos')->pluck('id', 'codigo')->toArray();
+        $mediosMap = DB::table('medios_pago')->pluck('id', 'codigo')->toArray();
+
+        $creditosMap = DB::table('creditos')
+            ->where('id_sucursal', $idSucursal)
+            ->get(['id', 'credito', 'cantidad_cuotas', 'valor_cuota_ref'])
+            ->keyBy('credito');
+
+        $idUsuario = (int) (DB::table('users')->orderBy('id')->value('id') ?: 1);
+
+        $nuevas = 0;
+        $yaExistentes = 0;
+        $itemsNuevos = 0;
+        $maxNcomp = 0;
+
+        $run = function () use (
+            $ventas,
+            $idSucursal,
+            $idUsuario,
+            $existingOps,
+            $clientesInfo,
+            $productosMap,
+            $mediosMap,
+            $creditosMap,
+            $dryRun,
+            $now,
+            &$nuevas,
+            &$yaExistentes,
+            &$itemsNuevos,
+            &$maxNcomp
+        ) {
+            foreach ($ventas as $v) {
+                $idOp = (int) $v['op'];
+                if (isset($existingOps[$idOp])) {
+                    $yaExistentes++;
+                    continue;
+                }
+
+                $pv = max(1, (int) ($v['pv'] ?? 1));
+                $ncomp = max(1, (int) ($v['ncomp'] ?? 1));
+                if ($ncomp > $maxNcomp) {
+                    $maxNcomp = $ncomp;
+                }
+                $comprobante = sprintf('%04d-%08d', $pv, $ncomp);
+                $fechaHora = (string) ($v['fecha'] ?: $now);
+
+                $idPers = (int) ($v['pers'] ?? 0);
+                $idCliente = ($idPers > 1) ? ($this->personaToClienteId[$idPers] ?? null) : null;
+                $cliRow = $idCliente ? $clientesInfo->get($idCliente) : null;
+                $clienteNombre = $cliRow ? $cliRow->nombre : 'CONSUMIDOR FINAL';
+                $clienteDoc = $cliRow ? ($cliRow->dni ?: $cliRow->cuit) : null;
+
+                $credRow = $creditosMap->get((string) $idOp);
+                $medioPago = $this->mapearMedioPagoMdb((string) ($v['fp'] ?? ''), $credRow !== null);
+                $idMedioPago = $mediosMap[$medioPago] ?? ($mediosMap['transferencia'] ?? null);
+
+                $rawComp = strtoupper((string) ($v['comp'] ?? ''));
+                if (str_contains($rawComp, 'FACTURA A')) {
+                    $tipoComp = 'FACTURA_A';
+                } elseif (str_contains($rawComp, 'FACTURA C')) {
+                    $tipoComp = 'FACTURA_C';
+                } elseif (str_contains($rawComp, 'CREDITO')) {
+                    $tipoComp = 'NOTA_CREDITO';
+                } elseif (str_contains($rawComp, 'REMITO')) {
+                    $tipoComp = 'REMITO';
+                } elseif (str_contains($rawComp, 'PRESUPUESTO')) {
+                    $tipoComp = 'PRESUPUESTO';
+                } elseif (str_contains($rawComp, 'TICKET')) {
+                    $tipoComp = 'TICKET_B';
+                } else {
+                    $tipoComp = 'FACTURA_B';
+                }
+
+                $rawEstado = strtoupper((string) ($v['est'] ?? ''));
+                $estado = (str_contains($rawEstado, 'ANULAD') || str_contains($rawEstado, 'CANCEL')) ? 'anulada' : 'completada';
+
+                $bruto = round((float) ($v['bruto'] ?? 0), 2);
+                $desc = round((float) ($v['desc'] ?? 0), 2);
+                $total = round((float) ($v['total'] ?? 0), 2);
+                $recargo = max(0.0, round($total - ($bruto - $desc), 2));
+
+                $nuevas++;
+                $itemsLista = $v['items'] ?? [];
+                $itemsNuevos += count($itemsLista);
+
+                if ($dryRun) {
+                    continue;
+                }
+
+                $ventaId = (int) DB::table('ventas')->insertGetId([
+                    'id_operacion'        => $idOp,
+                    'id_sucursal'         => $idSucursal,
+                    'id_usuario'          => $idUsuario,
+                    'id_cliente'          => $idCliente,
+                    'cliente_nombre'      => mb_substr((string) $clienteNombre, 0, 190),
+                    'cliente_documento'   => $clienteDoc ? mb_substr((string) $clienteDoc, 0, 50) : null,
+                    'punto_venta'         => $pv,
+                    'numero_factura'      => $ncomp,
+                    'comprobante'         => $comprobante,
+                    'tipo_comprobante'    => $tipoComp,
+                    'fecha'               => $fechaHora,
+                    'medio_pago'          => $medioPago,
+                    'id_medio_pago'       => $idMedioPago,
+                    'subtotal'            => $bruto,
+                    'recargo'             => $recargo,
+                    'descuento'           => $desc,
+                    'total'               => $total,
+                    'id_credito'          => $credRow?->id,
+                    'cuotas_credito'      => $credRow?->cantidad_cuotas,
+                    'valor_cuota_credito' => $credRow?->valor_cuota_ref,
+                    'estado'              => $estado,
+                    'observaciones'       => "MDB ID_OPERACION: {$idOp}",
+                    'created_at'          => $fechaHora,
+                    'updated_at'          => $fechaHora,
+                ]);
+
+                if (!empty($itemsLista)) {
+                    $batchItems = [];
+                    foreach ($itemsLista as $it) {
+                        $code = trim((string) ($it['cod'] ?? ''));
+                        $idProd = $code !== '' ? ($productosMap[$code] ?? null) : null;
+                        $descIt = trim((string) ($it['desc'] ?? ''));
+                        if ($descIt === '') {
+                            $descIt = $idProd ? 'Artículo de venta' : "Producto #{$code}";
+                        }
+                        $cant = max(0.01, (float) ($it['cant'] ?? 1));
+                        $pu = (float) ($it['pu'] ?? 0);
+                        $descM = (float) ($it['d'] ?? 0);
+                        $sub = (float) ($it['sub'] ?? 0);
+                        $brutoIt = round($cant * $pu, 2);
+                        $descPct = ($descM > 0 && $brutoIt > 0) ? min(100.0, round(($descM / $brutoIt) * 100, 2)) : 0.0;
+                        if ($sub <= 0.0 && $descM == 0.0 && $pu > 0) {
+                            $sub = $brutoIt;
+                        } elseif ($descM > 0) {
+                            $sub = max(0.0, round($brutoIt - $descM, 2));
+                        }
+
+                        $batchItems[] = [
+                            'id_venta'             => $ventaId,
+                            'id_producto'          => $idProd,
+                            'codigo_producto'      => $code !== '' ? mb_substr($code, 0, 50) : null,
+                            'descripcion'          => mb_substr($descIt, 0, 255),
+                            'cantidad'             => $cant,
+                            'precio_unitario'      => $pu,
+                            'descuento_porcentaje' => $descPct,
+                            'descuento'            => $descM,
+                            'subtotal'             => $sub,
+                            'descuenta_stock'      => 0,
+                            'created_at'           => $now,
+                            'updated_at'           => $now,
+                        ];
+                    }
+                    DB::table('venta_items')->insert($batchItems);
+                }
+            }
+
+            if (!$dryRun && $maxNcomp > 0) {
+                DB::table('sucursales')
+                    ->where('id', $idSucursal)
+                    ->where('ultimo_comprobante', '<', $maxNcomp)
+                    ->update(['ultimo_comprobante' => $maxNcomp]);
+            }
+        };
+
+        if ($dryRun) {
+            $run();
+        } else {
+            DB::transaction($run);
+        }
+
+        $this->info("✓ Ventas San Martín (ID {$idSucursal}): {$nuevas} nuevas ({$itemsNuevos} renglones), {$yaExistentes} ya existentes.");
+    }
+
+    protected function syncPagosCtaCteSanMartin(array $pagos, array $clientesData, int $idSucursal, bool $dryRun): void
+    {
+        $this->info("\n--- 6/6 COBROS DE CUENTA CORRIENTE / RECIBOS DE SAN MARTÍN (id_sucursal = {$idSucursal}) ---");
+        $this->asegurarMapaPersonasClientes($clientesData);
+        $now = now()->toDateTimeString();
+
+        // Detectar cobros ya migrados por marcador en observaciones (idempotencia estricta)
+        $opsMigradas = [];
+        foreach (DB::table('recibos')->where('id_sucursal', $idSucursal)->where('observaciones', 'like', '%MDB COBRO_CTACTE OP #%')->pluck('observaciones') as $obs) {
+            if (preg_match('/MDB COBRO_CTACTE OP #(\d+)/', (string) $obs, $m)) {
+                $opsMigradas[(int) $m[1]] = true;
+            }
+        }
+
+        $numerosUsados = DB::table('recibos')
+            ->where('id_sucursal', $idSucursal)
+            ->pluck('numero_recibo')
+            ->flip()
+            ->toArray();
+        $maxNumRecibo = (int) (DB::table('recibos')->where('id_sucursal', $idSucursal)->max('numero_recibo') ?: 0);
+
+        $mediosMap = DB::table('medios_pago')->pluck('id', 'codigo')->toArray();
+        $idUsuario = (int) (DB::table('users')->orderBy('id')->value('id') ?: 1);
+
+        $nuevos = 0;
+        $yaExistentes = 0;
+        $omitidos = 0;
+
+        $run = function () use (
+            $pagos,
+            $idSucursal,
+            $idUsuario,
+            $opsMigradas,
+            &$numerosUsados,
+            &$maxNumRecibo,
+            $mediosMap,
+            $dryRun,
+            $now,
+            &$nuevos,
+            &$yaExistentes,
+            &$omitidos
+        ) {
+            foreach ($pagos as $pg) {
+                $op = (int) $pg['op'];
+                if (isset($opsMigradas[$op])) {
+                    $yaExistentes++;
+                    continue;
+                }
+                $idPers = (int) ($pg['pers'] ?? 0);
+                if ($idPers === 1574) {
+                    $omitidos++;
+                    continue;
+                }
+                $idCliente = $this->personaToClienteId[$idPers] ?? null;
+                if (!$idCliente || $idCliente <= 0) {
+                    $omitidos++;
+                    continue;
+                }
+
+                $imp = round((float) ($pg['imp'] ?? 0), 2);
+                if ($imp <= 0) {
+                    $omitidos++;
+                    continue;
+                }
+
+                $medio = $this->mapearMedioPagoMdb((string) ($pg['fp'] ?? 'EFECTIVO'), false);
+                $idMedio = $mediosMap[$medio] ?? ($mediosMap['efectivo'] ?? null);
+                $fecha = (string) ($pg['fecha'] ?: $now);
+                $anulado = str_contains(strtoupper((string) ($pg['est'] ?? '')), 'ANULAD');
+
+                $nroRecibo = (int) ($pg['ncomp'] ?? 0);
+                if ($nroRecibo <= 0 || isset($numerosUsados[$nroRecibo])) {
+                    $maxNumRecibo++;
+                    while (isset($numerosUsados[$maxNumRecibo])) {
+                        $maxNumRecibo++;
+                    }
+                    $nroRecibo = $maxNumRecibo;
+                }
+                $numerosUsados[$nroRecibo] = true;
+                if ($nroRecibo > $maxNumRecibo) {
+                    $maxNumRecibo = $nroRecibo;
+                }
+
+                $nuevos++;
+                if ($dryRun) {
+                    continue;
+                }
+
+                $reciboId = (int) DB::table('recibos')->insertGetId([
+                    'id_sucursal'            => $idSucursal,
+                    'id_cliente'             => $idCliente,
+                    'id_user'                => $idUsuario,
+                    'numero_recibo'          => $nroRecibo,
+                    'fecha'                  => $fecha,
+                    'importe_total'          => $imp,
+                    'saldo_a_favor_generado' => 0.00,
+                    'medio_pago'             => $medio,
+                    'id_medio_pago'          => $idMedio,
+                    'observaciones'          => "Cobro Cuenta Corriente (Migrado Access) | MDB COBRO_CTACTE OP #{$op}",
+                    'anulado'                => $anulado ? 1 : 0,
+                    'created_at'             => $fecha,
+                    'updated_at'             => $fecha,
+                ]);
+
+                DB::table('recibo_detalles')->insert([
+                    'id_recibo'      => $reciboId,
+                    'id_credito'     => null,
+                    'id_cuota'       => null,
+                    'num_cuota'      => null,
+                    'concepto'       => "Cobro Cuenta Corriente (Recibo X Access #{$pg['ncomp']})",
+                    'importe'        => $imp,
+                    'saldo_anterior' => $imp,
+                    'saldo_nuevo'    => 0.00,
+                    'created_at'     => $fecha,
+                    'updated_at'     => $fecha,
+                ]);
+            }
+        };
+
+        if ($dryRun) {
+            $run();
+        } else {
+            DB::transaction($run);
+        }
+
+        $this->info("✓ Cobros Cta. Cte. / Recibos San Martín (ID {$idSucursal}): {$nuevos} nuevos, {$yaExistentes} ya existentes" . ($omitidos > 0 ? ", {$omitidos} omitidos sin cliente válido" : '') . '.');
     }
 }

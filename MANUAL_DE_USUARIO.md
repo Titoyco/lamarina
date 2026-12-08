@@ -195,6 +195,8 @@ El módulo de Punto de Venta está optimizado para la velocidad en mostrador. Pe
      - **📄 Crédito Personal:** permite financiar el saldo de Cuenta Corriente en **1 a N cuotas** según el cupo del cliente. El sistema cancela la Cuenta Corriente, da de alta el **Crédito Personal + Cuotas + Pagaré imprimible** y emite el **Recibo oficial** **sin volver a facturar** (ya que las compras ya fueron facturadas originalmente).
   4. **Anulación segura:** si un Recibo de pago de Cuenta Corriente financiado con Crédito Personal se anula antes de registrar cobros sobre sus cuotas, el sistema elimina automáticamente el crédito generado y restituye la deuda en Cuenta Corriente. Si alguna cuota ya fue cobrada, bloquea la anulación solicitando anular esos pagos primero.
 
+- **Migración definitiva desde Access (`db.mdb`) para San Martín (Ushuaia):** Los administradores pueden generar los paquetes portables `san_martin_sync.json.gz` (productos, stock San Martín, clientes, cuentas corrientes, créditos, ventas y cobros Cta. Cte.) y `btf_devoluciones_2026.json.gz` y aplicarlos en Donweb de forma idempotente sin afectar Antártida ni Trelew.
+
 ---
 
 ### Tarea 1.11: Emisión Fiscal, CAE de ARCA e Impresión

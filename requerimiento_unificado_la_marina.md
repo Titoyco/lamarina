@@ -511,8 +511,8 @@ Dado que la base de datos de Access ya se encuentra disponible localmente en el 
    - **Desde Access (`PERSONAS`):** Se migran los 2.439 clientes asignándoles su `nro_cuenta = LEGAJO`, `cuit_cuil = Cuit`, límite y saldos.
    - **Desde Trelew (`lamarina2.clientes`):** Se migran los clientes de Trelew e Interior con su `DNI`, `CBU`, `tipo_haber` y `sucursal` correspondiente.
    - **Desduplicación:** Si un cliente existe en ambas plazas (coincidencia de DNI / CUIT), se consolida en un único legajo multi-sucursal preservando su CBU de Chubut y su Nro. de Cuenta de Ushuaia.
-4. **Paso 4: Migración de Deudas Vivas y Cuentas Corrientes:**
-   - Migración de créditos abiertos y cuotas con saldo pendiente tanto de `MOVIMIENTO_CREDITOS` (Access) como de `lamarina2.cuotas` para que el primer día de operación el saldo exigible sea exacto al centavo.
+4. **Paso 4: Migración de Deudas Vivas, Ventas, Pagos y Cuentas Corrientes (Corte Definitivo San Martín):**
+   - Migración idempotente vía paquetes `.json.gz` (`app:export-san-martin-mdb` / `app:apply-san-martin-sync` y `app:export-btf-devoluciones` / `app:import-btf-devoluciones`) cubriendo productos/stock San Martín (`US`), clientes + saldos de Cuenta Corriente, créditos y cuotas activas, ventas recientes con ítems, cobros de Cta. Cte. (`recibos`) y devoluciones BTF 2026, sin tocar otras sucursales.
 
 ---
 

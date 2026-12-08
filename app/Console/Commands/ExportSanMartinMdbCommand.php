@@ -11,9 +11,11 @@ class ExportSanMartinMdbCommand extends Command
     protected $signature = 'app:export-san-martin-mdb
                             {--path= : Ruta al archivo db.mdb (por defecto base_path/db.mdb)}
                             {--password=namuncura230874 : Clave de acceso de la base Access db.mdb}
+                            {--ventas-desde=2026-11-01 : Fecha mínima (YYYY-MM-DD) para exportar ventas e ítems nuevos}
+                            {--pagos-desde=2026-01-01 : Fecha mínima (YYYY-MM-DD) para exportar cobros de Cuenta Corriente (RECIBO X)}
                             {--output= : Ruta de salida del archivo .json.gz (por defecto storage/app/san_martin_sync.json.gz)}';
 
-    protected $description = 'Exporta catálogo de productos, stock de San Martín, clientes y créditos personales desde Access db.mdb a un paquete portable .json.gz para aplicar en local o Donweb';
+    protected $description = 'Exporta catálogo de productos, stock de San Martín, clientes, créditos, ventas recientes y cobros Cta. Cte. desde Access db.mdb a un paquete portable .json.gz para aplicar en local o Donweb';
 
     protected ?COM $conn = null;
 
@@ -46,11 +48,16 @@ class ExportSanMartinMdbCommand extends Command
         try {
             $this->connectMdb($dbPath, $password);
 
+            $ventasDesde = (string) ($this->option('ventas-desde') ?: '2026-11-01');
+            $pagosDesde = (string) ($this->option('pagos-desde') ?: '2026-01-01');
+
             $categorias = $this->exportCategorias();
             $subcategorias = $this->exportSubcategorias();
             $productos = $this->exportProductos();
             $clientes = $this->exportClientes();
             [$lotesTdf, $creditos] = $this->exportCreditosYLotes();
+            $ventas = $this->exportVentas($ventasDesde);
+            $pagosCtaCte = $this->exportPagosCtaCte($pagosDesde);
 
             $payload = [
                 'meta' => [
@@ -59,6 +66,8 @@ class ExportSanMartinMdbCommand extends Command
                     'source_mtime'    => date('Y-m-d H:i:s', filemtime($dbPath)),
                     'sucursal_codigo' => 'US',
                     'sucursal_nombre' => 'Ushuaia - San Martín',
+                    'ventas_desde'    => $ventasDesde,
+                    'pagos_desde'     => $pagosDesde,
                     'counts'          => [
                         'categorias'    => count($categorias),
                         'subcategorias' => count($subcategorias),
@@ -66,6 +75,8 @@ class ExportSanMartinMdbCommand extends Command
                         'clientes'      => count($clientes),
                         'lotes_tdf'     => count($lotesTdf),
                         'creditos'      => count($creditos),
+                        'ventas'        => count($ventas),
+                        'pagos_ctacte'  => count($pagosCtaCte),
                     ],
                 ],
                 'categorias'    => $categorias,
@@ -74,6 +85,8 @@ class ExportSanMartinMdbCommand extends Command
                 'clientes'      => $clientes,
                 'lotes_tdf'     => $lotesTdf,
                 'creditos'      => $creditos,
+                'ventas'        => $ventas,
+                'pagos_ctacte'  => $pagosCtaCte,
             ];
 
             $dir = dirname($outputPath);
@@ -106,6 +119,8 @@ class ExportSanMartinMdbCommand extends Command
                     ['Clientes', count($clientes)],
                     ['Lotes TDF', count($lotesTdf)],
                     ['Créditos Personales', count($creditos)],
+                    ["Ventas + Ítems (>= {$ventasDesde})", count($ventas)],
+                    ["Cobros Cta. Cte. / Recibos (>= {$pagosDesde})", count($pagosCtaCte)],
                 ]
             );
 
@@ -430,6 +445,121 @@ class ExportSanMartinMdbCommand extends Command
         $rs->Close();
 
         return [$lotesTdf, $creditos];
+    }
+
+    protected function exportVentas(string $desde): array
+    {
+        $this->info("6/7 Leyendo ventas y detalles recientes (MOVIMIENTO + MOVIMIENTO_DETALLE >= {$desde})...");
+        $sql = "SELECT id_operacion, Comprobante, sucursal, ncomprobante, fecha, hora,
+                       idcliente, bruto, descuento, impuesto, totalneto, formadepago, estado
+                FROM [MOVIMIENTO]
+                WHERE Operacion = 'VENTA' AND fecha >= #{$desde}#
+                ORDER BY id_operacion ASC";
+
+        $rs = $this->conn->Execute($sql);
+        $ventasByOp = [];
+        while (!$rs->EOF) {
+            $idOp = (int) $rs->Fields('id_operacion')->Value;
+            $rawPv = (string) ($rs->Fields('sucursal')->Value ?? '');
+            $pv = (int) preg_replace('/[^0-9]/', '', $rawPv) ?: 1;
+            $rawNcomp = (string) ($rs->Fields('ncomprobante')->Value ?? '');
+            $ncomp = (int) preg_replace('/[^0-9]/', '', $rawNcomp) ?: 1;
+
+            $ventasByOp[$idOp] = [
+                'op'       => $idOp,
+                'comp'     => $this->cleanUtf8($rs->Fields('Comprobante')->Value ?? ''),
+                'pv'       => $pv,
+                'ncomp'    => $ncomp,
+                'fecha'    => $this->parseDateTime($rs->Fields('fecha')->Value, $rs->Fields('hora')->Value),
+                'pers'     => (int) ($rs->Fields('idcliente')->Value ?? 0),
+                'bruto'    => round((float) ($rs->Fields('bruto')->Value ?? 0), 2),
+                'desc'     => round((float) ($rs->Fields('descuento')->Value ?? 0), 2),
+                'total'    => round((float) ($rs->Fields('totalneto')->Value ?? 0), 2),
+                'fp'       => $this->cleanUtf8($rs->Fields('formadepago')->Value ?? ''),
+                'est'      => $this->cleanUtf8($rs->Fields('estado')->Value ?? ''),
+                'items'    => [],
+            ];
+            $rs->MoveNext();
+        }
+        $rs->Close();
+
+        if (!empty($ventasByOp)) {
+            $sqlDet = "SELECT md.id_operacion, md.idproducto, md.descripcion, md.cantidad, md.precio_unitario, md.descuento, md.totalproducto
+                       FROM [MOVIMIENTO_DETALLE] md
+                       INNER JOIN [MOVIMIENTO] m ON md.id_operacion = m.id_operacion
+                       WHERE m.Operacion = 'VENTA' AND m.fecha >= #{$desde}#
+                       ORDER BY md.id_operacion ASC";
+            $rsDet = $this->conn->Execute($sqlDet);
+            while (!$rsDet->EOF) {
+                $idOp = (int) $rsDet->Fields('id_operacion')->Value;
+                if (isset($ventasByOp[$idOp])) {
+                    $ventasByOp[$idOp]['items'][] = [
+                        'cod'   => $this->cleanUtf8($rsDet->Fields('idproducto')->Value ?? ''),
+                        'desc'  => $this->cleanUtf8($rsDet->Fields('descripcion')->Value ?? ''),
+                        'cant'  => round((float) ($rsDet->Fields('cantidad')->Value ?? 1), 2),
+                        'pu'    => round((float) ($rsDet->Fields('precio_unitario')->Value ?? 0), 2),
+                        'd'     => round((float) ($rsDet->Fields('descuento')->Value ?? 0), 2),
+                        'sub'   => round((float) ($rsDet->Fields('totalproducto')->Value ?? 0), 2),
+                    ];
+                }
+                $rsDet->MoveNext();
+            }
+            $rsDet->Close();
+        }
+
+        return array_values($ventasByOp);
+    }
+
+    protected function exportPagosCtaCte(string $desde): array
+    {
+        $this->info("7/7 Leyendo cobros de Cuenta Corriente / Recibos (COBRO CTACTE >= {$desde})...");
+        $sql = "SELECT id_operacion, Comprobante, sucursal, ncomprobante, fecha, hora,
+                       idcliente, totalneto, formadepago, estado
+                FROM [MOVIMIENTO]
+                WHERE Operacion = 'COBRO CTACTE' AND fecha >= #{$desde}#
+                ORDER BY id_operacion ASC";
+
+        $rs = $this->conn->Execute($sql);
+        $pagos = [];
+        while (!$rs->EOF) {
+            $idOp = (int) $rs->Fields('id_operacion')->Value;
+            $rawNcomp = (string) ($rs->Fields('ncomprobante')->Value ?? '');
+            $ncomp = (int) preg_replace('/[^0-9]/', '', $rawNcomp);
+            $imp = round((float) ($rs->Fields('totalneto')->Value ?? 0), 2);
+            if ($imp <= 0) {
+                $rs->MoveNext();
+                continue;
+            }
+            $pagos[] = [
+                'op'    => $idOp,
+                'ncomp' => $ncomp,
+                'fecha' => $this->parseDateTime($rs->Fields('fecha')->Value, $rs->Fields('hora')->Value),
+                'pers'  => (int) ($rs->Fields('idcliente')->Value ?? 0),
+                'imp'   => $imp,
+                'fp'    => $this->cleanUtf8($rs->Fields('formadepago')->Value ?? 'EFECTIVO'),
+                'est'   => $this->cleanUtf8($rs->Fields('estado')->Value ?? 'PAGADO'),
+            ];
+            $rs->MoveNext();
+        }
+        $rs->Close();
+
+        return $pagos;
+    }
+
+    protected function parseDateTime(mixed $rawDate, mixed $rawTime): string
+    {
+        $fecha = $this->parseDate($rawDate) ?: now()->toDateString();
+        $hora = '00:00:00';
+        if (!empty($rawTime)) {
+            if (is_object($rawTime)) {
+                $rawTime = (string) $rawTime;
+            }
+            $rawTime = trim((string) $rawTime);
+            if (preg_match('/(\d{1,2}):(\d{2})(?::(\d{2}))?/', $rawTime, $m)) {
+                $hora = sprintf('%02d:%02d:%02d', (int) $m[1], (int) $m[2], isset($m[3]) ? (int) $m[3] : 0);
+            }
+        }
+        return "{$fecha} {$hora}";
     }
 
     protected function parseDate(mixed $rawDate): ?string

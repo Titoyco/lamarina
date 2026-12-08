@@ -879,7 +879,9 @@ Implementado de forma homogénea en todos los controladores de listado del siste
 
 - **Regla Doble Cobro → Dinero en Cuenta:** al imputar `cobrado` sobre cuotas cuyo `saldo_actual <= 0` (ya cobradas en sucursal), `DebitoBancarioService::imputarDevolucionItem()` acredita el importe en `clientes.saldo_a_favor` (`resultado = 'doble_cobro_favor'`) y registra novedad en el legajo.
 - **Cobro con Dinero en Cuenta:** `ReciboController::store()` / `anular()` y `ClienteController::cobrarCuentaCorriente()` soportan `medio_pago = 'saldo_a_favor'` con bloqueo pesimista `lockForUpdate()` y restitución automática al anular el recibo.
-- **Comandos Artisan portables:** `app:export-btf-devoluciones` y `app:import-btf-devoluciones` (importación idempotente de devoluciones BTF 2026 desde `db.mdb`).
+- **Comandos Artisan portables:**
+  - `app:export-san-martin-mdb` (`--ventas-desde=2026-11-01`, `--pagos-desde=2026-01-01`) y `app:apply-san-martin-sync` (`--sections=all` → `productos,stock,clientes,creditos,ventas,pagos`, `--dry-run`): migración quirúrgica idempotente exclusiva para **Ushuaia - San Martín (`US`)** sin afectar Antártida (`UA`), Trelew (`TW`) ni Interior (`IN`). Incluye catálogo/stock San Martín, clientes con saldo exacto de Cuenta Corriente y adicionales, lotes TDF + créditos y cuotas, ventas recientes con `venta_items` vinculadas por `id_operacion`, y cobros de Cuenta Corriente (`COBRO CTACTE` → `recibos` + `recibo_detalles`) sin alterar `clientes.saldo`.
+  - `app:export-btf-devoluciones` y `app:import-btf-devoluciones` (importación idempotente de devoluciones BTF 2026 desde `db.mdb`).
 
 ---
 
