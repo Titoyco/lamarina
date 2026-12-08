@@ -882,6 +882,7 @@ Implementado de forma homogénea en todos los controladores de listado del siste
 - **Comandos Artisan portables:**
   - `app:export-san-martin-mdb` (`--ventas-desde=2026-11-01`, `--pagos-desde=2026-01-01`) y `app:apply-san-martin-sync` (`--sections=all` → `productos,stock,clientes,creditos,ventas,pagos`, `--dry-run`): migración quirúrgica idempotente exclusiva para **Ushuaia - San Martín (`US`)** sin afectar Antártida (`UA`), Trelew (`TW`) ni Interior (`IN`). Incluye catálogo/stock San Martín, clientes con saldo exacto de Cuenta Corriente y adicionales, lotes TDF + créditos y cuotas, ventas recientes con `venta_items` vinculadas por `id_operacion`, y cobros de Cuenta Corriente (`COBRO CTACTE` → `recibos` + `recibo_detalles`) sin alterar `clientes.saldo`.
   - `app:export-btf-devoluciones` y `app:import-btf-devoluciones` (importación idempotente de devoluciones BTF 2026 desde `db.mdb`).
+  - `app:descontar-antartida-de-san-martin` (`--desde=2026-12-03`, `--dry-run`, `--csv=...`, `--force`, `--permitir-negativo`): calcula por cada producto con `controla_stock = 1` el total consumido desde San Martín (`StockActual(UA) + Vendido(UA >= desde) - DevueltoNC(UA >= desde)`), lo descuenta exclusivamente de `productos_stock` de **San Martín (`US`)** (topeado en 0 salvo `--permitir-negativo`), registra auditoría `traslado_salida` (`US → UA`, comprobante `SYNC-UA-TO-US-YYYYMMDD`) en `productos_movimientos` y bloquea re-ejecuciones accidentales sin `--force`.
 
 ---
 
