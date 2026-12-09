@@ -335,60 +335,72 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 			// Descripción compacta (1 o 2 líneas) dejando siempre margen seguro antes del gap inferior
 			sb.WriteString(fmt.Sprintf("A%d,%d,0,2,1,1,N,\"%s\"\r\n", x0, y0+48, l1))
 			barY := y0 + 66
-			barH := 58
+			barH := 72
 			if l2 != "" {
-				sb.WriteString(fmt.Sprintf("A%d,%d,0,1,1,1,N,\"%s\"\r\n", x0, y0+64, l2))
-				barY = y0 + 78
-				barH = 50
+				sb.WriteString(fmt.Sprintf("A%d,%d,0,1,1,1,N,\"%s\"\r\n", x0, y0+63, l2))
+				barY = y0 + 75
+				barH = 64
 			}
-			// Garantizar que barras + texto humano queden al menos 20 dots por encima del límite qAltoDots
-			maxBarH := qAltoDots - (barY + 34)
-			if maxBarH < 38 {
-				maxBarH = 38
+			// Garantizar que barras + texto humano queden al menos 22 dots por encima del límite qAltoDots (cero etiquetas en blanco)
+			maxBarH := qAltoDots - (barY + 28)
+			if maxBarH < 42 {
+				maxBarH = 42
 			}
 			if barH > maxBarH {
 				barH = maxBarH
 			}
 
+			centerX := (x0 + xRight) / 2
+			anchoMaxBarra := anchoDots - 24 // permite aprovechar todo el ancho del sticker (~47mm) dejando zona muda a ambos lados
+
 			if tipoBarcode == "CODE39" {
-				// Code 39 clásico (*CODIGO*) — compatible 100% con lectores láser viejos y nuevos
+				// Code 39 clásico (*CODIGO*) — prioriza barras gruesas (2:4 = doble grosor) para máxima legibilidad en lectores viejos
 				narrow := 2
 				wide := 4
-				if estimarAnchoCode39Dots(codigoBarra, narrow, wide) > (anchoUtil - 16) {
+				if estimarAnchoCode39Dots(codigoBarra, narrow, wide) > anchoMaxBarra {
 					narrow = 1
-					wide = 3 // relación 3:1 óptima para lectores láser antiguos
+					wide = 3 // relación 3:1 óptima si el código es muy largo (>12 caracteres)
 				}
-				if estimarAnchoCode39Dots(codigoBarra, narrow, wide) > (anchoUtil - 8) {
+				if estimarAnchoCode39Dots(codigoBarra, narrow, wide) > anchoMaxBarra {
 					narrow = 1
 					wide = 2
 				}
 				barAncho := estimarAnchoCode39Dots(codigoBarra, narrow, wide)
-				barX := x0 + (anchoUtil-barAncho)/2
-				if barX < x0 {
-					barX = x0
+				barX := centerX - barAncho/2
+				if barX < 12+offsetX {
+					barX = 12 + offsetX
+				}
+				if barX < 0 {
+					barX = 0
 				}
 				// '3' = Code 39 estándar (EPL2 agrega los * start/stop automáticamente en las barras), 'N' sin texto nativo
 				sb.WriteString(fmt.Sprintf("B%d,%d,0,3,%d,%d,%d,N,\"%s\"\r\n", barX, barY, narrow, wide, barH, codigoBarra))
-				// Texto legible centrado con asteriscos a los lados (* 097000000959 *)
+				// Texto legible centrado con asteriscos a los lados (* 097000000959 *) en Font 3 más nítida
 				textoPie := "* " + codigoBarra + " *"
-				pieW := len(textoPie) * 12 // Font 2 = 10+2 = 12 dots/char
-				pieX := x0 + (anchoUtil-pieW)/2
+				pieFont := 3
+				piePitch := 14 // Font 3 = 12+2 dots/char
+				if len(textoPie)*piePitch > anchoUtil {
+					pieFont = 2
+					piePitch = 12
+				}
+				pieW := len(textoPie) * piePitch
+				pieX := centerX - pieW/2
 				if pieX < x0 {
 					pieX = x0
 				}
-				sb.WriteString(fmt.Sprintf("A%d,%d,0,2,1,1,N,\"%s\"\r\n", pieX, barY+barH+4, textoPie))
+				sb.WriteString(fmt.Sprintf("A%d,%d,0,%d,1,1,N,\"%s\"\r\n", pieX, barY+barH+4, pieFont, textoPie))
 			} else {
 				// Code 128 auto centrado
 				narrow := 3
-				if estimarAnchoCode128Dots(codigoBarra, 3) > anchoUtil {
+				if estimarAnchoCode128Dots(codigoBarra, 3) > anchoMaxBarra {
 					narrow = 2
 				}
-				if estimarAnchoCode128Dots(codigoBarra, narrow) > anchoUtil {
+				if estimarAnchoCode128Dots(codigoBarra, narrow) > anchoMaxBarra {
 					narrow = 1
 				}
 				wide := narrow * 2
 				barAncho := estimarAnchoCode128Dots(codigoBarra, narrow)
-				barX := x0 + (anchoUtil-barAncho)/2
+				barX := centerX - barAncho/2
 				if barX < x0 {
 					barX = x0
 				}
@@ -432,35 +444,41 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 			// Descripción
 			sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,18,17^FD%s^FS\r\n", x0, y0+48, l1))
 			barY := y0 + 66
-			barH := 58
+			barH := 72
 			if l2 != "" {
-				sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,16,15^FD%s^FS\r\n", x0, y0+64, l2))
-				barY = y0 + 78
-				barH = 50
+				sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,16,15^FD%s^FS\r\n", x0, y0+63, l2))
+				barY = y0 + 75
+				barH = 64
 			}
-			maxBarH := qAltoDots - (barY + 34)
-			if maxBarH < 38 {
-				maxBarH = 38
+			maxBarH := qAltoDots - (barY + 28)
+			if maxBarH < 42 {
+				maxBarH = 42
 			}
 			if barH > maxBarH {
 				barH = maxBarH
 			}
 
+			centerX := (x0 + xRight) / 2
+			anchoMaxBarra := anchoDots - 24
+
 			if tipoBarcode == "CODE39" {
 				modW := 2
 				ratio := 2
-				if estimarAnchoCode39Dots(codigoBarra, 2, 4) > (anchoUtil - 16) {
+				if estimarAnchoCode39Dots(codigoBarra, 2, 4) > anchoMaxBarra {
 					modW = 1
 					ratio = 3
 				}
 				barAncho := estimarAnchoCode39Dots(codigoBarra, modW, modW*ratio)
-				barX := x0 + (anchoUtil-barAncho)/2
-				if barX < x0 {
-					barX = x0
+				barX := centerX - barAncho/2
+				if barX < 12+offsetX {
+					barX = 12 + offsetX
+				}
+				if barX < 0 {
+					barX = 0
 				}
 				sb.WriteString(fmt.Sprintf("^BY%d,%d,%d\r\n", modW, ratio, barH))
 				sb.WriteString(fmt.Sprintf("^FO%d,%d^B3N,N,%d,N,N^FD%s^FS\r\n", barX, barY, barH, codigoBarra))
-				sb.WriteString(fmt.Sprintf("^FO%d,%d^FB%d,1,0,C^A0N,18,18^FD* %s *^FS\r\n", x0, barY+barH+4, anchoUtil, codigoBarra))
+				sb.WriteString(fmt.Sprintf("^FO%d,%d^FB%d,1,0,C^A0N,20,20^FD* %s *^FS\r\n", x0, barY+barH+4, anchoUtil, codigoBarra))
 			} else {
 				modW := 3
 				if estimarAnchoCode128Dots(codigoBarra, 3) > anchoUtil {
