@@ -40,12 +40,14 @@ type DatosCliente struct {
 }
 
 type ItemFactura struct {
-	ID          string  `json:"id,omitempty"`
-	Codigo      string  `json:"codigo,omitempty"`
-	Descripcion string  `json:"descripcion"`
-	Cantidad    float64 `json:"cantidad"`
-	PrecioUnit  float64 `json:"precio_unitario"`
-	AlicuotaIVA float64 `json:"alicuota_iva"`
+	ID             string  `json:"id,omitempty"`
+	Codigo         string  `json:"codigo,omitempty"`
+	Descripcion    string  `json:"descripcion"`
+	Cantidad       float64 `json:"cantidad"`
+	PrecioUnit     float64 `json:"precio_unitario"`
+	PrecioOriginal float64 `json:"precio_original,omitempty"`
+	Bonificado100  bool    `json:"bonificado_100,omitempty"`
+	AlicuotaIVA    float64 `json:"alicuota_iva"`
 }
 
 type PagoFactura struct {
@@ -399,18 +401,23 @@ func ejecutarFacturacionXML(ip string, req PayloadImpresion) (string, []string, 
 	respuestas = append(respuestas, r2)
 	time.Sleep(300 * time.Millisecond)
 
-	// 3. Imprimir Ítems (omite ítems bonificados al 100% con precio <= 0 para no cobrarlos ni provocar error fiscal)
-	itemsImpresos := 0
+	// 3. Imprimir Ítems (incluye ítems bonificados al 100% con PrecioUnitario=0.00; si el firmware
+	//    Hasar rechazara 0.00, intenta imprimirlo como texto fiscal sin cancelar la factura)
+	itemsPositivosImpresos := 0
 	for idx, it := range req.Items {
-		if it.Cantidad <= 0 || it.PrecioUnit <= 0.0001 {
-			registrarLog("fiscal", "info", fmt.Sprintf("Hasar 3.%d: Ítem bonificado 100%% omitido", idx+1), destino,
-				fmt.Sprintf("Se omitió '%s' (precio neto $0.00) para mantener total fiscal exacto.", limpiarTexto(it.Descripcion, 40)), "", 0)
+		if it.Cantidad <= 0 {
 			continue
+		}
+
+		esBonifCero := it.Bonificado100 || it.PrecioUnit <= 0.0001
+		precioVal := it.PrecioUnit
+		if esBonifCero {
+			precioVal = 0.0
 		}
 
 		desc := limpiarTexto(it.Descripcion, 40)
 		cant := fmt.Sprintf("%.2f", it.Cantidad)
-		precio := formatearPrecioHasar(it.PrecioUnit)
+		precio := formatearPrecioHasar(precioVal)
 		alicuota := fmt.Sprintf("%.2f", it.AlicuotaIVA)
 		condicion := "Gravado"
 		if it.AlicuotaIVA == 0.0 {
@@ -444,15 +451,35 @@ func ejecutarFacturacionXML(ip string, req PayloadImpresion) (string, []string, 
 
 		rItem, err := ejecutarPasoFiscal(ip, fmt.Sprintf("Hasar 3.%d: ImprimirItem (%s)", idx+1, desc), xmlItem)
 		if err != nil {
+			if esBonifCero {
+				// Resguardo: si el firmware rechazara PrecioUnitario=0.00, intentar dejar constancia por TextoFiscal sin abortar la venta
+				textoBonif := limpiarTexto(fmt.Sprintf("%sx %s $0.00", strings.TrimRight(strings.TrimRight(cant, "0"), "."), desc), 40)
+				xmlTxt := fmt.Sprintf(`<ImprimirTextoFiscal>
+	<Atributos></Atributos>
+	<Texto>%s</Texto>
+	<ModoDisplay>DisplayNo</ModoDisplay>
+</ImprimirTextoFiscal>`, textoBonif)
+				rTxt, errTxt := ejecutarPasoFiscal(ip, fmt.Sprintf("Hasar 3.%db: TextoFiscal Bonif 100%% (%s)", idx+1, desc), xmlTxt)
+				if errTxt == nil {
+					respuestas = append(respuestas, rTxt)
+				} else {
+					registrarLog("fiscal", "alerta", fmt.Sprintf("Hasar 3.%d: Bonif 100%% omitido tras rechazo", idx+1), destino,
+						fmt.Sprintf("La Hasar no permitió imprimir '%s' en $0.00; se continúa con el cierre del comprobante.", desc), "", 0)
+				}
+				time.Sleep(150 * time.Millisecond)
+				continue
+			}
 			_, _ = enviarXMLHasar(ip, "<Cancelar></Cancelar>")
 			return "", respuestas, err
 		}
 		respuestas = append(respuestas, rItem)
-		itemsImpresos++
+		if !esBonifCero {
+			itemsPositivosImpresos++
+		}
 		time.Sleep(200 * time.Millisecond)
 	}
 
-	if itemsImpresos == 0 {
+	if itemsPositivosImpresos == 0 {
 		_, _ = enviarXMLHasar(ip, "<Cancelar></Cancelar>")
 		return "", respuestas, fmt.Errorf("el comprobante no tiene ítems con importe mayor a $0.00 para fiscalizar en Hasar")
 	}

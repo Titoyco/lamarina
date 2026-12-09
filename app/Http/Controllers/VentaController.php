@@ -3822,8 +3822,10 @@ class VentaController extends Controller
             ];
         } else {
             // Tomar el subtotal neto de cada renglón (ya contempla 2x1 / 100% / descuentos por ítem).
-            // Se omiten ítems bonificados al 100% (subtotal <= 0) para que la Hasar no los cobre ni rechace PrecioUnitario=0.
+            // Los ítems bonificados al 100% (neto <= 0) se conservan con precio_unitario = 0.00 para que queden
+            // impresos en el ticket fiscal de la Hasar sin sumar al total; los positivos se prorratean exactamente a $venta->total.
             $candidatos = [];
+            $bonificadosCero = [];
             $sumaNetos = 0.0;
 
             foreach ($venta->items as $idx => $it) {
@@ -3835,11 +3837,27 @@ class VentaController extends Controller
                     ? round((float) $it->subtotal, 2)
                     : max(0.0, round($bruto - $descMonto, 2));
 
+                $descTxt = trim((string) $it->descripcion);
+                $codItem = (string) ($it->producto?->codigo_barra ?? $it->producto?->codigo ?? ('VAR' . ($idx + 1)));
+
                 if ($neto <= 0.001) {
+                    $sufijoBonif = ' (BONIF 100%)';
+                    if (mb_strlen($descTxt) + mb_strlen($sufijoBonif) <= 40) {
+                        $descTxt .= $sufijoBonif;
+                    }
+                    $bonificadosCero[] = [
+                        'id'              => (string) ($it->id_producto ?? ($idx + 1)),
+                        'codigo'          => $codItem,
+                        'descripcion'     => $descTxt,
+                        'cantidad'        => $cant,
+                        'precio_unitario' => 0.0,
+                        'precio_original' => round((float) $it->precio_unitario, 2),
+                        'bonificado_100'  => true,
+                        'alicuota_iva'    => $alicuotaIva,
+                    ];
                     continue;
                 }
 
-                $descTxt = trim((string) $it->descripcion);
                 if ($descPorc > 0 && $descPorc < 100) {
                     $sufijo = sprintf(' (-%g%%)', round($descPorc, 1));
                     if (mb_strlen($descTxt) + mb_strlen($sufijo) <= 40) {
@@ -3849,7 +3867,7 @@ class VentaController extends Controller
 
                 $candidatos[] = [
                     'id'          => (string) ($it->id_producto ?? ($idx + 1)),
-                    'codigo'      => (string) ($it->producto?->codigo_barra ?? $it->producto?->codigo ?? ('VAR' . ($idx + 1))),
+                    'codigo'      => $codItem,
                     'descripcion' => $descTxt,
                     'cantidad'    => $cant,
                     'neto'        => $neto,
@@ -3898,6 +3916,11 @@ class VentaController extends Controller
                         'precio_unitario' => $unitExact,
                         'alicuota_iva'    => $alicuotaIva,
                     ];
+                }
+
+                // Adjuntar los ítems bonificados al 100% en $0.00 para que figuren en el ticket fiscal
+                foreach ($bonificadosCero as $bItem) {
+                    $items[] = $bItem;
                 }
             } elseif ($totalObjetivo > 0) {
                 $items[] = [

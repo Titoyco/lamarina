@@ -53,7 +53,7 @@ func TestEjecutarFacturacionXMLNotaCreditoYBonificado100(t *testing.T) {
 
 	host := strings.TrimPrefix(srv.URL, "http://")
 
-	// Caso 1: Factura B con 1 ítem de $75000 y 1 ítem bonificado 100% ($0)
+	// Caso 1: Factura B con 1 ítem de $75000 y 1 ítem bonificado 100% ($0) -> ambos deben imprimirse, el 2º con 0.00
 	comandos = nil
 	nro, _, err := ejecutarFacturacionXML(host, PayloadImpresion{
 		Accion:          "factura",
@@ -61,7 +61,7 @@ func TestEjecutarFacturacionXMLNotaCreditoYBonificado100(t *testing.T) {
 		Cliente:         DatosCliente{Nombre: "CONSUMIDOR FINAL", NumeroDocumento: "0"},
 		Items: []ItemFactura{
 			{Descripcion: "ZAPATILLA STADIO FUTSAL", Cantidad: 1, PrecioUnit: 75000, AlicuotaIVA: 0},
-			{Descripcion: "JOGGING BONIF 100%", Cantidad: 1, PrecioUnit: 0, AlicuotaIVA: 0},
+			{Descripcion: "JOGGING NINO (BONIF 100%)", Cantidad: 1, PrecioUnit: 0, Bonificado100: true, AlicuotaIVA: 0},
 		},
 		Pagos: []PagoFactura{{Descripcion: "Efectivo", Monto: 75000, CodigoForma: "Efectivo"}},
 	})
@@ -71,20 +71,17 @@ func TestEjecutarFacturacionXMLNotaCreditoYBonificado100(t *testing.T) {
 	if nro != "102887" {
 		t.Fatalf("nro = %q, want 102887", nro)
 	}
-	itemCount := 0
+	found75k, foundZero := false, false
 	for _, c := range comandos {
-		if strings.Contains(c, "<ImprimirItem>") {
-			itemCount++
-			if !strings.Contains(c, "<PrecioUnitario>75000.00</PrecioUnitario>") {
-				t.Errorf("Unexpected item XML: %s", c)
-			}
+		if strings.Contains(c, "<ImprimirItem>") && strings.Contains(c, "<PrecioUnitario>75000.00</PrecioUnitario>") {
+			found75k = true
 		}
-		if strings.Contains(c, "JOGGING") {
-			t.Errorf("Bonified 100%% item should not be sent to Hasar: %s", c)
+		if strings.Contains(c, "<ImprimirItem>") && strings.Contains(c, "JOGGING NINO") && strings.Contains(c, "<PrecioUnitario>0.00</PrecioUnitario>") {
+			foundZero = true
 		}
 	}
-	if itemCount != 1 {
-		t.Errorf("Expected 1 ImprimirItem, got %d", itemCount)
+	if !found75k || !foundZero {
+		t.Errorf("Expected both $75000 item and $0.00 bonified item (found75k=%v, foundZero=%v)", found75k, foundZero)
 	}
 
 	// Caso 2: Nota de Crédito B a través de handleImprimir con accion="nota_credito"

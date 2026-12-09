@@ -181,11 +181,13 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 
 	anchoDots := int(math.Round(anchoMM * dotsPorMM))
 	altoDots := int(math.Round(altoMM * dotsPorMM))
-	// Resguardo anti-etiqueta-blanca: en EPL2, si Q iguala o excede el largo real del sticker (ej. 25mm),
-	// el cabezal se pasa del sensor de gap y salta 1 etiqueta en blanco entre cada impresión.
-	// Restar ~1.5mm (12 dots) cuando alto >= 24mm asegura detección exacta del gap en cada copia.
+	// Resguardo estricto anti-etiqueta-blanca: en EPL2, si Q se acerca al largo físico del sticker (25mm = 200 dots),
+	// el avance de cabezal + margen físico se pasa del sensor de gap y salta 1 etiqueta en blanco entre cada copia.
+	// Tope máximo Q=178 dots (~22.2mm) para etiquetas estándar de 23-25.5mm para garantizar detección del gap SIEMPRE.
 	qAltoDots := altoDots
-	if altoMM >= 24.0 && qAltoDots > 184 {
+	if altoMM >= 22.5 && altoMM <= 26.0 && qAltoDots > 178 {
+		qAltoDots = 178
+	} else if altoMM > 26.0 {
 		qAltoDots -= 12
 	}
 	gapDots := int(math.Round(gapMM * dotsPorMM))
@@ -332,19 +334,19 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 				sb.WriteString(fmt.Sprintf("A%d,%d,0,%d,%d,%d,N,\"%s\"\r\n", px, py, fontID, hMult, vMult, precioStr))
 			}
 
-			// Descripción compacta (1 o 2 líneas) dejando siempre margen seguro antes del gap inferior
-			sb.WriteString(fmt.Sprintf("A%d,%d,0,2,1,1,N,\"%s\"\r\n", x0, y0+48, l1))
-			barY := y0 + 66
-			barH := 72
+			// Descripción compacta (1 o 2 líneas) dejando siempre margen seguro (~4mm) antes del gap inferior
+			sb.WriteString(fmt.Sprintf("A%d,%d,0,2,1,1,N,\"%s\"\r\n", x0, y0+47, l1))
+			barY := y0 + 64
+			barH := 58
 			if l2 != "" {
-				sb.WriteString(fmt.Sprintf("A%d,%d,0,1,1,1,N,\"%s\"\r\n", x0, y0+63, l2))
+				sb.WriteString(fmt.Sprintf("A%d,%d,0,1,1,1,N,\"%s\"\r\n", x0, y0+62, l2))
 				barY = y0 + 75
-				barH = 64
+				barH = 50
 			}
-			// Garantizar que barras + texto humano queden al menos 22 dots por encima del límite qAltoDots (cero etiquetas en blanco)
-			maxBarH := qAltoDots - (barY + 28)
-			if maxBarH < 42 {
-				maxBarH = 42
+			// Garantizar que barras + pie Font 2 (16 dots) queden al menos 28 dots por encima de qAltoDots (CERO etiquetas en blanco)
+			maxBarH := qAltoDots - (barY + 32)
+			if maxBarH < 38 {
+				maxBarH = 38
 			}
 			if barH > maxBarH {
 				barH = maxBarH
@@ -375,20 +377,16 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 				}
 				// '3' = Code 39 estándar (EPL2 agrega los * start/stop automáticamente en las barras), 'N' sin texto nativo
 				sb.WriteString(fmt.Sprintf("B%d,%d,0,3,%d,%d,%d,N,\"%s\"\r\n", barX, barY, narrow, wide, barH, codigoBarra))
-				// Texto legible centrado con asteriscos a los lados (* 097000000959 *) en Font 3 más nítida
+				// Texto legible centrado con asteriscos (* 0990LMA34567 *) en Font 2 (16 dots alto -> margen seguro antes del gap)
 				textoPie := "* " + codigoBarra + " *"
-				pieFont := 3
-				piePitch := 14 // Font 3 = 12+2 dots/char
-				if len(textoPie)*piePitch > anchoUtil {
-					pieFont = 2
-					piePitch = 12
-				}
+				pieFont := 2
+				piePitch := 12 // Font 2 = 10+2 dots/char
 				pieW := len(textoPie) * piePitch
 				pieX := centerX - pieW/2
 				if pieX < x0 {
 					pieX = x0
 				}
-				sb.WriteString(fmt.Sprintf("A%d,%d,0,%d,1,1,N,\"%s\"\r\n", pieX, barY+barH+4, pieFont, textoPie))
+				sb.WriteString(fmt.Sprintf("A%d,%d,0,%d,1,1,N,\"%s\"\r\n", pieX, barY+barH+3, pieFont, textoPie))
 			} else {
 				// Code 128 auto centrado
 				narrow := 3
@@ -442,17 +440,17 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 			}
 
 			// Descripción
-			sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,18,17^FD%s^FS\r\n", x0, y0+48, l1))
-			barY := y0 + 66
-			barH := 72
+			sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,18,17^FD%s^FS\r\n", x0, y0+47, l1))
+			barY := y0 + 64
+			barH := 58
 			if l2 != "" {
-				sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,16,15^FD%s^FS\r\n", x0, y0+63, l2))
+				sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,16,15^FD%s^FS\r\n", x0, y0+62, l2))
 				barY = y0 + 75
-				barH = 64
+				barH = 50
 			}
-			maxBarH := qAltoDots - (barY + 28)
-			if maxBarH < 42 {
-				maxBarH = 42
+			maxBarH := qAltoDots - (barY + 32)
+			if maxBarH < 38 {
+				maxBarH = 38
 			}
 			if barH > maxBarH {
 				barH = maxBarH
