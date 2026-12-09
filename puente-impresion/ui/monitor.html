@@ -589,7 +589,14 @@ function abrirFichaCanal(canalId) {
         </div>
         <div class="field">
           <label>Alto Etiqueta (mm)</label>
-          <input type="number" step="0.5" id="fp-alto" value="${p.alto_mm ?? 23.5}">
+          <input type="number" step="0.5" id="fp-alto" value="${p.alto_mm ?? 25}">
+        </div>
+        <div class="field">
+          <label>Márgenes Izq / Der (mm)</label>
+          <div style="display:flex;gap:6px;">
+            <input type="number" step="0.5" min="0" max="15" id="fp-mizq" value="${p.margen_izq_mm ?? 4}" placeholder="Izq">
+            <input type="number" step="0.5" min="0" max="15" id="fp-mder" value="${p.margen_der_mm ?? 2}" placeholder="Der">
+          </div>
         </div>
         <div class="field">
           <label>Separación / Gap (mm)</label>
@@ -604,11 +611,14 @@ function abrirFichaCanal(canalId) {
           <input type="number" min="1" max="8" id="fp-velocidad" value="${p.velocidad ?? 3}">
         </div>
         <div class="field">
-          <label>Ajuste Fino X / Y (dots)</label>
+          <label>Ajuste Fino X / Y (8 dots ≈ 1mm)</label>
           <div style="display:flex;gap:6px;">
             <input type="number" id="fp-offx" value="${p.offset_x ?? 0}" placeholder="X">
             <input type="number" id="fp-offy" value="${p.offset_y ?? 0}" placeholder="Y">
           </div>
+        </div>
+        <div class="field field-full" style="font-size:11px;color:#94a3b8;">
+          💡 En modo EPL2/ZPL el Monitor envía las medidas directo a la Zebra (ignora márgenes del driver Windows). Si se corta a la izquierda, subí <strong>Margen Izq</strong> o <strong>Offset X</strong> (+8 = 1mm derecha).
         </div>
         <div class="field field-full">
           <label class="check-row">
@@ -731,7 +741,11 @@ async function guardarFichaCanal() {
     canal.propiedades.lenguaje = document.getElementById('fp-lenguaje').value;
     canal.propiedades.cabecera = document.getElementById('fp-cabecera').value.trim();
     canal.propiedades.ancho_mm = parseFloat(document.getElementById('fp-ancho').value) || 50;
-    canal.propiedades.alto_mm = parseFloat(document.getElementById('fp-alto').value) || 23.5;
+    canal.propiedades.alto_mm = parseFloat(document.getElementById('fp-alto').value) || 25;
+    canal.propiedades.margen_izq_mm = parseFloat(document.getElementById('fp-mizq').value);
+    if (isNaN(canal.propiedades.margen_izq_mm)) canal.propiedades.margen_izq_mm = 4;
+    canal.propiedades.margen_der_mm = parseFloat(document.getElementById('fp-mder').value);
+    if (isNaN(canal.propiedades.margen_der_mm)) canal.propiedades.margen_der_mm = 2;
     canal.propiedades.gap_mm = parseFloat(document.getElementById('fp-gap').value) || 3;
     canal.propiedades.oscuridad = parseInt(document.getElementById('fp-oscuridad').value, 10) || 10;
     canal.propiedades.velocidad = parseInt(document.getElementById('fp-velocidad').value, 10) || 3;

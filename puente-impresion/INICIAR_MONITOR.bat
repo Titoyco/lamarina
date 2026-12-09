@@ -4,7 +4,7 @@ color 0B
 cd /d "%~dp0"
 
 echo ==============================================================
-echo    INICIANDO LA MARINA - MONITOR DE IMPRESION UNIFICADO v2.3
+echo    INICIANDO LA MARINA - MONITOR DE IMPRESION UNIFICADO v2.4
 echo    Compatible con Windows 7 / 8 / 10 / 11 (32 y 64 bits)
 echo ==============================================================
 echo.

@@ -94,6 +94,29 @@ func partirDosLineas(texto string, maxPorLinea int) (string, string) {
 	return l1, l2
 }
 
+func estimarAnchoCode128Dots(codigo string, narrow int) int {
+	soloDigitos := len(codigo) >= 4
+	for _, ch := range codigo {
+		if ch < '0' || ch > '9' {
+			soloDigitos = false
+			break
+		}
+	}
+	var simbolosDatos int
+	if soloDigitos {
+		// Code 128C codifica pares de dígitos (2 dígitos por símbolo de 11 módulos)
+		simbolosDatos = len(codigo)/2 + (len(codigo) % 2)
+		if len(codigo)%2 == 1 {
+			simbolosDatos++ // cambio a Code B para el dígito impar final
+		}
+	} else {
+		simbolosDatos = len(codigo)
+	}
+	// Start (11) + datos (11 c/u) + checksum (11) + stop (13)
+	modulos := 35 + (simbolosDatos * 11)
+	return modulos * narrow
+}
+
 // generarTramaZebra arma la secuencia EPL2 (TLP 2844 / GC420t) o ZPL II (GC420t / TLP 2844-Z)
 func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string, int) {
 	if strings.TrimSpace(req.RawDirecto) != "" {
@@ -113,8 +136,10 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 	dpi := propFloat(canal.Propiedades, "dpi", 203)
 	dotsPorMM := dpi / 25.4 // 203 dpi ≈ 8 dots/mm
 	anchoMM := propFloat(canal.Propiedades, "ancho_mm", 50.0)
-	altoMM := propFloat(canal.Propiedades, "alto_mm", 23.5)
+	altoMM := propFloat(canal.Propiedades, "alto_mm", 25.0)
 	gapMM := propFloat(canal.Propiedades, "gap_mm", 3.0)
+	margenIzqMM := propFloat(canal.Propiedades, "margen_izq_mm", 4.0)
+	margenDerMM := propFloat(canal.Propiedades, "margen_der_mm", 2.0)
 	oscuridad := propInt(canal.Propiedades, "oscuridad", 10)
 	velocidad := propInt(canal.Propiedades, "velocidad", 3)
 	offsetX := propInt(canal.Propiedades, "offset_x", 0)
@@ -131,6 +156,14 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 	anchoDots := int(math.Round(anchoMM * dotsPorMM))
 	altoDots := int(math.Round(altoMM * dotsPorMM))
 	gapDots := int(math.Round(gapMM * dotsPorMM))
+	margenIzqDots := int(math.Round(margenIzqMM * dotsPorMM))
+	margenDerDots := int(math.Round(margenDerMM * dotsPorMM))
+	if margenIzqDots < 0 {
+		margenIzqDots = 0
+	}
+	if margenDerDots < 0 {
+		margenDerDots = 0
+	}
 
 	if oscuridad < 0 {
 		oscuridad = 8
@@ -156,11 +189,11 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 		if codigoBarra == "" {
 			codigoBarra = "000000"
 		}
-		desc := limpiarASCIIEtiqueta(it.Descripcion, 56)
+		desc := limpiarASCIIEtiqueta(it.Descripcion, 52)
 		if it.Talle != "" {
-			desc = limpiarASCIIEtiqueta(desc+" T:"+it.Talle, 56)
+			desc = limpiarASCIIEtiqueta(desc+" T:"+it.Talle, 52)
 		}
-		l1, l2 := partirDosLineas(desc, 28)
+		l1, l2 := partirDosLineas(desc, 26)
 
 		mostrarPrecio := mostrarPrecioDef
 		if it.MostrarPrecio != nil {
@@ -172,18 +205,27 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 		}
 		precioStr = limpiarASCIIEtiqueta(precioStr, 16)
 
+		x0 := margenIzqDots + offsetX
+		if x0 < 0 {
+			x0 = 0
+		}
+		xRight := anchoDots - margenDerDots + offsetX
+		if xRight > anchoDots {
+			xRight = anchoDots
+		}
+		anchoUtil := xRight - x0
+		if anchoUtil < 160 {
+			anchoUtil = 160
+		}
+		y0 := 4 + offsetY
+		if y0 < 0 {
+			y0 = 0
+		}
+
 		if lenguaje == "EPL2" {
-			// EPL2 nativo para Zebra TLP 2844 y Zebra GC420t (203 DPI, 50x23.5mm ≈ 400x188 dots)
+			// EPL2 nativo para Zebra TLP 2844 y Zebra GC420t (203 DPI, 50x25mm ≈ 400x200 dots)
 			if oscuridad > 15 {
 				oscuridad = 15
-			}
-			x0 := 14 + offsetX
-			if x0 < 0 {
-				x0 = 0
-			}
-			y0 := 8 + offsetY
-			if y0 < 0 {
-				y0 = 0
 			}
 
 			sb.WriteString("\r\nN\r\n")
@@ -193,49 +235,50 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 			sb.WriteString(fmt.Sprintf("S%d\r\n", velocidad))
 			sb.WriteString("ZT\r\n")
 
-			// Fila superior: Cabecera tienda + precio destacado a la derecha
+			// Fila superior: Cabecera tienda a la izquierda + precio destacado alineado al margen derecho
 			sb.WriteString(fmt.Sprintf("A%d,%d,0,2,1,1,N,\"%s\"\r\n", x0, y0, cabecera))
 			if mostrarPrecio && precioStr != "" {
-				px := anchoDots - (len(precioStr)*14 + 14) + offsetX
-				if px < x0+130 {
-					px = x0 + 130
+				px := xRight - (len(precioStr) * 14)
+				if px < x0+125 {
+					px = x0 + 125
 				}
-				sb.WriteString(fmt.Sprintf("A%d,%d,0,3,1,1,N,\"%s\"\r\n", px, y0-2, precioStr))
+				py := y0 - 2
+				if py < 0 {
+					py = 0
+				}
+				sb.WriteString(fmt.Sprintf("A%d,%d,0,3,1,1,N,\"%s\"\r\n", px, py, precioStr))
 			}
 
 			// Descripción (1 o 2 líneas compactas)
-			sb.WriteString(fmt.Sprintf("A%d,%d,0,2,1,1,N,\"%s\"\r\n", x0, y0+24, l1))
-			barY := y0 + 48
-			barH := altoDots - (barY + 34)
+			sb.WriteString(fmt.Sprintf("A%d,%d,0,2,1,1,N,\"%s\"\r\n", x0, y0+22, l1))
+			barY := y0 + 44
+			barH := altoDots - (barY + 46)
 			if l2 != "" {
-				sb.WriteString(fmt.Sprintf("A%d,%d,0,1,1,1,N,\"%s\"\r\n", x0, y0+44, l2))
-				barY = y0 + 62
-				barH = altoDots - (barY + 32)
+				sb.WriteString(fmt.Sprintf("A%d,%d,0,1,1,1,N,\"%s\"\r\n", x0, y0+41, l2))
+				barY = y0 + 57
+				barH = altoDots - (barY + 44)
 			}
-			if barH < 44 {
-				barH = 44
+			if barH < 42 {
+				barH = 42
 			}
-			if barH > 78 {
-				barH = 78
+			if barH > 64 {
+				barH = 64
 			}
 
-			// Código de barras Code 128 auto (B x,y,rot,1,narrow,wide,height,B,"data")
+			// Código de barras Code 128 auto centrado horizontalmente dentro del área útil
 			narrow := 2
-			if len(codigoBarra) > 14 {
+			if estimarAnchoCode128Dots(codigoBarra, 2) > anchoUtil {
 				narrow = 1
 			}
-			sb.WriteString(fmt.Sprintf("B%d,%d,0,1,%d,4,%d,B,\"%s\"\r\n", x0+6, barY, narrow, barH, codigoBarra))
+			barAncho := estimarAnchoCode128Dots(codigoBarra, narrow)
+			barX := x0 + (anchoUtil-barAncho)/2
+			if barX < x0 {
+				barX = x0
+			}
+			sb.WriteString(fmt.Sprintf("B%d,%d,0,1,%d,4,%d,B,\"%s\"\r\n", barX, barY, narrow, barH, codigoBarra))
 			sb.WriteString(fmt.Sprintf("P%d\r\n", cant))
 		} else {
 			// ZPL II para Zebra GC420t / TLP 2844-Z
-			x0 := 14 + offsetX
-			if x0 < 0 {
-				x0 = 0
-			}
-			y0 := 8 + offsetY
-			if y0 < 0 {
-				y0 = 0
-			}
 			sb.WriteString("^XA\r\n")
 			sb.WriteString(fmt.Sprintf("^PW%d\r\n", anchoDots))
 			sb.WriteString(fmt.Sprintf("^LL%d\r\n", altoDots))
@@ -246,30 +289,39 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 			// Cabecera + Precio
 			sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,20,20^FD%s^FS\r\n", x0, y0, cabecera))
 			if mostrarPrecio && precioStr != "" {
-				sb.WriteString(fmt.Sprintf("^FO%d,%d^FB%d,1,0,R^A0N,26,26^FD%s^FS\r\n", x0, y0-2, anchoDots-28, precioStr))
+				py := y0 - 2
+				if py < 0 {
+					py = 0
+				}
+				sb.WriteString(fmt.Sprintf("^FO%d,%d^FB%d,1,0,R^A0N,26,26^FD%s^FS\r\n", x0, py, anchoUtil, precioStr))
 			}
 
 			// Descripción
-			sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,19,18^FD%s^FS\r\n", x0, y0+24, l1))
-			barY := y0 + 48
-			barH := altoDots - (barY + 34)
+			sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,19,18^FD%s^FS\r\n", x0, y0+22, l1))
+			barY := y0 + 44
+			barH := altoDots - (barY + 46)
 			if l2 != "" {
-				sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,17,16^FD%s^FS\r\n", x0, y0+44, l2))
-				barY = y0 + 64
-				barH = altoDots - (barY + 32)
+				sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,17,16^FD%s^FS\r\n", x0, y0+41, l2))
+				barY = y0 + 57
+				barH = altoDots - (barY + 44)
 			}
-			if barH < 44 {
-				barH = 44
+			if barH < 42 {
+				barH = 42
 			}
-			if barH > 78 {
-				barH = 78
+			if barH > 64 {
+				barH = 64
 			}
 			modW := 2
-			if len(codigoBarra) > 14 {
+			if estimarAnchoCode128Dots(codigoBarra, 2) > anchoUtil {
 				modW = 1
 			}
+			barAncho := estimarAnchoCode128Dots(codigoBarra, modW)
+			barX := x0 + (anchoUtil-barAncho)/2
+			if barX < x0 {
+				barX = x0
+			}
 			sb.WriteString(fmt.Sprintf("^BY%d,2,%d\r\n", modW, barH))
-			sb.WriteString(fmt.Sprintf("^FO%d,%d^BCN,%d,Y,N,N^FD%s^FS\r\n", x0+6, barY, barH, codigoBarra))
+			sb.WriteString(fmt.Sprintf("^FO%d,%d^BCN,%d,Y,N,N^FD%s^FS\r\n", barX, barY, barH, codigoBarra))
 			sb.WriteString(fmt.Sprintf("^PQ%d,0,1,Y\r\n", cant))
 			sb.WriteString("^XZ\r\n")
 		}
