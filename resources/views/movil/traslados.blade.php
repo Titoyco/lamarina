@@ -12,7 +12,21 @@
     <script src="{{ asset('js/html5-qrcode.min.js') }}"></script>
     <style>
         html, body { overscroll-behavior-y: contain; }
-        #cameraReader video { width: 100% !important; border-radius: 0.75rem; object-fit: cover; }
+        #cameraViewport {
+            height: 185px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #cameraReader {
+            width: 100% !important;
+            border: none !important;
+        }
+        #cameraReader video {
+            width: 100% !important;
+            display: block;
+            object-fit: cover;
+        }
         #cameraReader__dashboard, #cameraReader__header_message { display: none !important; }
     </style>
 </head>
@@ -115,12 +129,12 @@
 
             <div x-show="camaraError" x-cloak class="p-2.5 rounded-xl bg-rose-950/70 border border-rose-700 text-[11px] text-rose-200 font-semibold" x-text="camaraError"></div>
 
-            <!-- Contenedor de Video de la Cámara -->
-            <div x-show="camaraActiva" x-cloak class="relative rounded-xl overflow-hidden bg-black border-2 border-blue-500/70">
-                <div id="cameraReader" class="w-full min-h-[210px]"></div>
-                <div class="pointer-events-none absolute inset-x-4 top-1/2 -translate-y-1/2 h-0.5 bg-rose-500/80 shadow-[0_0_8px_#f43f5e]"></div>
-                <div class="absolute bottom-2 inset-x-0 text-center pointer-events-none">
-                    <span class="px-2.5 py-1 rounded-full bg-black/70 text-[10px] font-bold text-slate-200">
+            <!-- Contenedor Compacto de Video de la Cámara (alto acotado centrado en la zona de lectura) -->
+            <div x-show="camaraActiva" x-cloak id="cameraViewport" class="relative rounded-xl overflow-hidden bg-black border-2 border-blue-500/70">
+                <div id="cameraReader" class="w-full"></div>
+                <div class="pointer-events-none absolute inset-x-4 top-1/2 -translate-y-1/2 h-0.5 bg-rose-500/85 shadow-[0_0_8px_#f43f5e] z-20"></div>
+                <div class="absolute bottom-1.5 inset-x-0 text-center pointer-events-none z-20">
+                    <span class="px-2.5 py-0.5 rounded-full bg-black/75 text-[10px] font-bold text-slate-200">
                         Apuntá al código de barras horizontalmente
                     </span>
                 </div>
@@ -435,8 +449,11 @@ function movilTrasladoApp() {
                     { facingMode: 'environment' },
                     {
                         fps: 12,
-                        qrbox: (w, h) => ({ width: Math.min(300, Math.floor(w * 0.85)), height: Math.min(130, Math.floor(h * 0.5)) }),
-                        aspectRatio: 1.5,
+                        qrbox: (w, h) => ({
+                            width: Math.min(320, Math.max(200, Math.floor(w * 0.88))),
+                            height: Math.min(130, Math.max(95, Math.floor(h * 0.7))),
+                        }),
+                        aspectRatio: 1.777,
                     },
                     (decodedText) => this.onScanSuccess(decodedText),
                     () => {}
