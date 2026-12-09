@@ -333,7 +333,7 @@ func validarCanalParaImprimir(canal CanalConfig, comando string) (string, string
 		return destino, "", ""
 	}
 
-	// Modo Windows
+	// Modo Windows: consulta directa O(1) a la impresora elegida (sin enumerar otras impresoras de red)
 	nombreWin := strings.TrimSpace(canal.ImpresoraWindows)
 	if nombreWin == "" {
 		msg := fmt.Sprintf("No se puede imprimir en '%s': no hay ninguna impresora de Windows seleccionada ('Sin impresora').", nombreCanal)
@@ -341,25 +341,16 @@ func validarCanalParaImprimir(canal CanalConfig, comando string) (string, string
 		return "Sin impresora", "SIN_IMPRESORA", msg
 	}
 	destino := "Windows: " + nombreWin
-	impresoras, err := listarImpresorasWindows(true)
-	if err == nil && len(impresoras) > 0 {
-		encontrada := false
-		for _, imp := range impresoras {
-			if strings.EqualFold(strings.TrimSpace(imp.Nombre), nombreWin) {
-				encontrada = true
-				if !imp.Disponible {
-					msg := fmt.Sprintf("No se puede imprimir en '%s': la impresora '%s' no está disponible (Estado: %s).", nombreCanal, nombreWin, imp.EstadoTexto)
-					registrarLog(canal.ID, "error", comando, destino, msg, "", 0)
-					return destino, "IMPRESORA_NO_DISPONIBLE", msg
-				}
-				break
-			}
-		}
-		if !encontrada {
-			msg := fmt.Sprintf("No se puede imprimir en '%s': la impresora '%s' no existe o fue eliminada de Windows.", nombreCanal, nombreWin)
-			registrarLog(canal.ID, "error", comando, destino, msg, "", 0)
-			return destino, "IMPRESORA_NO_EXISTE", msg
-		}
+	imp, existe, errImp := consultarImpresoraWindowsRapida(nombreWin)
+	if !existe {
+		msg := fmt.Sprintf("No se puede imprimir en '%s': la impresora '%s' no existe o fue eliminada de Windows.", nombreCanal, nombreWin)
+		registrarLog(canal.ID, "error", comando, destino, msg, "", 0)
+		return destino, "IMPRESORA_NO_EXISTE", msg
+	}
+	if errImp == nil && !imp.Disponible {
+		msg := fmt.Sprintf("No se puede imprimir en '%s': la impresora '%s' no está disponible (Estado: %s).", nombreCanal, nombreWin, imp.EstadoTexto)
+		registrarLog(canal.ID, "error", comando, destino, msg, "", 0)
+		return destino, "IMPRESORA_NO_DISPONIBLE", msg
 	}
 	return destino, "", ""
 }
@@ -719,7 +710,7 @@ func autotestInicial() {
 	time.Sleep(350 * time.Millisecond)
 	cfg := obtenerConfigCopia()
 	registrarLog("sistema", "info", "INICIO SERVICIO", fmt.Sprintf("HTTP :%d | HTTPS :%d", cfg.PuertoLocal, cfg.PuertoLocalHTTPS),
-		fmt.Sprintf("La Marina Print Monitor v2.2 iniciado (Sucursal: %s)", cfg.Sucursal), "", 0)
+		fmt.Sprintf("La Marina Print Monitor v2.3 iniciado (Sucursal: %s)", cfg.Sucursal), "", 0)
 
 	// Precargar impresoras de Windows en segundo plano
 	go func() {
@@ -820,6 +811,9 @@ func generarCertificadoTLS() (tls.Certificate, error) {
 }
 
 func main() {
+	// Evitar que hacer clic dentro de la consola CMD (QuickEdit de Windows 10/11) congele las impresiones
+	deshabilitarQuickEditConsola()
+
 	noUI := flag.Bool("no-ui", false, "No abrir la ventana gráfica del Monitor al iniciar")
 	flag.Parse()
 
@@ -861,7 +855,7 @@ func main() {
 	addrHTTPS := fmt.Sprintf("127.0.0.1:%d", cfg.PuertoLocalHTTPS)
 
 	fmt.Println("==========================================================")
-	fmt.Printf("  LA MARINA - MONITOR Y SERVICIO DE IMPRESION v2.2\n")
+	fmt.Printf("  LA MARINA - MONITOR Y SERVICIO DE IMPRESION v2.3\n")
 	fmt.Printf("  Sucursal: %s | Punto de Venta: %d\n", cfg.Sucursal, cfg.PuntoVentaNumero)
 	fmt.Printf("  Monitor Grafico:      http://%s/\n", addrHTTP)
 	fmt.Printf("  API HTTPS:            https://%s\n", addrHTTPS)

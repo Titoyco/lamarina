@@ -1,4 +1,4 @@
-# La Marina — Monitor y Servicio de Impresión Unificado (Go v2.2)
+# La Marina — Monitor y Servicio de Impresión Unificado (Go v2.3)
 
 Servicio local en **Go** (100% biblioteca estándar + Win32 `winspool.drv` nativo, **sin dependencia de PowerShell** para detectar impresoras) compilado como binario universal **32 bits (`x86`, NT 6.1)** compatible con **Windows 7, Windows 8, Windows 10 y Windows 11 (32 y 64 bits)** (`HTTP :8585` / `HTTPS :8586`):
 
@@ -6,7 +6,7 @@ Servicio local en **Go** (100% biblioteca estándar + Win32 `winspool.drv` nativ
 2. **🏷️ Impresoras de Etiquetas Zebra** (`TLP 2844` en **EPL2** y `GC420t` en **EPL2** o **ZPL II**, 203 DPI, RAW directo a Windows Spooler o TCP `:9100`).
 3. **🧾 Comanderas Térmicas** (58mm / 80mm, **ESC/POS** nativo con código QR ARCA y corte automático, o impresión PDF silenciosa).
 4. **📄 Impresoras de Documentos / Pagarés** (HP Láser, Epson sistema continuo, Samsung, etc.): impresión silenciosa HTML → PDF con Edge/Chrome headless (`--headless=new` con fallback `--headless`, timeout 25s) + motor principal universal **`SumatraPDF.exe` (32 bits portable incluido en el paquete)** sin PowerShell ni errores WOW64/drivers, con fallback automático a PowerShell nativo 64-bit (`Sysnative`) WinRT `Windows.Data.Pdf` o Adobe/Foxit Reader.
-5. **🔍 Detección Win32 Instantánea (`EnumPrintersW` + `GetDefaultPrinterW`):** consulta el Spooler de Windows directamente por Win32 API en `< 20 ms`, sin depender de `Get-Printer` ni `Get-CimInstance` (inexistentes en Windows 7).
+5. **🔍 Detección Win32 Instantánea (`OpenPrinterW` + `GetPrinterW` / `EnumPrintersW`) y Consola Anti-Congelamiento:** consulta únicamente la impresora destino en `< 2 ms` sin recorrer impresoras de red desconectadas, deshabilita automáticamente **QuickEdit Mode** de `cmd.exe` vía Win32 `SetConsoleMode` y usa canal `stdout` asíncrono no-bloqueante para que hacer clic o escribir en la consola negra nunca trabe ninguna impresión.
 
 ## Uso rápido
 - Ejecutar **`INICIAR_MONITOR.bat`** o directamente **`LaMarina-PrintMonitor.exe`**.

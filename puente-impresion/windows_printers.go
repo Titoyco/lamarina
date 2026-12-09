@@ -36,11 +36,12 @@ var (
 	printersMu      sync.Mutex
 )
 
-// Win32 winspool.drv nativo (compatible 100% con Windows 7 / 8 / 10 / 11 en 32 y 64 bits, sin PowerShell)
+// Win32 winspool.drv + kernel32.dll nativo (compatible 100% con Windows 7 / 8 / 10 / 11 en 32 y 64 bits, sin PowerShell)
 var (
 	winspool               = syscall.NewLazyDLL("winspool.drv")
 	procOpenPrinterW       = winspool.NewProc("OpenPrinterW")
 	procClosePrinter       = winspool.NewProc("ClosePrinter")
+	procGetPrinterW        = winspool.NewProc("GetPrinterW")
 	procStartDocPrinterW   = winspool.NewProc("StartDocPrinterW")
 	procEndDocPrinter      = winspool.NewProc("EndDocPrinter")
 	procStartPagePrinter   = winspool.NewProc("StartPagePrinter")
@@ -48,7 +49,102 @@ var (
 	procWritePrinter       = winspool.NewProc("WritePrinter")
 	procEnumPrintersW      = winspool.NewProc("EnumPrintersW")
 	procGetDefaultPrinterW = winspool.NewProc("GetDefaultPrinterW")
+
+	kernel32           = syscall.NewLazyDLL("kernel32.dll")
+	procGetStdHandle   = kernel32.NewProc("GetStdHandle")
+	procGetConsoleMode = kernel32.NewProc("GetConsoleMode")
+	procSetConsoleMode = kernel32.NewProc("SetConsoleMode")
 )
+
+// deshabilitarQuickEditConsola desactiva el modo QuickEdit de cmd.exe en Windows 10/11
+// para que hacer clic dentro de la ventana negra NUNCA congele los envíos de impresión ni el servidor HTTP.
+func deshabilitarQuickEditConsola() {
+	const (
+		stdInputHandle      = ^uintptr(10 - 1) // STD_INPUT_HANDLE = -10 (0xFFFFFFF6)
+		enableQuickEditMode = uint32(0x0040)
+		enableExtendedFlags = uint32(0x0080)
+	)
+	hIn, _, _ := procGetStdHandle.Call(stdInputHandle)
+	if hIn == 0 || hIn == ^uintptr(0) {
+		return
+	}
+	var mode uint32
+	r1, _, _ := procGetConsoleMode.Call(hIn, uintptr(unsafe.Pointer(&mode)))
+	if r1 == 0 {
+		return
+	}
+	newMode := (mode &^ enableQuickEditMode) | enableExtendedFlags
+	procSetConsoleMode.Call(hIn, uintptr(newMode))
+}
+
+// consultarImpresoraWindowsRapida consulta únicamente la impresora solicitada usando OpenPrinterW + GetPrinterW (Level 2).
+// Tarda < 2ms y evita recorrer otras impresoras de red desconectadas que pueden demorar EnumPrintersW.
+func consultarImpresoraWindowsRapida(nombreImpresora string) (ImpresoraWindows, bool, error) {
+	nombreImpresora = strings.TrimSpace(nombreImpresora)
+	if nombreImpresora == "" {
+		return ImpresoraWindows{}, false, fmt.Errorf("nombre de impresora vacío")
+	}
+	pName, err := syscall.UTF16PtrFromString(nombreImpresora)
+	if err != nil {
+		return ImpresoraWindows{}, false, err
+	}
+
+	var hPrinter uintptr
+	r1, _, lastErr := procOpenPrinterW.Call(
+		uintptr(unsafe.Pointer(pName)),
+		uintptr(unsafe.Pointer(&hPrinter)),
+		0,
+	)
+	if r1 == 0 || hPrinter == 0 {
+		return ImpresoraWindows{}, false, lastErr
+	}
+	defer procClosePrinter.Call(hPrinter)
+
+	var needed uint32
+	procGetPrinterW.Call(hPrinter, 2, 0, 0, uintptr(unsafe.Pointer(&needed)))
+	if needed == 0 {
+		return ImpresoraWindows{
+			Nombre:       nombreImpresora,
+			EstadoCodigo: "Normal",
+			EstadoTexto:  "Disponible",
+			Disponible:   true,
+		}, true, nil
+	}
+
+	buf := make([]byte, needed)
+	r2, _, lastErr := procGetPrinterW.Call(
+		hPrinter,
+		2,
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(needed),
+		uintptr(unsafe.Pointer(&needed)),
+	)
+	if r2 == 0 {
+		return ImpresoraWindows{}, true, lastErr
+	}
+
+	e := (*printerInfo2W)(unsafe.Pointer(&buf[0]))
+	nombre := strings.TrimSpace(utf16PtrToString(e.PrinterName))
+	if nombre == "" {
+		nombre = nombreImpresora
+	}
+	driver := strings.TrimSpace(utf16PtrToString(e.DriverName))
+	puerto := strings.TrimSpace(utf16PtrToString(e.PortName))
+	workOffline := (e.Attributes & printerAttrWorkOffline) != 0
+	shared := (e.Attributes & printerAttrShared) != 0
+	estCod, estTxt, disp := traducirEstadoWin32(e.Status, workOffline)
+
+	return ImpresoraWindows{
+		Nombre:       nombre,
+		Driver:       driver,
+		Puerto:       puerto,
+		EstadoCodigo: estCod,
+		EstadoTexto:  estTxt,
+		Disponible:   disp,
+		Compartida:   shared,
+		TipoSugerido: sugerirTipoImpresora(nombre, driver),
+	}, true, nil
+}
 
 const (
 	printerEnumLocal       = 0x00000002
@@ -278,7 +374,7 @@ func listarImpresorasWindows(forzar bool) ([]ImpresoraWindows, error) {
 	printersMu.Lock()
 	defer printersMu.Unlock()
 
-	if !forzar && len(printersCache) > 0 && time.Since(printersCacheAt) < 4*time.Second {
+	if !forzar && len(printersCache) > 0 && time.Since(printersCacheAt) < 15*time.Second {
 		out := make([]ImpresoraWindows, len(printersCache))
 		copy(out, printersCache)
 		return out, nil

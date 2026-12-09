@@ -30,10 +30,23 @@ type MonitorLogger struct {
 	subscribers map[chan EventoLog]struct{}
 }
 
-var monitorLog = &MonitorLogger{
-	eventos:     make([]EventoLog, 0, 500),
-	maxEventos:  500,
-	subscribers: make(map[chan EventoLog]struct{}),
+var (
+	monitorLog = &MonitorLogger{
+		eventos:     make([]EventoLog, 0, 500),
+		maxEventos:  500,
+		subscribers: make(map[chan EventoLog]struct{}),
+	}
+	// Canal asíncrono para stdout: aunque el usuario pause o escriba en la ventana CMD de Windows,
+	// registrarLog() NUNCA bloquea las peticiones HTTP ni los envíos a impresoras.
+	stdoutCh = make(chan string, 256)
+)
+
+func init() {
+	go func() {
+		for line := range stdoutCh {
+			_, _ = fmt.Print(line)
+		}
+	}()
 }
 
 func registrarLog(canal, estado, comando, destino, mensaje, detalle string, duracionMs int64) EventoLog {
@@ -68,7 +81,7 @@ func registrarLog(canal, estado, comando, destino, mensaje, detalle string, dura
 		}
 	}
 
-	// Espejo en consola stdout (ASCII puro para compatibilidad total con CMD de Windows 7)
+	// Espejo no-bloqueante en consola stdout (ASCII puro para compatibilidad total con CMD de Windows 7–11)
 	icono := "[INFO]"
 	switch estado {
 	case "ok":
@@ -80,10 +93,15 @@ func registrarLog(canal, estado, comando, destino, mensaje, detalle string, dura
 	case "alerta":
 		icono = "[WARN]"
 	}
+	var line string
 	if duracionMs > 0 {
-		fmt.Printf("[%s] %s [%s] %s -> %s | %s (%dms)\n", ev.Timestamp, icono, canal, comando, destino, mensaje, duracionMs)
+		line = fmt.Sprintf("[%s] %s [%s] %s -> %s | %s (%dms)\n", ev.Timestamp, icono, canal, comando, destino, mensaje, duracionMs)
 	} else {
-		fmt.Printf("[%s] %s [%s] %s -> %s | %s\n", ev.Timestamp, icono, canal, comando, destino, mensaje)
+		line = fmt.Sprintf("[%s] %s [%s] %s -> %s | %s\n", ev.Timestamp, icono, canal, comando, destino, mensaje)
+	}
+	select {
+	case stdoutCh <- line:
+	default:
 	}
 
 	return ev
