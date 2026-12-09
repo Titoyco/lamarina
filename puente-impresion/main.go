@@ -861,11 +861,11 @@ func main() {
 	addrHTTPS := fmt.Sprintf("127.0.0.1:%d", cfg.PuertoLocalHTTPS)
 
 	fmt.Println("==========================================================")
-	fmt.Printf("🖨️   LA MARINA — MONITOR Y SERVICIO DE IMPRESION v2.0\n")
-	fmt.Printf("📍  Sucursal: %s | Punto de Venta: %d\n", cfg.Sucursal, cfg.PuntoVentaNumero)
-	fmt.Printf("🖥️   Monitor Gráfico:   http://%s/\n", addrHTTP)
-	fmt.Printf("🔒  API HTTPS:          https://%s\n", addrHTTPS)
-	fmt.Println("   [M]+ENTER Abrir Monitor | [T]+ENTER Test Hasar | [L]+ENTER Limpiar")
+	fmt.Printf("  LA MARINA - MONITOR Y SERVICIO DE IMPRESION v2.1\n")
+	fmt.Printf("  Sucursal: %s | Punto de Venta: %d\n", cfg.Sucursal, cfg.PuntoVentaNumero)
+	fmt.Printf("  Monitor Grafico:      http://%s/\n", addrHTTP)
+	fmt.Printf("  API HTTPS:            https://%s\n", addrHTTPS)
+	fmt.Println("  [M]+ENTER Abrir Monitor | [T]+ENTER Test Hasar | [L]+ENTER Limpiar")
 	fmt.Println("==========================================================")
 
 	go autotestInicial()

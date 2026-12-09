@@ -2,12 +2,12 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,15 +18,15 @@ import (
 
 // ImpresoraWindows describe una impresora instalada en Windows y su estado en tiempo real
 type ImpresoraWindows struct {
-	Nombre        string `json:"nombre"`
-	Driver        string `json:"driver"`
-	Puerto        string `json:"puerto"`
-	EstadoCodigo  string `json:"estado_codigo"`
-	EstadoTexto   string `json:"estado_texto"`
-	Disponible    bool   `json:"disponible"`
-	Predeterminada bool  `json:"predeterminada"`
-	Compartida    bool   `json:"compartida"`
-	TipoSugerido  string `json:"tipo_sugerido"` // etiquetas | comandera | documentos | otro
+	Nombre         string `json:"nombre"`
+	Driver         string `json:"driver"`
+	Puerto         string `json:"puerto"`
+	EstadoCodigo   string `json:"estado_codigo"`
+	EstadoTexto    string `json:"estado_texto"`
+	Disponible     bool   `json:"disponible"`
+	Predeterminada bool   `json:"predeterminada"`
+	Compartida     bool   `json:"compartida"`
+	TipoSugerido   string `json:"tipo_sugerido"` // etiquetas | comandera | documentos | otro
 }
 
 var (
@@ -35,22 +35,101 @@ var (
 	printersMu      sync.Mutex
 )
 
-// Win32 winspool.drv para envío RAW directo a Zebra (EPL2/ZPL) y Comanderas (ESC/POS)
+// Win32 winspool.drv nativo (compatible 100% con Windows 7 / 8 / 10 / 11 en 32 y 64 bits, sin PowerShell)
 var (
-	winspool             = syscall.NewLazyDLL("winspool.drv")
-	procOpenPrinterW     = winspool.NewProc("OpenPrinterW")
-	procClosePrinter     = winspool.NewProc("ClosePrinter")
-	procStartDocPrinterW = winspool.NewProc("StartDocPrinterW")
-	procEndDocPrinter    = winspool.NewProc("EndDocPrinter")
-	procStartPagePrinter = winspool.NewProc("StartPagePrinter")
-	procEndPagePrinter   = winspool.NewProc("EndPagePrinter")
-	procWritePrinter     = winspool.NewProc("WritePrinter")
+	winspool               = syscall.NewLazyDLL("winspool.drv")
+	procOpenPrinterW       = winspool.NewProc("OpenPrinterW")
+	procClosePrinter       = winspool.NewProc("ClosePrinter")
+	procStartDocPrinterW   = winspool.NewProc("StartDocPrinterW")
+	procEndDocPrinter      = winspool.NewProc("EndDocPrinter")
+	procStartPagePrinter   = winspool.NewProc("StartPagePrinter")
+	procEndPagePrinter     = winspool.NewProc("EndPagePrinter")
+	procWritePrinter       = winspool.NewProc("WritePrinter")
+	procEnumPrintersW      = winspool.NewProc("EnumPrintersW")
+	procGetDefaultPrinterW = winspool.NewProc("GetDefaultPrinterW")
+)
+
+const (
+	printerEnumLocal       = 0x00000002
+	printerEnumConnections = 0x00000004
+
+	printerAttrShared      = 0x00000008
+	printerAttrWorkOffline = 0x00000400
+
+	printerStatusPaused           = 0x00000001
+	printerStatusError            = 0x00000002
+	printerStatusPendingDeletion  = 0x00000004
+	printerStatusPaperJam         = 0x00000008
+	printerStatusPaperOut         = 0x00000010
+	printerStatusPaperProblem     = 0x00000040
+	printerStatusOffline          = 0x00000080
+	printerStatusBusy             = 0x00000200
+	printerStatusPrinting         = 0x00000400
+	printerStatusNotAvailable     = 0x00001000
+	printerStatusNoToner          = 0x00040000
+	printerStatusUserIntervention = 0x00100000
+	printerStatusDoorOpen         = 0x00400000
 )
 
 type docInfo1W struct {
 	DocName    *uint16
 	OutputFile *uint16
 	Datatype   *uint16
+}
+
+// printerInfo2W coincide exactamente con PRINTER_INFO_2W de Win32 tanto en x86 (84 bytes) como x64 (136 bytes)
+type printerInfo2W struct {
+	ServerName         *uint16
+	PrinterName        *uint16
+	ShareName          *uint16
+	PortName           *uint16
+	DriverName         *uint16
+	Comment            *uint16
+	Location           *uint16
+	DevMode            uintptr
+	SepFile            *uint16
+	PrintProcessor     *uint16
+	Datatype           *uint16
+	Parameters         *uint16
+	SecurityDescriptor uintptr
+	Attributes         uint32
+	Priority           uint32
+	DefaultPriority    uint32
+	StartTime          uint32
+	UntilTime          uint32
+	Status             uint32
+	Jobs               uint32
+	AveragePPM         uint32
+}
+
+func utf16PtrToString(p *uint16) string {
+	if p == nil {
+		return ""
+	}
+	s := unsafe.Slice(p, 4096)
+	for i, v := range s {
+		if v == 0 {
+			return syscall.UTF16ToString(s[:i])
+		}
+	}
+	return syscall.UTF16ToString(s)
+}
+
+func obtenerImpresoraPredeterminadaWindows() string {
+	var needed uint32
+	procGetDefaultPrinterW.Call(0, uintptr(unsafe.Pointer(&needed)))
+	if needed == 0 || needed > 4096 {
+		return ""
+	}
+	buf := make([]uint16, needed)
+	r1, _, _ := procGetDefaultPrinterW.Call(
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(unsafe.Pointer(&needed)),
+	)
+	if r1 == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf)
 }
 
 func enviarRawWindows(nombreImpresora, tituloDoc string, datos []byte) error {
@@ -153,37 +232,47 @@ func sugerirTipoImpresora(nombre, driver string) string {
 	return "otro"
 }
 
-func traducirEstadoImpresora(status string, workOffline bool) (string, bool) {
-	st := strings.TrimSpace(status)
-	low := strings.ToLower(st)
-	if workOffline || strings.Contains(low, "offline") {
-		return "Desconectada / Offline", false
+func traducirEstadoWin32(status uint32, workOffline bool) (string, string, bool) {
+	if workOffline || (status&printerStatusOffline) != 0 {
+		return "Offline", "Desconectada / Offline", false
 	}
-	if strings.Contains(low, "error") {
-		return "Error de impresora", false
+	if (status & printerStatusNotAvailable) != 0 {
+		return "NotAvailable", "No disponible", false
 	}
-	if strings.Contains(low, "paperout") || strings.Contains(low, "no paper") {
-		return "Sin papel", false
+	if (status & printerStatusPendingDeletion) != 0 {
+		return "PendingDeletion", "Eliminando", false
 	}
-	if strings.Contains(low, "paperjam") {
-		return "Atasco de papel", false
+	if (status & printerStatusError) != 0 {
+		return "Error", "Error de impresora", false
 	}
-	if strings.Contains(low, "paused") {
-		return "En pausa", false
+	if (status & printerStatusPaperJam) != 0 {
+		return "PaperJam", "Atasco de papel", false
 	}
-	if strings.Contains(low, "dooropen") {
-		return "Tapa abierta", false
+	if (status & printerStatusPaperOut) != 0 {
+		return "PaperOut", "Sin papel", false
 	}
-	if strings.Contains(low, "printing") || strings.Contains(low, "busy") {
-		return "Imprimiendo", true
+	if (status & printerStatusPaperProblem) != 0 {
+		return "PaperProblem", "Problema de papel", false
 	}
-	if low == "" || low == "normal" || low == "idle" || low == "0" || low == "3" {
-		return "Disponible", true
+	if (status & printerStatusDoorOpen) != 0 {
+		return "DoorOpen", "Tapa abierta", false
 	}
-	return st, true
+	if (status & printerStatusNoToner) != 0 {
+		return "NoToner", "Sin tóner / tinta", false
+	}
+	if (status & printerStatusUserIntervention) != 0 {
+		return "UserIntervention", "Requiere intervención", false
+	}
+	if (status & printerStatusPaused) != 0 {
+		return "Paused", "En pausa", false
+	}
+	if (status & (printerStatusPrinting | printerStatusBusy)) != 0 {
+		return "Printing", "Imprimiendo", true
+	}
+	return "Normal", "Disponible", true
 }
 
-// listarImpresorasWindows consulta las impresoras instaladas y su estado real
+// listarImpresorasWindows consulta las impresoras instaladas mediante Win32 EnumPrintersW (instantáneo, Windows 7/8/10/11)
 func listarImpresorasWindows(forzar bool) ([]ImpresoraWindows, error) {
 	printersMu.Lock()
 	defer printersMu.Unlock()
@@ -194,77 +283,80 @@ func listarImpresorasWindows(forzar bool) ([]ImpresoraWindows, error) {
 		return out, nil
 	}
 
-	psScript := `
-$ErrorActionPreference = 'SilentlyContinue'
-$wmi = @{}
-Get-CimInstance Win32_Printer | ForEach-Object { $wmi[$_.Name] = $_ }
-$list = @()
-Get-Printer | Sort-Object Name | ForEach-Object {
-    $w = $wmi[$_.Name]
-    $list += [PSCustomObject]@{
-        Name           = [string]$_.Name
-        DriverName     = [string]$_.DriverName
-        PortName       = [string]$_.PortName
-        PrinterStatus  = [string]$_.PrinterStatus
-        Shared         = [bool]$_.Shared
-        WorkOffline    = if ($w) { [bool]$w.WorkOffline } else { $false }
-        Default        = if ($w) { [bool]$w.Default } else { $false }
-    }
-}
-$list | ConvertTo-Json -Compress
-`
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	flags := uintptr(printerEnumLocal | printerEnumConnections)
+	var needed, returned uint32
 
-	if err := cmd.Run(); err != nil {
-		return printersCache, fmt.Errorf("error consultando impresoras Windows: %v (%s)", err, stderr.String())
-	}
+	// Primera llamada para obtener el tamaño exacto de buffer requerido
+	r1, _, lastErr := procEnumPrintersW.Call(
+		flags,
+		0,
+		2,
+		0,
+		0,
+		uintptr(unsafe.Pointer(&needed)),
+		uintptr(unsafe.Pointer(&returned)),
+	)
 
-	raw := strings.TrimSpace(stdout.String())
-	if raw == "" {
+	if r1 != 0 && needed == 0 {
 		printersCache = []ImpresoraWindows{}
 		printersCacheAt = time.Now()
-		return printersCache, nil
+		return []ImpresoraWindows{}, nil
 	}
-
-	type psPrinter struct {
-		Name          string `json:"Name"`
-		DriverName    string `json:"DriverName"`
-		PortName      string `json:"PortName"`
-		PrinterStatus string `json:"PrinterStatus"`
-		Shared        bool   `json:"Shared"`
-		WorkOffline   bool   `json:"WorkOffline"`
-		Default       bool   `json:"Default"`
-	}
-
-	var parsed []psPrinter
-	if strings.HasPrefix(raw, "{") {
-		var single psPrinter
-		if err := json.Unmarshal([]byte(raw), &single); err == nil {
-			parsed = append(parsed, single)
+	if needed == 0 {
+		// Si no hay impresoras instaladas, EnumPrintersW puede devolver 0 con ERROR_SUCCESS
+		if errno, ok := lastErr.(syscall.Errno); ok && errno == 0 {
+			printersCache = []ImpresoraWindows{}
+			printersCacheAt = time.Now()
+			return []ImpresoraWindows{}, nil
 		}
-	} else {
-		_ = json.Unmarshal([]byte(raw), &parsed)
+		return printersCache, fmt.Errorf("error consultando Windows Spooler (EnumPrintersW): %v", lastErr)
 	}
 
-	res := make([]ImpresoraWindows, 0, len(parsed))
-	for _, p := range parsed {
-		estTxt, disp := traducirEstadoImpresora(p.PrinterStatus, p.WorkOffline)
+	buf := make([]byte, needed)
+	r2, _, lastErr := procEnumPrintersW.Call(
+		flags,
+		0,
+		2,
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(needed),
+		uintptr(unsafe.Pointer(&needed)),
+		uintptr(unsafe.Pointer(&returned)),
+	)
+	if r2 == 0 {
+		return printersCache, fmt.Errorf("error leyendo impresoras Windows (EnumPrintersW): %v", lastErr)
+	}
+
+	defaultName := strings.ToLower(strings.TrimSpace(obtenerImpresoraPredeterminadaWindows()))
+	entries := unsafe.Slice((*printerInfo2W)(unsafe.Pointer(&buf[0])), int(returned))
+
+	res := make([]ImpresoraWindows, 0, len(entries))
+	for _, e := range entries {
+		nombre := strings.TrimSpace(utf16PtrToString(e.PrinterName))
+		if nombre == "" {
+			continue
+		}
+		driver := strings.TrimSpace(utf16PtrToString(e.DriverName))
+		puerto := strings.TrimSpace(utf16PtrToString(e.PortName))
+		workOffline := (e.Attributes & printerAttrWorkOffline) != 0
+		shared := (e.Attributes & printerAttrShared) != 0
+		estCod, estTxt, disp := traducirEstadoWin32(e.Status, workOffline)
+
 		res = append(res, ImpresoraWindows{
-			Nombre:         p.Name,
-			Driver:         p.DriverName,
-			Puerto:         p.PortName,
-			EstadoCodigo:   p.PrinterStatus,
+			Nombre:         nombre,
+			Driver:         driver,
+			Puerto:         puerto,
+			EstadoCodigo:   estCod,
 			EstadoTexto:    estTxt,
 			Disponible:     disp,
-			Predeterminada: p.Default,
-			Compartida:     p.Shared,
-			TipoSugerido:   sugerirTipoImpresora(p.Name, p.DriverName),
+			Predeterminada: defaultName != "" && strings.ToLower(nombre) == defaultName,
+			Compartida:     shared,
+			TipoSugerido:   sugerirTipoImpresora(nombre, driver),
 		})
 	}
+
+	sort.Slice(res, func(i, j int) bool {
+		return strings.ToLower(res[i].Nombre) < strings.ToLower(res[j].Nombre)
+	})
 
 	printersCache = res
 	printersCacheAt = time.Now()
@@ -308,11 +400,14 @@ func abrirPropiedadesWindows(nombreImpresora string, preferencias bool) error {
 func buscarNavegadorHeadless() string {
 	pf86 := os.Getenv("ProgramFiles(x86)")
 	pf := os.Getenv("ProgramFiles")
+	localApp := os.Getenv("LocalAppData")
 	candidatos := []string{
 		filepath.Join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
 		filepath.Join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
+		filepath.Join(localApp, "Microsoft", "Edge", "Application", "msedge.exe"),
 		filepath.Join(pf, "Google", "Chrome", "Application", "chrome.exe"),
 		filepath.Join(pf86, "Google", "Chrome", "Application", "chrome.exe"),
+		filepath.Join(localApp, "Google", "Chrome", "Application", "chrome.exe"),
 	}
 	for _, c := range candidatos {
 		if c != "" {
@@ -325,18 +420,89 @@ func buscarNavegadorHeadless() string {
 }
 
 func buscarSumatraPDF() string {
+	candidatos := []string{}
 	if exe, err := os.Executable(); err == nil {
-		cand := filepath.Join(filepath.Dir(exe), "SumatraPDF.exe")
-		if _, err := os.Stat(cand); err == nil {
-			return cand
-		}
+		candidatos = append(candidatos, filepath.Join(filepath.Dir(exe), "SumatraPDF.exe"))
 	}
-	if _, err := os.Stat("SumatraPDF.exe"); err == nil {
-		if abs, err := filepath.Abs("SumatraPDF.exe"); err == nil {
-			return abs
+	if abs, err := filepath.Abs("SumatraPDF.exe"); err == nil {
+		candidatos = append(candidatos, abs)
+	}
+	pf := os.Getenv("ProgramFiles")
+	pf86 := os.Getenv("ProgramFiles(x86)")
+	localApp := os.Getenv("LocalAppData")
+	if pf != "" {
+		candidatos = append(candidatos, filepath.Join(pf, "SumatraPDF", "SumatraPDF.exe"))
+	}
+	if pf86 != "" {
+		candidatos = append(candidatos, filepath.Join(pf86, "SumatraPDF", "SumatraPDF.exe"))
+	}
+	if localApp != "" {
+		candidatos = append(candidatos, filepath.Join(localApp, "SumatraPDF", "SumatraPDF.exe"))
+	}
+	for _, c := range candidatos {
+		if c != "" {
+			if _, err := os.Stat(c); err == nil {
+				return c
+			}
 		}
 	}
 	return ""
+}
+
+func buscarLectorPDFAlternativo() string {
+	pf := os.Getenv("ProgramFiles")
+	pf86 := os.Getenv("ProgramFiles(x86)")
+	candidatos := []string{
+		filepath.Join(pf86, "Adobe", "Acrobat Reader DC", "Reader", "AcroRd32.exe"),
+		filepath.Join(pf, "Adobe", "Acrobat DC", "Acrobat", "Acrobat.exe"),
+		filepath.Join(pf86, "Adobe", "Reader 11.0", "Reader", "AcroRd32.exe"),
+		filepath.Join(pf86, "Adobe", "Reader 10.0", "Reader", "AcroRd32.exe"),
+		filepath.Join(pf, "Adobe", "Reader 11.0", "Reader", "AcroRd32.exe"),
+		filepath.Join(pf86, "Foxit Software", "Foxit PDF Reader", "FoxitPDFReader.exe"),
+		filepath.Join(pf86, "Foxit Software", "Foxit Reader", "FoxitReader.exe"),
+		filepath.Join(pf, "Foxit Software", "Foxit PDF Reader", "FoxitPDFReader.exe"),
+	}
+	for _, c := range candidatos {
+		if c != "" {
+			if _, err := os.Stat(c); err == nil {
+				return c
+			}
+		}
+	}
+	return ""
+}
+
+func renderizarHTMLaPDF(browser, tmpDir, targetInput, pdfPath string) error {
+	modos := []string{"--headless=new", "--headless"}
+	var ultimoErr error
+	for idx, modo := range modos {
+		profileDir := filepath.Join(tmpDir, fmt.Sprintf("browser-profile-%d", idx))
+		args := []string{
+			modo,
+			"--disable-gpu",
+			"--no-first-run",
+			"--no-default-browser-check",
+			"--no-pdf-header-footer",
+			"--disable-extensions",
+			"--user-data-dir=" + profileDir,
+			"--print-to-pdf=" + pdfPath,
+			targetInput,
+		}
+		cmdRender := exec.Command(browser, args...)
+		cmdRender.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		var renderErr bytes.Buffer
+		cmdRender.Stderr = &renderErr
+		err := cmdRender.Run()
+		if st, statErr := os.Stat(pdfPath); statErr == nil && st.Size() > 0 {
+			return nil
+		}
+		if err != nil {
+			ultimoErr = fmt.Errorf("error generando PDF con navegador (%s): %v (%s)", modo, err, strings.TrimSpace(renderErr.String()))
+		} else {
+			ultimoErr = fmt.Errorf("el PDF generado resultó vacío (%s)", modo)
+		}
+	}
+	return ultimoErr
 }
 
 // imprimirHTMLSilencioso convierte HTML (o URL) a PDF con Edge/Chrome headless y lo envía silenciosamente a la impresora Windows elegida
@@ -373,32 +539,11 @@ func imprimirHTMLSilencioso(nombreImpresora, htmlContenido, urlOrigen string, co
 	if browser == "" {
 		return fmt.Errorf("no se encontró Microsoft Edge ni Google Chrome para renderizar el documento")
 	}
-
-	profileDir := filepath.Join(tmpDir, "edge-profile")
-	args := []string{
-		"--headless=new",
-		"--disable-gpu",
-		"--no-first-run",
-		"--no-default-browser-check",
-		"--no-pdf-header-footer",
-		"--disable-extensions",
-		"--user-data-dir=" + profileDir,
-		"--print-to-pdf=" + pdfPath,
-		targetInput,
-	}
-	cmdRender := exec.Command(browser, args...)
-	cmdRender.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	var renderErr bytes.Buffer
-	cmdRender.Stderr = &renderErr
-	if err := cmdRender.Run(); err != nil {
-		return fmt.Errorf("error generando PDF con navegador headless: %v (%s)", err, strings.TrimSpace(renderErr.String()))
+	if err := renderizarHTMLaPDF(browser, tmpDir, targetInput, pdfPath); err != nil {
+		return err
 	}
 
-	if st, err := os.Stat(pdfPath); err != nil || st.Size() == 0 {
-		return fmt.Errorf("el PDF generado resultó vacío")
-	}
-
-	// 2. Ruta rápida opcional: SumatraPDF.exe junto al monitor
+	// 2. Ruta rápida universal (Windows 7 / 8 / 10 / 11): SumatraPDF.exe junto al monitor o instalado
 	if sumatra := buscarSumatraPDF(); sumatra != "" {
 		settings := fmt.Sprintf("%dx,noscale", copias)
 		cmdPrint := exec.Command(sumatra, "-print-to", nombreImpresora, "-print-settings", settings, "-silent", pdfPath)
@@ -409,7 +554,44 @@ func imprimirHTMLSilencioso(nombreImpresora, htmlContenido, urlOrigen string, co
 	}
 
 	// 3. Motor nativo Windows 10/11 (cero dependencias): WinRT Windows.Data.Pdf + System.Drawing.Printing.PrintDocument
-	return imprimirPDFNativoWindows(pdfPath, nombreImpresora, copias)
+	errWinRT := imprimirPDFNativoWindows(pdfPath, nombreImpresora, copias)
+	if errWinRT == nil {
+		return nil
+	}
+
+	// 4. Fallback Windows 7 / 8: Adobe Reader / Foxit Reader instalados en la PC
+	if reader := buscarLectorPDFAlternativo(); reader != "" {
+		if errAlt := imprimirPDFConLectorAlternativo(reader, pdfPath, nombreImpresora, copias); errAlt == nil {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("en Windows 7/8 se requiere colocar SumatraPDF.exe (32 bits) en la carpeta del Monitor para imprimir documentos silenciosamente (o cambiar Documentos a modo 'Windows' en Configuración de Impresoras). Detalle técnico: %v", errWinRT)
+}
+
+func imprimirPDFConLectorAlternativo(readerPath, pdfPath, nombreImpresora string, copias int) error {
+	low := strings.ToLower(filepath.Base(readerPath))
+	for i := 0; i < copias; i++ {
+		var cmd *exec.Cmd
+		if strings.Contains(low, "foxit") {
+			cmd = exec.Command(readerPath, "/t", pdfPath, nombreImpresora)
+		} else {
+			cmd = exec.Command(readerPath, "/n", "/s", "/o", "/h", "/t", pdfPath, nombreImpresora)
+		}
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case <-done:
+		case <-time.After(7 * time.Second):
+			// Adobe Reader suele quedar abierto tras enviar el trabajo al spooler
+			_ = cmd.Process.Kill()
+		}
+	}
+	return nil
 }
 
 func imprimirPDFNativoWindows(pdfPath, nombreImpresora string, copias int) error {
@@ -536,7 +718,7 @@ try {
 	return nil
 }
 
-// imprimirPDFRawIP envía PDF/PS directo por TCP :9100 si la láser es de red por IP
+// imprimirHTMLPorIP envía PDF/PS directo por TCP :9100 si la láser es de red por IP
 func imprimirHTMLPorIP(ip string, puerto int, htmlContenido, urlOrigen string) error {
 	tmpDir, err := os.MkdirTemp("", "lamarina-ip-print-*")
 	if err != nil {
@@ -557,13 +739,7 @@ func imprimirHTMLPorIP(ip string, puerto int, htmlContenido, urlOrigen string) e
 	if browser == "" {
 		return fmt.Errorf("no se encontró Edge/Chrome para generar PDF")
 	}
-	profileDir := filepath.Join(tmpDir, "edge-profile")
-	cmdRender := exec.Command(browser,
-		"--headless=new", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer",
-		"--user-data-dir="+profileDir, "--print-to-pdf="+pdfPath, targetInput,
-	)
-	cmdRender.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	if err := cmdRender.Run(); err != nil {
+	if err := renderizarHTMLaPDF(browser, tmpDir, targetInput, pdfPath); err != nil {
 		return err
 	}
 	pdfBytes, err := os.ReadFile(pdfPath)

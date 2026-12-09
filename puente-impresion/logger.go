@@ -23,11 +23,11 @@ type EventoLog struct {
 }
 
 type MonitorLogger struct {
+	seq         atomic.Int64
 	mu          sync.RWMutex
 	eventos     []EventoLog
 	maxEventos  int
 	subscribers map[chan EventoLog]struct{}
-	seq         int64
 }
 
 var monitorLog = &MonitorLogger{
@@ -38,7 +38,7 @@ var monitorLog = &MonitorLogger{
 
 func registrarLog(canal, estado, comando, destino, mensaje, detalle string, duracionMs int64) EventoLog {
 	ev := EventoLog{
-		ID:         atomic.AddInt64(&monitorLog.seq, 1),
+		ID:         monitorLog.seq.Add(1),
 		Timestamp:  time.Now().Format("15:04:05.000"),
 		Canal:      canal,
 		Estado:     estado,
@@ -68,17 +68,17 @@ func registrarLog(canal, estado, comando, destino, mensaje, detalle string, dura
 		}
 	}
 
-	// Espejo en consola stdout
-	icono := "ℹ️"
+	// Espejo en consola stdout (ASCII puro para compatibilidad total con CMD de Windows 7)
+	icono := "[INFO]"
 	switch estado {
 	case "ok":
-		icono = "✅"
+		icono = "[OK]"
 	case "error":
-		icono = "❌"
+		icono = "[ERR]"
 	case "enviando":
-		icono = "⏳"
+		icono = "[...]"
 	case "alerta":
-		icono = "⚠️"
+		icono = "[WARN]"
 	}
 	if duracionMs > 0 {
 		fmt.Printf("[%s] %s [%s] %s -> %s | %s (%dms)\n", ev.Timestamp, icono, canal, comando, destino, mensaje, duracionMs)

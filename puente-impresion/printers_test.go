@@ -106,3 +106,25 @@ func TestValidarCanalSinImpresora(t *testing.T) {
 		t.Fatalf("mensaje esperado con 'no existe', obtuvo: %s", msg2)
 	}
 }
+
+func TestListarImpresorasWin32Nativo(t *testing.T) {
+	imps, err := listarImpresorasWindows(true)
+	if err != nil {
+		t.Fatalf("EnumPrintersW falló: %v", err)
+	}
+	t.Logf("Detectadas %d impresoras vía Win32 nativo", len(imps))
+	for _, imp := range imps {
+		if strings.TrimSpace(imp.Nombre) == "" {
+			t.Fatalf("se detectó impresora con nombre vacío")
+		}
+	}
+
+	cod, txt, disp := traducirEstadoWin32(printerStatusPaperOut, false)
+	if disp || cod != "PaperOut" || txt != "Sin papel" {
+		t.Fatalf("traducción Win32 inesperada: %s / %s / %v", cod, txt, disp)
+	}
+	cod2, txt2, disp2 := traducirEstadoWin32(0, true)
+	if disp2 || cod2 != "Offline" || !strings.Contains(txt2, "Offline") {
+		t.Fatalf("traducción WorkOffline inesperada: %s / %s / %v", cod2, txt2, disp2)
+	}
+}

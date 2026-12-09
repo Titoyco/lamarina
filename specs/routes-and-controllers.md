@@ -930,7 +930,7 @@ Implementado de forma homogénea en todos los controladores de listado del siste
 | Método | URI | Name | Destino | Middleware | Descripción |
 |---|---|---|---|---|---|
 | GET | `/sistema/impresion` | `sistema.impresion.index` | `SistemaImpresionController@index` | `auth` | Panel por puesto para elegir Servicio Propio (Monitor) vs Windows por tipo de comprobante, ver disponibilidad, asignar impresoras y descargar el paquete del Monitor |
-| GET | `/sistema/impresion/descargar-monitor` | `sistema.impresion.descargar-monitor` | `SistemaImpresionController@descargarMonitor` | `auth` | Empaqueta y descarga en 1 clic `LaMarina-PrintMonitor-Windows.zip` (`LaMarina-PrintMonitor.exe`, `INICIAR_MONITOR.bat`, `ABRIR_VENTANA_MONITOR.bat`, `config.json`, `README.md`, `LEEME_INSTALACION.txt`) |
+| GET | `/sistema/impresion/descargar-monitor` | `sistema.impresion.descargar-monitor` | `SistemaImpresionController@descargarMonitor` | `auth` | Empaqueta y descarga en 1 clic `LaMarina-PrintMonitor-Windows.zip` (binario universal Win 7/8/10/11 32/64 bits Go 1.20.14 `GOARCH=386` + Win32 `EnumPrintersW`: `LaMarina-PrintMonitor.exe`, `INICIAR_MONITOR.bat`, `ABRIR_VENTANA_MONITOR.bat`, `config.json`, `README.md`, `LEEME_INSTALACION.txt`) |
 
 ### 17.2 Endpoints del Servicio Local (`puente-impresion/`, Go `127.0.0.1:8585` / `:8586`)
 | Método | Ruta | Descripción |

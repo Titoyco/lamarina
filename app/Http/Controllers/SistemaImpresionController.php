@@ -71,14 +71,18 @@ class SistemaImpresionController extends Controller
         $zip->addFromString($carpeta . 'ABRIR_VENTANA_MONITOR.bat', $abrirBat);
 
         // Guía rápida de instalación en la PC
-        $leeme = "LA MARINA — MONITOR DE IMPRESION UNIFICADO (WINDOWS)\r\n"
-            . "====================================================\r\n\r\n"
+        $leeme = "LA MARINA - MONITOR DE IMPRESION UNIFICADO v2.1\r\n"
+            . "Compatible con Windows 7 / 8 / 10 / 11 (32 y 64 bits)\r\n"
+            . "=====================================================\r\n\r\n"
             . "1. Descomprima esta carpeta en una ruta fija de la PC (ej: C:\\LaMarina-PrintMonitor\\).\r\n"
             . "2. Haga doble clic en INICIAR_MONITOR.bat para iniciar el servicio (HTTP :8585 / HTTPS :8586).\r\n"
             . "3. Si cierra la ventana del navegador sin querer, haga doble clic en ABRIR_VENTANA_MONITOR.bat\r\n"
             . "   (el servicio sigue corriendo en segundo plano).\r\n"
             . "4. Cada PC guarda su propia configuracion de impresoras en config.json.\r\n"
-            . "   Las impresoras no configuradas quedan en 'Sin impresora' (no disponible).\r\n";
+            . "   Las impresoras no configuradas quedan en 'Sin impresora' (no disponible).\r\n"
+            . "5. Nota Windows 7: Hasar 2G, etiquetas Zebra (EPL2/ZPL), comanderas ESC/POS y la deteccion\r\n"
+            . "   de impresoras funcionan 100% nativamente. Para impresion silenciosa de documentos A4/Pagares\r\n"
+            . "   en Windows 7, el monitor usa SumatraPDF.exe (si esta en esta carpeta) o Adobe/Foxit Reader.\r\n";
         $zip->addFromString($carpeta . 'LEEME_INSTALACION.txt', $leeme);
 
         $zip->close();
