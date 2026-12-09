@@ -584,10 +584,41 @@ class ApplySanMartinSyncCommand extends Command
             ->get()
             ->keyBy('credito');
 
+        // 3b. Proteger créditos que ya recibieron pagos/envíos reales en Laravel (post-migración 2026-12-08) para NO pisar cobranzas nuevas
+        $creditosProtegidos = [];
+        $idsConRecibo = DB::table('recibo_detalles as rd')
+            ->join('recibos as r', 'r.id', '=', 'rd.id_recibo')
+            ->join('creditos as cr', 'cr.id', '=', 'rd.id_credito')
+            ->where('cr.id_sucursal', $idSucursal)
+            ->where('r.anulado', 0)
+            ->whereNotNull('rd.id_credito')
+            ->distinct()
+            ->pluck('rd.id_credito');
+        foreach ($idsConRecibo as $cid) {
+            $creditosProtegidos[(int) $cid] = true;
+        }
+        $idsConPagoLaravel = DB::table('cuotas as cu')
+            ->join('creditos as cr', 'cr.id', '=', 'cu.id_credito')
+            ->where('cr.id_sucursal', $idSucursal)
+            ->where(function ($q) {
+                $q->whereNotNull('cu.id_medio_pago')
+                    ->orWhereNotNull('cu.referencia_pago')
+                    ->orWhere('cu.fecha_ultimo_envio', '>=', '2026-12-08')
+                    ->orWhere('cu.fecha_cobro', '>=', '2026-12-08');
+            })
+            ->distinct()
+            ->pluck('cu.id_credito');
+        foreach ($idsConPagoLaravel as $cid) {
+            $creditosProtegidos[(int) $cid] = true;
+        }
+
         $nuevos = 0;
         $actualizados = 0;
+        $reabiertosAtraso = 0;
+        $protegidosLaravel = 0;
         $sinCambios = 0;
         $sinCliente = 0;
+        $montoAtrasadoRecuperado = 0.0;
         $batchToApply = [];
 
         foreach ($creditos as $cr) {
@@ -600,24 +631,38 @@ class ApplySanMartinSyncCommand extends Command
 
             $cantCuotas = (int) $cr['c'];
             $valorCuota = (float) $cr['vc'];
-            $cuotasResta = (int) $cr['r'];
+            $cuotasResta = max(0, (int) $cr['r']);
+            $cuotasAtrasadas = min(max(0, $cantCuotas - $cuotasResta), max(0, (int) ($cr['ca'] ?? 0)));
+            $cuotasImpagas = min($cantCuotas, $cuotasResta + $cuotasAtrasadas);
             $importeOriginal = (float) $cr['imp'];
             $fechaCredito = (string) $cr['fc'];
-            $esCancelado = ($cuotasResta <= 0);
+            $esCancelado = ($cuotasImpagas <= 0);
             $fechaCancelacion = $esCancelado ? ($cr['fv'] ?: $fechaCredito) : null;
             $idPres = $ymToPresId[$cr['ym']] ?? $defaultPresId;
 
             $ex = $existingCreditos->get($opCode);
             if ($ex) {
+                if (isset($creditosProtegidos[(int) $ex->id])) {
+                    $protegidosLaravel++;
+                    continue;
+                }
+
                 $mismosDatos = abs((float) $ex->importe_original - $importeOriginal) < 0.01
                     && (int) $ex->cantidad_cuotas === $cantCuotas
                     && abs((float) $ex->valor_cuota_ref - $valorCuota) < 0.01
-                    && (int) $ex->cuotas_pendientes === $cuotasResta
+                    && (int) $ex->cuotas_pendientes === $cuotasImpagas
                     && (($ex->fecha_cancelacion === null) === ($fechaCancelacion === null));
 
                 if ($mismosDatos) {
                     $sinCambios++;
                     continue;
+                }
+                if ($ex->fecha_cancelacion !== null && $fechaCancelacion === null) {
+                    $reabiertosAtraso++;
+                }
+                $diffCuotas = max(0, $cuotasImpagas - (int) $ex->cuotas_pendientes);
+                if ($diffCuotas > 0) {
+                    $montoAtrasadoRecuperado += ($diffCuotas * $valorCuota);
                 }
                 $actualizados++;
                 $existingId = (int) $ex->id;
@@ -643,7 +688,8 @@ class ApplySanMartinSyncCommand extends Command
                 'valor_cuota_ref'   => $valorCuota,
                 'fecha_credito'     => $fechaCredito,
                 'fecha_cancelacion' => $fechaCancelacion,
-                'cuotas_resta'      => $cuotasResta,
+                'cuotas_impagas'    => $cuotasImpagas,
+                'cuotas_atrasadas'  => $cuotasAtrasadas,
                 'created_at'        => $now,
                 'updated_at'        => $now,
             ];
@@ -661,7 +707,7 @@ class ApplySanMartinSyncCommand extends Command
 
         $this->newLine();
         $this->info("✓ Lotes TDF nuevos: {$lotesNuevos}");
-        $this->info("✓ Créditos San Martín (ID {$idSucursal}): {$nuevos} nuevos, {$actualizados} actualizados (cuotas/cancelaciones), {$sinCambios} históricos sin cambios" . ($sinCliente > 0 ? ", {$sinCliente} omitidos sin cliente" : '') . '.');
+        $this->info("✓ Créditos San Martín (ID {$idSucursal}): {$nuevos} nuevos, {$actualizados} actualizados ({$reabiertosAtraso} reabiertos por cuotas atrasadas, +\$" . number_format($montoAtrasadoRecuperado, 2, ',', '.') . " recuperados), {$protegidosLaravel} protegidos con cobro/envío en Laravel, {$sinCambios} sin cambios" . ($sinCliente > 0 ? ", {$sinCliente} omitidos sin cliente" : '') . '.');
     }
 
     protected function applyCreditosBatch(array $batch, string $now): void
@@ -672,8 +718,9 @@ class ApplySanMartinSyncCommand extends Command
 
             foreach ($batch as $row) {
                 $existingId = $row['existing_id'];
-                $cuotasResta = $row['cuotas_resta'];
-                unset($row['existing_id'], $row['cuotas_resta']);
+                $cuotasImpagas = (int) $row['cuotas_impagas'];
+                $cuotasAtrasadas = (int) $row['cuotas_atrasadas'];
+                unset($row['existing_id'], $row['cuotas_impagas'], $row['cuotas_atrasadas']);
 
                 if ($existingId) {
                     $upd = $row;
@@ -687,10 +734,12 @@ class ApplySanMartinSyncCommand extends Command
 
                 $cantCuotas = (int) $row['cantidad_cuotas'];
                 $valorCuota = (float) $row['valor_cuota_ref'];
-                $cuotasPagadas = max(0, $cantCuotas - $cuotasResta);
+                $cuotasPagadas = max(0, $cantCuotas - $cuotasImpagas);
+                $finAtrasadas = $cuotasPagadas + $cuotasAtrasadas;
 
                 for ($i = 1; $i <= $cantCuotas; $i++) {
                     $esPagada = ($i <= $cuotasPagadas);
+                    $esAtrasada = (!$esPagada && $i <= $finAtrasadas);
                     $cuotasInsert[] = [
                         'id_credito'         => $creditoId,
                         'num_cuota'          => $i,
@@ -703,8 +752,8 @@ class ApplySanMartinSyncCommand extends Command
                         'referencia_pago'    => null,
                         'banco_envio'        => 'BTF',
                         'fecha_ultimo_envio' => null,
-                        'estado_bancario'    => $esPagada ? 'COB' : null,
-                        'obs_devolucion'     => null,
+                        'estado_bancario'    => $esPagada ? 'COB' : ($esAtrasada ? 'RE' : null),
+                        'obs_devolucion'     => $esAtrasada ? 'Cuota atrasada impaga (db.mdb)' : null,
                         'created_at'         => $now,
                         'updated_at'         => $now,
                     ];

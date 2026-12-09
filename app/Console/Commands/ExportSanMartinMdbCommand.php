@@ -13,6 +13,7 @@ class ExportSanMartinMdbCommand extends Command
                             {--password=namuncura230874 : Clave de acceso de la base Access db.mdb}
                             {--ventas-desde=2026-11-01 : Fecha mínima (YYYY-MM-DD) para exportar ventas e ítems nuevos}
                             {--pagos-desde=2026-01-01 : Fecha mínima (YYYY-MM-DD) para exportar cobros de Cuenta Corriente (RECIBO X)}
+                            {--solo-atrasados : Exporta un paquete compacto únicamente con créditos que poseen cuotas atrasadas impagas (CUOTA_ATRASADA / ATRASADO > 0)}
                             {--output= : Ruta de salida del archivo .json.gz (por defecto storage/app/san_martin_sync.json.gz)}';
 
     protected $description = 'Exporta catálogo de productos, stock de San Martín, clientes, créditos, ventas recientes y cobros Cta. Cte. desde Access db.mdb a un paquete portable .json.gz para aplicar en local o Donweb';
@@ -50,14 +51,31 @@ class ExportSanMartinMdbCommand extends Command
 
             $ventasDesde = (string) ($this->option('ventas-desde') ?: '2026-11-01');
             $pagosDesde = (string) ($this->option('pagos-desde') ?: '2026-01-01');
+            $soloAtrasados = (bool) $this->option('solo-atrasados');
 
-            $categorias = $this->exportCategorias();
-            $subcategorias = $this->exportSubcategorias();
-            $productos = $this->exportProductos();
-            $clientes = $this->exportClientes();
-            [$lotesTdf, $creditos] = $this->exportCreditosYLotes();
-            $ventas = $this->exportVentas($ventasDesde);
-            $pagosCtaCte = $this->exportPagosCtaCte($pagosDesde);
+            if ($soloAtrasados) {
+                $categorias = [];
+                $subcategorias = [];
+                $productos = [];
+                $clientes = $this->exportClientes();
+                [$lotesTdf, $creditos] = $this->exportCreditosYLotes(true);
+                $ventas = [];
+                $pagosCtaCte = [];
+                // Dejar solo los clientes referenciados por créditos atrasados (minimiza el tamaño del archivo)
+                $persUsados = array_flip(array_column($creditos, 'pers'));
+                $clientes = array_values(array_map(fn ($c) => [
+                    'id_persona' => $c['id_persona'],
+                    'dni'        => $c['dni'],
+                ], array_filter($clientes, fn ($c) => isset($persUsados[$c['id_persona']]))));
+            } else {
+                $categorias = $this->exportCategorias();
+                $subcategorias = $this->exportSubcategorias();
+                $productos = $this->exportProductos();
+                $clientes = $this->exportClientes();
+                [$lotesTdf, $creditos] = $this->exportCreditosYLotes(false);
+                $ventas = $this->exportVentas($ventasDesde);
+                $pagosCtaCte = $this->exportPagosCtaCte($pagosDesde);
+            }
 
             $payload = [
                 'meta' => [
@@ -350,7 +368,7 @@ class ExportSanMartinMdbCommand extends Command
         return array_values($byPersona);
     }
 
-    protected function exportCreditosYLotes(): array
+    protected function exportCreditosYLotes(bool $soloAtrasados = false): array
     {
         $this->info('5/5 Leyendo lotes TDF y créditos personales (MOVIMIENTO_CREDITOS + MOVIMIENTO)...');
 
@@ -392,13 +410,14 @@ class ExportSanMartinMdbCommand extends Command
             $numeroLote++;
         }
 
-        // 2. Leer todos los créditos personales válidos
+        // 2. Leer créditos personales válidos (incluyendo CUOTA_ATRASADA y ATRASADO impagos!)
+        $whereExtra = $soloAtrasados ? ' AND (mc.CUOTA_ATRASADA > 0 OR mc.ATRASADO > 0)' : '';
         $sql = "SELECT
-                    mc.ID_OPERACION, mc.TOTAL, mc.CUOTA, mc.RESTA, mc.FECHA AS FECHA_VENC,
+                    mc.ID_OPERACION, mc.TOTAL, mc.CUOTA, mc.RESTA, mc.CUOTA_ATRASADA, mc.ATRASADO, mc.FECHA AS FECHA_VENC,
                     m.idcliente, m.fecha AS FECHA_MOV
                 FROM MOVIMIENTO_CREDITOS mc
                 INNER JOIN MOVIMIENTO m ON mc.ID_OPERACION = m.id_operacion
-                WHERE mc.TOTAL > 0 AND mc.CUOTA > 0
+                WHERE mc.TOTAL > 0 AND mc.CUOTA > 0{$whereExtra}
                 ORDER BY mc.ID_OPERACION ASC";
 
         $rs = $this->conn->Execute($sql);
@@ -410,6 +429,12 @@ class ExportSanMartinMdbCommand extends Command
             $cantCuotas = (int) $rs->Fields('CUOTA')->Value;
             $valorCuota = round((float) $rs->Fields('TOTAL')->Value, 2);
             $cuotasResta = max(0, (int) $rs->Fields('RESTA')->Value);
+            $atrasado = max(0.0, round((float) ($rs->Fields('ATRASADO')->Value ?? 0), 2));
+            $cuotasAtrasadas = 0;
+            if ($atrasado > 0 && $valorCuota > 0) {
+                $maxPosiblesAtrasadas = max(0, $cantCuotas - $cuotasResta);
+                $cuotasAtrasadas = min($maxPosiblesAtrasadas, max(1, (int) round($atrasado / $valorCuota)));
+            }
 
             $parsedFechaVenc = $this->parseDate($rs->Fields('FECHA_VENC')->Value);
             $fechaCredito = $this->parseDate($rs->Fields('FECHA_MOV')->Value)
@@ -435,6 +460,8 @@ class ExportSanMartinMdbCommand extends Command
                 'c'    => $cantCuotas,
                 'vc'   => $valorCuota,
                 'r'    => $cuotasResta,
+                'ca'   => $cuotasAtrasadas,
+                'at'   => $atrasado,
                 'fc'   => $fechaCredito,
                 'fv'   => $parsedFechaVenc,
                 'ym'   => $ym,
