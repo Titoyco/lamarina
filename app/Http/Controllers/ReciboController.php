@@ -515,24 +515,55 @@ class ReciboController extends Controller
                 ]);
             }
 
-            // Si el recibo anulado fue abonado usando Dinero en Cuenta (Saldo a Favor), reintegrarlo al cliente
-            $mpAnulado = $recibo->id_medio_pago ? \App\Models\MedioPago::find($recibo->id_medio_pago) : null;
-            $fueConDineroEnCuenta = ($mpAnulado?->tipo_base === 'saldo_favor'
-                || str_contains(strtolower((string) $recibo->medio_pago), 'saldo a favor')
-                || str_contains(strtolower((string) $recibo->medio_pago), 'dinero en cuenta'));
-            if ($fueConDineroEnCuenta && (float) $recibo->importe_total > 0) {
+            // Si el recibo anulado utilizó Dinero en Cuenta (Saldo a Favor) — ya sea total o parcial en cobro combinado — reintegrar el importe exacto
+            $montoFavorDevolver = 0.0;
+            $tieneDetallesPorMedio = false;
+            foreach ($recibo->detalles as $det) {
+                $cLow = strtolower((string) $det->concepto);
+                if (is_null($det->id_cuota) && str_contains($cLow, 'pago cuenta corriente')) {
+                    $tieneDetallesPorMedio = true;
+                    if (str_contains($cLow, 'dinero en cuenta') || str_contains($cLow, 'saldo a favor')) {
+                        $montoFavorDevolver += (float) $det->importe;
+                    }
+                }
+            }
+            if ($montoFavorDevolver <= 0 && !$tieneDetallesPorMedio) {
+                $mpAnulado = $recibo->id_medio_pago ? \App\Models\MedioPago::find($recibo->id_medio_pago) : null;
+                $fueConDineroEnCuenta = ($mpAnulado?->tipo_base === 'saldo_favor'
+                    || str_contains(strtolower((string) $recibo->medio_pago), 'saldo a favor')
+                    || str_contains(strtolower((string) $recibo->medio_pago), 'dinero en cuenta'));
+                if ($fueConDineroEnCuenta && (float) $recibo->importe_total > 0) {
+                    $montoFavorDevolver = (float) $recibo->importe_total;
+                }
+            } elseif ($montoFavorDevolver <= 0 && $tieneDetallesPorMedio) {
+                // Compatibilidad con recibos legacy de 1 solo renglón ("Pago Cuenta Corriente (entrega a cuenta)")
+                $mpAnulado = $recibo->id_medio_pago ? \App\Models\MedioPago::find($recibo->id_medio_pago) : null;
+                $esLegacyUnicoFavor = ($mpAnulado?->tipo_base === 'saldo_favor'
+                    || (!str_starts_with(strtolower((string) $recibo->medio_pago), 'combinado')
+                        && (str_contains(strtolower((string) $recibo->medio_pago), 'saldo a favor')
+                            || str_contains(strtolower((string) $recibo->medio_pago), 'dinero en cuenta'))));
+                if ($esLegacyUnicoFavor && (float) $recibo->importe_total > 0) {
+                    $montoFavorDevolver = (float) $recibo->importe_total;
+                }
+            }
+            if ($montoFavorDevolver > 0) {
                 $cliLockFav = Cliente::lockForUpdate()->find($cliente->id);
                 if ($cliLockFav) {
                     $cliLockFav->update([
-                        'saldo_a_favor' => round((float) ($cliLockFav->saldo_a_favor ?? 0) + (float) $recibo->importe_total, 2),
+                        'saldo_a_favor' => round((float) ($cliLockFav->saldo_a_favor ?? 0) + $montoFavorDevolver, 2),
                     ]);
                 }
             }
 
-            // Revertir abono a Cuenta Corriente si el recibo incluía cobro de Cta. Cte.
+            // Revertir abono a Cuenta Corriente si el recibo incluía cobro de Cta. Cte. (incluye renglones pagados con Saldo a Favor, Tarjeta, Efectivo, Crédito Personal, etc., excluyendo solo acreditación de excedente)
             $montoCtaCteRevertir = 0.0;
             foreach ($recibo->detalles as $det) {
-                if (is_null($det->id_cuota) && str_contains(strtolower((string) $det->concepto), 'cuenta corriente') && !str_contains(strtolower((string) $det->concepto), 'saldo a favor')) {
+                $cLow = strtolower((string) $det->concepto);
+                if (is_null($det->id_cuota)
+                    && str_contains($cLow, 'cuenta corriente')
+                    && !str_contains($cLow, 'acreditación')
+                    && !str_contains($cLow, 'acreditacion')
+                    && !str_contains($cLow, 'excedente')) {
                     $montoCtaCteRevertir += (float) $det->importe;
                 }
             }

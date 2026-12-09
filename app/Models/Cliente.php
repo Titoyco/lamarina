@@ -346,29 +346,108 @@ class Cliente extends Model implements Auditable
 
         $deudaCuotas = round($deudaTotal, 2);
         $deudaCtaCte = $this->deuda_cuenta_corriente;
-        $deudaTotalConsolidada = round($deudaCuotas + $deudaCtaCte, 2);
+        $saldoAFavor = max(0.0, round((float) ($this->saldo_a_favor ?? 0), 2));
+        $compensableFavor = round(min($deudaCtaCte, $saldoAFavor), 2);
+        $deudaCtaCteNeta = round(max(0.0, $deudaCtaCte - $compensableFavor), 2);
 
-        $totalAPagar = round($atrasado + $esteMes + $deudaCtaCte, 2);
+        $deudaTotalConsolidada = round($deudaCuotas + $deudaCtaCteNeta, 2);
+
+        $totalAPagar = round($atrasado + $esteMes + $deudaCtaCteNeta, 2);
         $totalProx3 = round($proximosMeses[1]['total'] + $proximosMeses[2]['total'] + $proximosMeses[3]['total'], 2);
 
         $limiteTotal = (float) ($this->limite_efectivo ?? $this->limite ?? 0);
         $limiteDisponible = max(0, round($limiteTotal - $deudaTotalConsolidada, 2));
 
         return [
-            'deuda_cuotas'           => $deudaCuotas,
-            'deuda_ctacte'           => $deudaCtaCte,
-            'deuda_total'            => $deudaTotalConsolidada,
-            'atrasado'               => round($atrasado, 2),
-            'cuotas_atrasadas'       => $cuotasAtrasadas,
-            'este_mes'               => round($esteMes, 2),
-            'cuotas_este_mes'        => $cuotasEsteMes,
-            'total_a_pagar'          => $totalAPagar,
-            'proximos_meses'         => $proximosMeses,
-            'total_proximos_3_meses' => $totalProx3,
-            'posteriores'            => round($posteriores, 2),
-            'limite_total'           => $limiteTotal,
-            'limite_disponible'      => $limiteDisponible,
-            'lote_activo'            => $loteActivo,
+            'deuda_cuotas'             => $deudaCuotas,
+            'deuda_ctacte'             => $deudaCtaCte,
+            'saldo_a_favor'            => $saldoAFavor,
+            'compensable_favor_ctacte' => $compensableFavor,
+            'deuda_ctacte_neta'        => $deudaCtaCteNeta,
+            'deuda_total'              => $deudaTotalConsolidada,
+            'atrasado'                 => round($atrasado, 2),
+            'cuotas_atrasadas'         => $cuotasAtrasadas,
+            'este_mes'                 => round($esteMes, 2),
+            'cuotas_este_mes'          => $cuotasEsteMes,
+            'total_a_pagar'            => $totalAPagar,
+            'proximos_meses'           => $proximosMeses,
+            'total_proximos_3_meses'   => $totalProx3,
+            'posteriores'              => round($posteriores, 2),
+            'limite_total'             => $limiteTotal,
+            'limite_disponible'        => $limiteDisponible,
+            'lote_activo'              => $loteActivo,
+        ];
+    }
+
+    /**
+     * Carga un importe a Cuenta Corriente compensando automáticamente cualquier Saldo a Favor existente.
+     * Debe invocarse dentro de DB::transaction() sobre una instancia obtenida con lockForUpdate().
+     */
+    public function cargarCuentaCorrienteConCompensacion(float $montoCargo): array
+    {
+        $montoCargo = round(max(0.0, $montoCargo), 2);
+        $saldoAnt = round((float) ($this->saldo ?? 0), 2);
+        $saldoFavorAnt = max(0.0, round((float) ($this->saldo_a_favor ?? 0), 2));
+
+        $compensadoFavor = round(min($montoCargo, $saldoFavorAnt), 2);
+        $cargoNeto = round(max(0.0, $montoCargo - $compensadoFavor), 2);
+
+        $saldoNuevo = round($saldoAnt - $cargoNeto, 2);
+        if (abs($saldoNuevo) < 0.01) {
+            $saldoNuevo = 0.00;
+        }
+        $saldoFavorNuevo = round(max(0.0, $saldoFavorAnt - $compensadoFavor), 2);
+
+        $this->update([
+            'saldo'         => $saldoNuevo,
+            'saldo_a_favor' => $saldoFavorNuevo,
+        ]);
+
+        return [
+            'monto_cargo'        => $montoCargo,
+            'compensado_favor'   => $compensadoFavor,
+            'cargo_neto'         => $cargoNeto,
+            'saldo_anterior'     => $saldoAnt,
+            'saldo_nuevo'        => $saldoNuevo,
+            'deuda_ctacte_nueva' => $saldoNuevo < 0 ? round(abs($saldoNuevo), 2) : 0.0,
+            'saldo_favor_ant'    => $saldoFavorAnt,
+            'saldo_favor_nuevo'  => $saldoFavorNuevo,
+        ];
+    }
+
+    /**
+     * Acredita un importe a favor del cliente descontando primero cualquier deuda abierta en Cuenta Corriente
+     * y acreditando únicamente el remanente en saldo_a_favor.
+     * Debe invocarse dentro de DB::transaction() sobre una instancia obtenida con lockForUpdate().
+     */
+    public function acreditarConCompensacionCtaCte(float $montoAcreditar): array
+    {
+        $montoAcreditar = round(max(0.0, $montoAcreditar), 2);
+        $saldoAnt = round((float) ($this->saldo ?? 0), 2);
+        $deudaAnt = $saldoAnt < 0 ? round(abs($saldoAnt), 2) : 0.0;
+
+        $aplicadoCtaCte = round(min($montoAcreditar, $deudaAnt), 2);
+        $excedenteFavor = round(max(0.0, $montoAcreditar - $aplicadoCtaCte), 2);
+
+        $saldoNuevo = round($saldoAnt + $aplicadoCtaCte, 2);
+        if (abs($saldoNuevo) < 0.01) {
+            $saldoNuevo = 0.00;
+        }
+        $saldoFavorAnt = max(0.0, round((float) ($this->saldo_a_favor ?? 0), 2));
+        $saldoFavorNuevo = round($saldoFavorAnt + $excedenteFavor, 2);
+
+        $this->update([
+            'saldo'         => $saldoNuevo,
+            'saldo_a_favor' => $saldoFavorNuevo,
+        ]);
+
+        return [
+            'monto_total'        => $montoAcreditar,
+            'aplicado_ctacte'    => $aplicadoCtaCte,
+            'excedente_favor'    => $excedenteFavor,
+            'saldo_nuevo'        => $saldoNuevo,
+            'deuda_ctacte_nueva' => $saldoNuevo < 0 ? round(abs($saldoNuevo), 2) : 0.0,
+            'saldo_favor_nuevo'  => $saldoFavorNuevo,
         ];
     }
 }

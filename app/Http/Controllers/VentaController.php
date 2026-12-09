@@ -1240,18 +1240,27 @@ class VentaController extends Controller
                     ]);
                 }
 
-                // 2b-bis. Cargar importe en Cuenta Corriente (clientes.saldo < 0 = deuda Cta. Cte.)
+                // 2b-bis. Cargar importe en Cuenta Corriente compensando automáticamente cualquier Saldo a Favor disponible
                 if ($montoCuentaCorriente > 0 && $cliente && !$esPresupuesto && !$esNotaCredito) {
                     $cliLock = Cliente::lockForUpdate()->findOrFail($cliente->id);
-                    $saldoAnt = round((float) ($cliLock->saldo ?? 0), 2);
-                    $saldoNue = round($saldoAnt - $montoCuentaCorriente, 2);
-                    $cliLock->update(['saldo' => $saldoNue]);
+                    $comp = $cliLock->cargarCuentaCorrienteConCompensacion($montoCuentaCorriente);
 
-                    $deudaNueva = $saldoNue < 0 ? round(abs($saldoNue), 2) : 0.0;
+                    if ($comp['compensado_favor'] > 0) {
+                        $dfVenta = $venta->datos_fiscales ?? [];
+                        $dfVenta['saldo_a_favor_compensado_ctacte'] = $comp['compensado_favor'];
+                        $venta->update(['datos_fiscales' => $dfVenta]);
+                    }
+
+                    $msgCtaCte = "COMPRA EN CUENTA CORRIENTE ({$comprobanteFormateado}): $" . number_format($montoCuentaCorriente, 2, ',', '.');
+                    if ($comp['compensado_favor'] > 0) {
+                        $msgCtaCte .= " — Compensados automáticamente $" . number_format($comp['compensado_favor'], 2, ',', '.') . " de Saldo a Favor (cargado neto a Cta. Cte.: $" . number_format($comp['cargo_neto'], 2, ',', '.') . ", saldo a favor restante: $" . number_format($comp['saldo_favor_nuevo'], 2, ',', '.') . ")";
+                    }
+                    $msgCtaCte .= ". Saldo deudor Cta. Cte.: $" . number_format($comp['deuda_ctacte_nueva'], 2, ',', '.') . ".";
+
                     $cliLock->novedades()->create([
                         'user_id'        => $user?->id,
                         'usuario_nombre' => $user?->name ?? 'Operador',
-                        'mensaje'        => "COMPRA EN CUENTA CORRIENTE ({$comprobanteFormateado}): +$" . number_format($montoCuentaCorriente, 2, ',', '.') . " cargados a Cta. Cte. Saldo deudor Cta. Cte.: $" . number_format($deudaNueva, 2, ',', '.') . ".",
+                        'mensaje'        => $msgCtaCte,
                         'origen_accion'  => 'cuenta_corriente',
                     ]);
                 }
@@ -2098,18 +2107,27 @@ class VentaController extends Controller
                     }
                 }
 
-                // B2. Si la venta anterior había cargado deuda en Cuenta Corriente, revertirla del cliente original
+                // B2. Si la venta anterior había cargado deuda en Cuenta Corriente, revertirla (y reintegrar eventual Saldo a Favor compensado)
                 if ($ctaCteAnteriorUsado > 0 && $venta->id_cliente) {
                     $cliOrigCta = Cliente::lockForUpdate()->find($venta->id_cliente);
                     if ($cliOrigCta) {
+                        $compFavorPrev = min($ctaCteAnteriorUsado, max(0.0, round((float) ($venta->datos_fiscales['saldo_a_favor_compensado_ctacte'] ?? 0), 2)));
+                        $ctaCteNetoRevertir = round(max(0.0, $ctaCteAnteriorUsado - $compFavorPrev), 2);
                         $saldoPrevCta = (float) ($cliOrigCta->saldo ?? 0);
-                        $nuevoSaldoCta = round($saldoPrevCta + $ctaCteAnteriorUsado, 2);
-                        $cliOrigCta->update(['saldo' => $nuevoSaldoCta]);
+                        $nuevoSaldoCta = round($saldoPrevCta + $ctaCteNetoRevertir, 2);
+                        if (abs($nuevoSaldoCta) < 0.01) {
+                            $nuevoSaldoCta = 0.00;
+                        }
+                        $nuevoFavorOrigCta = round((float) ($cliOrigCta->saldo_a_favor ?? 0) + $compFavorPrev, 2);
+                        $cliOrigCta->update([
+                            'saldo'         => $nuevoSaldoCta,
+                            'saldo_a_favor' => $nuevoFavorOrigCta,
+                        ]);
                         $deudaPost = max(0, round(-$nuevoSaldoCta, 2));
                         $cliOrigCta->novedades()->create([
                             'user_id'        => $user?->id,
                             'usuario_nombre' => $user?->name ?? 'Operador',
-                            'mensaje'        => "CAMBIO MEDIO DE PAGO (Factura {$venta->comprobante}): Reversión de $" . number_format($ctaCteAnteriorUsado, 2, ',', '.') . " en Cuenta Corriente (pasó de {$medioAnteriorLabel} a {$nuevoMedioModel->nombre}). Saldo deudor Cta. Cte.: $" . number_format($deudaPost, 2, ',', '.') . ".",
+                            'mensaje'        => "CAMBIO MEDIO DE PAGO (Factura {$venta->comprobante}): Reversión de $" . number_format($ctaCteNetoRevertir, 2, ',', '.') . " en Cuenta Corriente" . ($compFavorPrev > 0 ? " + reintegro de $" . number_format($compFavorPrev, 2, ',', '.') . " a Saldo a Favor" : '') . " (pasó de {$medioAnteriorLabel} a {$nuevoMedioModel->nombre}). Saldo deudor Cta. Cte.: $" . number_format($deudaPost, 2, ',', '.') . ".",
                             'origen_accion'  => 'cuenta_corriente',
                         ]);
                     }
@@ -2132,17 +2150,16 @@ class VentaController extends Controller
                     ]);
                 }
 
-                // C2. Si el nuevo medio es Cuenta Corriente, imputar el total a la cuenta abierta del cliente
+                // C2. Si el nuevo medio es Cuenta Corriente, imputar el total compensando Saldo a Favor disponible
+                $compFavorNuevoCtaCte = 0.0;
                 if ($esNuevoCtaCte && $clienteDestino) {
                     $cliDestCta = Cliente::lockForUpdate()->findOrFail($clienteDestino->id);
-                    $saldoPrevDest = (float) ($cliDestCta->saldo ?? 0);
-                    $nuevoSaldoDest = round($saldoPrevDest - $totalVenta, 2);
-                    $cliDestCta->update(['saldo' => $nuevoSaldoDest]);
-                    $deudaDestPost = max(0, round(-$nuevoSaldoDest, 2));
+                    $compDest = $cliDestCta->cargarCuentaCorrienteConCompensacion($totalVenta);
+                    $compFavorNuevoCtaCte = $compDest['compensado_favor'];
                     $cliDestCta->novedades()->create([
                         'user_id'        => $user?->id,
                         'usuario_nombre' => $user?->name ?? 'Operador',
-                        'mensaje'        => "CAMBIO MEDIO DE PAGO (Factura {$venta->comprobante}): Cargo a Cuenta Corriente (pendiente de pago) por $" . number_format($totalVenta, 2, ',', '.') . ". Saldo deudor Cta. Cte.: $" . number_format($deudaDestPost, 2, ',', '.') . ". Motivo: {$motivo}",
+                        'mensaje'        => "CAMBIO MEDIO DE PAGO (Factura {$venta->comprobante}): Cargo a Cuenta Corriente por $" . number_format($totalVenta, 2, ',', '.') . ($compFavorNuevoCtaCte > 0 ? " (compensados $" . number_format($compFavorNuevoCtaCte, 2, ',', '.') . " de Saldo a Favor, neto Cta. Cte. $" . number_format($compDest['cargo_neto'], 2, ',', '.') . ")" : '') . ". Saldo deudor Cta. Cte.: $" . number_format($compDest['deuda_ctacte_nueva'], 2, ',', '.') . ". Motivo: {$motivo}",
                         'origen_accion'  => 'cuenta_corriente',
                     ]);
                 }
@@ -2208,6 +2225,13 @@ class VentaController extends Controller
 
                 $trazaObs = "[Cambio Medio Pago " . now()->format('d/m/Y H:i') . " por " . ($user?->name ?? 'Operador') . ": {$medioAnteriorLabel} → {$nuevoMedioModel->nombre}" . ($nuevoCredito ? " ({$cuotasNum}c - Créd {$nuevoCredito->full_identificador})" : '') . " | Motivo: {$motivo}]";
 
+                $dfCambioMp = $venta->datos_fiscales ?? [];
+                if ($compFavorNuevoCtaCte > 0) {
+                    $dfCambioMp['saldo_a_favor_compensado_ctacte'] = $compFavorNuevoCtaCte;
+                } else {
+                    unset($dfCambioMp['saldo_a_favor_compensado_ctacte']);
+                }
+
                 $updateData = [
                     'medio_pago'          => $nuevoMedioModel->codigo,
                     'id_medio_pago'       => $nuevoMedioModel->id,
@@ -2218,6 +2242,7 @@ class VentaController extends Controller
                     'cuotas_credito'      => $esNuevoCredito ? $cuotasNum : null,
                     'valor_cuota_credito' => $esNuevoCredito ? $valorCuotaRef : null,
                     'observaciones'       => trim(($venta->observaciones ? $venta->observaciones . ' | ' : '') . $trazaObs),
+                    'datos_fiscales'      => $dfCambioMp,
                 ];
 
                 if ($clienteDestino && (!$venta->id_cliente || $esNuevoCredito || $esNuevoSaldoFavor || $esNuevoCtaCte)) {
@@ -2455,10 +2480,13 @@ class VentaController extends Controller
                 $ctaCteUsado = (float) $venta->total;
             }
 
-            if ($ctaCteUsado > 0 && $venta->id_cliente) {
+            $compensadoFavorCtaCte = min($ctaCteUsado, max(0.0, round((float) ($venta->datos_fiscales['saldo_a_favor_compensado_ctacte'] ?? 0), 2)));
+            $ctaCteNetoRevertir = round(max(0.0, $ctaCteUsado - $compensadoFavorCtaCte), 2);
+
+            if ($ctaCteNetoRevertir > 0 && $venta->id_cliente) {
                 $cliLockCta = Cliente::lockForUpdate()->find($venta->id_cliente);
                 if ($cliLockCta) {
-                    $saldoNuevoCta = round((float) ($cliLockCta->saldo ?? 0) + $ctaCteUsado, 2);
+                    $saldoNuevoCta = round((float) ($cliLockCta->saldo ?? 0) + $ctaCteNetoRevertir, 2);
                     if (abs($saldoNuevoCta) < 0.01) {
                         $saldoNuevoCta = 0.00;
                     }
@@ -2466,14 +2494,14 @@ class VentaController extends Controller
                     $cliLockCta->novedades()->create([
                         'user_id'        => auth()->id(),
                         'usuario_nombre' => auth()->user()?->name ?? 'Operador',
-                        'mensaje'        => "ANULACIÓN FACTURA {$venta->comprobante}: Se revirtieron $" . number_format($ctaCteUsado, 2, ',', '.') . " de Cuenta Corriente. Motivo: {$request->motivo}",
+                        'mensaje'        => "ANULACIÓN FACTURA {$venta->comprobante}: Se revirtieron $" . number_format($ctaCteNetoRevertir, 2, ',', '.') . " de Cuenta Corriente. Motivo: {$request->motivo}",
                         'origen_accion'  => 'cuenta_corriente',
                     ]);
                 }
             }
 
             $acreditarRestoAFavor = $request->boolean('acreditar_saldo_favor');
-            $montoAAcreditar = round($saldoFavorUsado, 2);
+            $montoAAcreditar = round($saldoFavorUsado + $compensadoFavorCtaCte, 2);
 
             if ($acreditarRestoAFavor && !$venta->credito) {
                 // Si el operador eligió dejar el importe cobrado como saldo a favor del cliente (evitando duplicar el saldo a favor ya reintegrado)
@@ -2788,17 +2816,23 @@ class VentaController extends Controller
                     ];
                 }
 
-                // 4. Acreditar Saldo a Favor del cliente o registrar retiro en efectivo de Caja
+                // 4. Acreditar Saldo a Favor del cliente (compensando primero deuda de Cta. Cte. si existiera) o registrar retiro en efectivo de Caja
                 if ($destino === 'saldo_a_favor' && $clienteDestino) {
-                    $saldoAnt = round((float) ($clienteDestino->saldo_a_favor ?? 0), 2);
-                    $saldoNue = round($saldoAnt + $totalDevolucion, 2);
-                    $clienteDestino->update(['saldo_a_favor' => $saldoNue]);
+                    $cliDestLock = Cliente::lockForUpdate()->findOrFail($clienteDestino->id);
+                    $resCred = $cliDestLock->acreditarConCompensacionCtaCte($totalDevolucion);
 
-                    $clienteDestino->novedades()->create([
+                    $partesDev = [];
+                    if ($resCred['aplicado_ctacte'] > 0) {
+                        $partesDev[] = "descontados $" . number_format($resCred['aplicado_ctacte'], 2, ',', '.') . " de Cuenta Corriente (deuda Cta. Cte. restante: $" . number_format($resCred['deuda_ctacte_nueva'], 2, ',', '.') . ")";
+                    }
+                    if ($resCred['excedente_favor'] > 0) {
+                        $partesDev[] = "+$" . number_format($resCred['excedente_favor'], 2, ',', '.') . " acreditados como Saldo a Favor (nuevo saldo a favor: $" . number_format($resCred['saldo_favor_nuevo'], 2, ',', '.') . ")";
+                    }
+                    $cliDestLock->novedades()->create([
                         'user_id'        => $user?->id,
                         'usuario_nombre' => $user?->name ?? 'Operador',
-                        'mensaje'        => "DEVOLUCIÓN / CAMBIO ({$nc->comprobante} sobre Factura {$venta->comprobante}): +$" . number_format($totalDevolucion, 2, ',', '.') . " acreditados como Saldo a Favor. Nuevo saldo a favor: $" . number_format($saldoNue, 2, ',', '.') . ". Motivo: {$validated['motivo']}",
-                        'origen_accion'  => 'saldo_a_favor',
+                        'mensaje'        => "DEVOLUCIÓN / CAMBIO ({$nc->comprobante} sobre Factura {$venta->comprobante}): " . implode(' y ', $partesDev) . ". Motivo: {$validated['motivo']}",
+                        'origen_accion'  => $resCred['aplicado_ctacte'] > 0 ? 'cuenta_corriente' : 'saldo_a_favor',
                     ]);
                 } elseif ($destino === 'efectivo' && $cajaActiva) {
                     CajaMovimiento::create([
@@ -3173,13 +3207,19 @@ class VentaController extends Controller
                         ]);
                     } elseif ($destinoFavor === 'saldo_a_favor' && $cliente) {
                         $cliLock = Cliente::lockForUpdate()->findOrFail($cliente->id);
-                        $saldoFavNue = round((float) ($cliLock->saldo_a_favor ?? 0) + $montoFavor, 2);
-                        $cliLock->update(['saldo_a_favor' => $saldoFavNue]);
+                        $resCred = $cliLock->acreditarConCompensacionCtaCte($montoFavor);
+                        $partesC = [];
+                        if ($resCred['aplicado_ctacte'] > 0) {
+                            $partesC[] = "descontados $" . number_format($resCred['aplicado_ctacte'], 2, ',', '.') . " de Cta. Cte.";
+                        }
+                        if ($resCred['excedente_favor'] > 0) {
+                            $partesC[] = "+$" . number_format($resCred['excedente_favor'], 2, ',', '.') . " acreditados en Saldo a Favor (nuevo saldo: $" . number_format($resCred['saldo_favor_nuevo'], 2, ',', '.') . ")";
+                        }
                         $cliLock->novedades()->create([
                             'user_id'        => $user?->id,
                             'usuario_nombre' => $user?->name ?? 'Operador',
-                            'mensaje'        => "CAMBIO / DEVOLUCIÓN ({$comprobanteNc}): +$" . number_format($montoFavor, 2, ',', '.') . " acreditados en Saldo a Favor. Nuevo saldo: $" . number_format($saldoFavNue, 2, ',', '.') . ".",
-                            'origen_accion'  => 'saldo_a_favor',
+                            'mensaje'        => "CAMBIO / DEVOLUCIÓN ({$comprobanteNc}): " . implode(' y ', $partesC) . ".",
+                            'origen_accion'  => $resCred['aplicado_ctacte'] > 0 ? 'cuenta_corriente' : 'saldo_a_favor',
                         ]);
                     } elseif ($destinoFavor === 'efectivo') {
                         CajaMovimiento::create([
@@ -3247,6 +3287,7 @@ class VentaController extends Controller
                 if ($tieneLlevados) {
                     $numVenta = $sucursal->siguienteNumeroComprobante();
                     $idCredito = null;
+                    $compensadoFavorCambioCtaCte = 0.0;
 
                     if ($diferencia > 0) {
                         $tipoComprobanteVenta = $tipoFacturaBase;
@@ -3296,12 +3337,12 @@ class VentaController extends Controller
                             $idCredito = $cred->id;
                         } elseif ($esCtaCte && $cliente) {
                             $cliLock = Cliente::lockForUpdate()->findOrFail($cliente->id);
-                            $saldoNue = round((float) ($cliLock->saldo ?? 0) - $montoFacturar, 2);
-                            $cliLock->update(['saldo' => $saldoNue]);
+                            $compCambio = $cliLock->cargarCuentaCorrienteConCompensacion($montoFacturar);
+                            $compensadoFavorCambioCtaCte = $compCambio['compensado_favor'];
                             $cliLock->novedades()->create([
                                 'user_id'        => $user?->id,
                                 'usuario_nombre' => $user?->name ?? 'Operador',
-                                'mensaje'        => "CAMBIO EN CUENTA CORRIENTE ({$comprobanteVenta}): Diferencia +$" . number_format($montoFacturar, 2, ',', '.') . " cargada a Cta. Cte.",
+                                'mensaje'        => "CAMBIO EN CUENTA CORRIENTE ({$comprobanteVenta}): Diferencia $" . number_format($montoFacturar, 2, ',', '.') . ($compensadoFavorCambioCtaCte > 0 ? " (compensados $" . number_format($compensadoFavorCambioCtaCte, 2, ',', '.') . " de Saldo a Favor, neto Cta. Cte. $" . number_format($compCambio['cargo_neto'], 2, ',', '.') . ")" : " cargada a Cta. Cte.") . ".",
                                 'origen_accion'  => 'cuenta_corriente',
                             ]);
                         } elseif ($esSaldoFavor && $cliente) {
@@ -3362,17 +3403,18 @@ class VentaController extends Controller
                         'valor_cuota_credito' => ($diferencia > 0 && $esCredito) ? $valorCuotaRef : null,
                         'estado'              => 'completada',
                         'observaciones'       => $notaCambio,
-                        'datos_fiscales'      => [
-                            'es_cambio_directo'              => true,
-                            'rol_cambio'                     => 'venta_cambio',
-                            'cambio_nc_vinculada_id'         => $nc->id,
-                            'cambio_nc_vinculada_comprobante'=> $nc->comprobante,
-                            'total_devuelve'                 => $totalDevuelve,
-                            'total_lleva'                    => $totalLleva,
-                            'diferencia'                     => $diferencia,
-                            'items_devuelve'                 => $itemsDevuelve,
-                            'items_lleva'                    => $itemsLleva,
-                        ],
+                        'datos_fiscales'      => array_filter([
+                            'es_cambio_directo'               => true,
+                            'rol_cambio'                      => 'venta_cambio',
+                            'cambio_nc_vinculada_id'          => $nc->id,
+                            'cambio_nc_vinculada_comprobante' => $nc->comprobante,
+                            'total_devuelve'                  => $totalDevuelve,
+                            'total_lleva'                     => $totalLleva,
+                            'diferencia'                      => $diferencia,
+                            'items_devuelve'                  => $itemsDevuelve,
+                            'items_lleva'                     => $itemsLleva,
+                            'saldo_a_favor_compensado_ctacte' => $compensadoFavorCambioCtaCte > 0 ? $compensadoFavorCambioCtaCte : null,
+                        ], fn ($v) => $v !== null),
                     ]);
 
                     // Vincular la venta creada dentro de la Nota de Crédito

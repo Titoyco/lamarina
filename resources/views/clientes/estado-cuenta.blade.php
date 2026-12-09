@@ -94,6 +94,9 @@
                 @if(($resumenCuotas['deuda_ctacte'] ?? 0) > 0)
                     + Cta.Cte: ${{ number_format($resumenCuotas['deuda_ctacte'], 0, ',', '.') }}
                 @endif
+                @if(($resumenCuotas['compensable_favor_ctacte'] ?? 0) > 0)
+                    − Favor: ${{ number_format($resumenCuotas['compensable_favor_ctacte'], 0, ',', '.') }}
+                @endif
             </span>
         </div>
 
@@ -122,7 +125,7 @@
                 $ {{ number_format($resumenCuotas['total_a_pagar'] ?? 0, 2, ',', '.') }}
             </span>
             <span class="text-[8.5px] font-bold text-amber-800">
-                Atrasado + Este Mes{{ ($resumenCuotas['deuda_ctacte'] ?? 0) > 0 ? ' + Cta. Cte.' : '' }}
+                Atrasado + Este Mes{{ ($resumenCuotas['deuda_ctacte'] ?? 0) > 0 ? ' + Cta. Cte.' : '' }}{{ ($resumenCuotas['compensable_favor_ctacte'] ?? 0) > 0 ? ' (neto − Favor)' : '' }}
             </span>
         </div>
 
@@ -144,6 +147,8 @@
     @php
         $deudaCtaCte = (float) ($resumenCuotas['deuda_ctacte'] ?? $cliente->deuda_cuenta_corriente);
         $saldoFavorCli = (float) ($cliente->saldo_a_favor ?? 0);
+        $compensableCtaCte = round(min($deudaCtaCte, $saldoFavorCli), 2);
+        $deudaCtaCteNeta = round(max(0.0, $deudaCtaCte - $compensableCtaCte), 2);
         $ventasCtaCteLista = $ventasCtaCte ?? collect();
     @endphp
     <div class="mb-4 bg-white rounded-xl border {{ $deudaCtaCte > 0 ? 'border-violet-300 bg-violet-50/20' : 'border-slate-200' }} shadow-sm p-3">
@@ -155,7 +160,7 @@
                         $ {{ number_format($deudaCtaCte, 2, ',', '.') }}
                     </span>
                     <span class="text-[10px] text-slate-500 ml-1">
-                        {{ $deudaCtaCte > 0 ? 'Pendiente de cobro — cancelable con Efectivo, Tarjeta, Transferencia, Dinero en Cuenta o Crédito Personal' : 'Sin saldo pendiente en Cuenta Corriente' }}
+                        {{ $deudaCtaCte > 0 ? 'Cancelable con 1 o varios medios (Efectivo, Tarjetas, Transferencia, Dinero en Cuenta o Crédito Personal)' : 'Sin saldo pendiente en Cuenta Corriente' }}
                     </span>
                 </div>
                 <div class="h-8 w-px bg-slate-200 hidden sm:block"></div>
@@ -165,6 +170,15 @@
                         $ {{ number_format($saldoFavorCli, 2, ',', '.') }}
                     </span>
                 </div>
+                @if($compensableCtaCte > 0)
+                    <div class="h-8 w-px bg-slate-200 hidden sm:block"></div>
+                    <div class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300">
+                        <span class="text-[9px] font-black uppercase text-amber-800 block">⚖️ Saldo Neto a Pagar</span>
+                        <span class="font-mono font-black text-base tabular-nums text-amber-900">
+                            $ {{ number_format($deudaCtaCteNeta, 2, ',', '.') }}
+                        </span>
+                    </div>
+                @endif
                 <div class="h-8 w-px bg-slate-200 hidden sm:block"></div>
                 <div>
                     <span class="text-[9px] font-bold uppercase text-slate-500 block">Límite Disponible Consolidado</span>
@@ -176,6 +190,19 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
+                @if($compensableCtaCte > 0)
+                    <form action="{{ route('clientes.ctacte.cobrar', $cliente->id) }}" method="POST"
+                          onsubmit="return confirm('¿Aplicar automáticamente $ {{ number_format($compensableCtaCte, 2, ',', '.') }} de Saldo a Favor para descontar de la Cuenta Corriente? Quedará un saldo neto de $ {{ number_format($deudaCtaCteNeta, 2, ',', '.') }}.');">
+                        @csrf
+                        <input type="hidden" name="importe" value="{{ number_format($compensableCtaCte, 2, '.', '') }}">
+                        <input type="hidden" name="medio_pago" value="saldo_a_favor">
+                        <input type="hidden" name="observaciones" value="Compensación directa de Saldo a Favor contra Cuenta Corriente">
+                        <button type="submit"
+                                class="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] py-1.5 px-3 rounded-lg uppercase shadow-sm transition cursor-pointer">
+                            ⚖️ Aplicar ${{ number_format($compensableCtaCte, 0, ',', '.') }} a Favor
+                        </button>
+                    </form>
+                @endif
                 <button type="button" @click="abrirModalCtaCte({{ $deudaCtaCte }})"
                         class="bg-violet-600 hover:bg-violet-700 text-white font-black text-[11px] py-1.5 px-3.5 rounded-lg uppercase shadow-sm transition cursor-pointer">
                     💵 Cobrar / Entrega Cta. Cte.
@@ -746,71 +773,153 @@
         </div>
     </div>
 
-    <!-- Modal Cobro / Cancelación de Cuenta Corriente -->
+    <!-- Modal Cobro / Cancelación de Cuenta Corriente (Soporta 1 o Múltiples Medios Combinados) -->
     <div x-show="modalCtaCte" x-cloak
          class="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-        <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4"
+        <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-2xl w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4"
              @click.away="modalCtaCte = false">
             <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2.5">
                 <h3 class="text-sm font-black text-violet-800 dark:text-violet-300 uppercase">💵 Pagar / Cobrar Cuenta Corriente</h3>
                 <button type="button" @click="modalCtaCte = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg cursor-pointer">✕</button>
             </div>
 
-            <div class="p-2.5 rounded-lg bg-violet-50 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800 text-xs text-violet-900 dark:text-violet-100 space-y-0.5">
-                <div>Cliente: <strong class="uppercase">{{ $cliente->nombre }}</strong></div>
-                <div>Saldo pendiente en Cuenta Corriente: <strong class="font-mono">$ {{ number_format($deudaCtaCte, 2, ',', '.') }}</strong></div>
+            <div class="p-2.5 rounded-lg bg-violet-50 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800 text-xs text-violet-900 dark:text-violet-100 space-y-1">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span>Cliente: <strong class="uppercase">{{ $cliente->nombre }}</strong></span>
+                    <div class="flex flex-wrap items-center gap-3 font-mono">
+                        <span>Deuda Cta. Cte.: <strong>$ {{ number_format($deudaCtaCte, 2, ',', '.') }}</strong></span>
+                        @if($saldoFavorCli > 0)
+                            <span class="text-emerald-700 dark:text-emerald-300">Saldo a Favor: <strong>$ {{ number_format($saldoFavorCli, 2, ',', '.') }}</strong></span>
+                        @endif
+                    </div>
+                </div>
                 <div class="text-[11px] text-violet-700 dark:text-violet-300">
-                    La mercadería ya fue facturada al cargarse en Cta. Cte. Aquí se registra únicamente el <strong>pago</strong> (total o parcial) con cualquier medio — incluido <strong>Crédito Personal</strong> — y se emite un Recibo oficial.
+                    Podés combinar <strong>varios medios de pago en el mismo recibo</strong> (por ej. Saldo a Favor + Tarjeta, dos Tarjetas distintas, Efectivo + Transferencia o Saldo a Favor + Crédito Personal).
                 </div>
             </div>
 
             <form action="{{ route('clientes.ctacte.cobrar', $cliente->id) }}" method="POST" class="space-y-3">
                 @csrf
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 dark:text-slate-200 uppercase mb-1">Importe a Pagar ($):</label>
-                    <input type="number" step="0.01" min="0.01" name="importe" x-model="ctaCteImporte" required
-                           class="w-full text-sm font-mono font-black py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-violet-500 focus:border-violet-500">
+
+                <!-- Lista dinámica de medios de pago -->
+                <div class="space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-[11px] font-black text-slate-700 dark:text-slate-200 uppercase">Medios de Pago (<span x-text="ctaCtePagos.length"></span>)</span>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <button type="button"
+                                    x-show="ctaCteSaldoFavor > 0 && ctaCteDeudaActual > 0 && !ctaCteTieneSaldoFavorEnLista"
+                                    @click="agregarLineaSaldoFavorCtaCte()"
+                                    class="text-[10px] font-black uppercase px-2 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border border-emerald-300 cursor-pointer transition">
+                                💰 Usar Saldo a Favor ($<span x-text="formatDinero(Math.min(ctaCteSaldoFavor, ctaCteDeudaActual))"></span>)
+                            </button>
+                            <button type="button" @click="agregarLineaPagoCtaCte()"
+                                    class="text-[10px] font-black uppercase px-2.5 py-1 rounded-lg bg-violet-100 hover:bg-violet-200 dark:bg-violet-900/60 dark:hover:bg-violet-800 text-violet-800 dark:text-violet-200 border border-violet-300 dark:border-violet-700 cursor-pointer transition">
+                                + Agregar otro medio
+                            </button>
+                        </div>
+                    </div>
+
+                    <template x-for="(pago, idx) in ctaCtePagos" :key="pago.uid">
+                        <div class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 space-y-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                                <div class="sm:col-span-6">
+                                    <label class="block text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase mb-0.5"
+                                           x-text="'Medio #' + (idx + 1)"></label>
+                                    <select :name="'pagos[' + idx + '][medio_pago]'" x-model="pago.medio_pago" required
+                                            class="w-full text-xs font-bold py-2 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-violet-500 focus:border-violet-500">
+                                        @forelse(($mediosPagoCobro ?? collect()) as $mpc)
+                                            <option value="{{ $mpc->codigo }}">{{ $mpc->icono }} {{ $mpc->nombre }}</option>
+                                        @empty
+                                            <option value="efectivo">💵 Efectivo</option>
+                                            <option value="saldo_a_favor">💰 Dinero en Cuenta (Saldo a Favor)</option>
+                                            <option value="transferencia">🏦 Transferencia</option>
+                                            <option value="tarjeta_debito">💳 Tarjeta Débito</option>
+                                            <option value="tarjeta_credito">💳 Tarjeta Crédito</option>
+                                            <option value="credito_personal">📄 Crédito Personal</option>
+                                        @endforelse
+                                    </select>
+                                </div>
+
+                                <div class="sm:col-span-4">
+                                    <div class="flex items-center justify-between mb-0.5">
+                                        <label class="block text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase">Importe ($)</label>
+                                        <button type="button"
+                                                x-show="ctaCteRestanteSinLinea(idx) > 0.009"
+                                                @click="completarRestoLineaCtaCte(idx)"
+                                                class="text-[9px] font-black text-violet-700 dark:text-violet-300 hover:underline cursor-pointer">
+                                            = Resto ($<span x-text="formatDinero(ctaCteRestanteSinLinea(idx))"></span>)
+                                        </button>
+                                    </div>
+                                    <input type="number" step="0.01" min="0.01"
+                                           :name="'pagos[' + idx + '][monto]'" x-model="pago.monto" required
+                                           class="w-full text-sm font-mono font-black py-1.5 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-violet-500 focus:border-violet-500">
+                                </div>
+
+                                <div class="sm:col-span-2 flex justify-end">
+                                    <button type="button"
+                                            x-show="ctaCtePagos.length > 1"
+                                            @click="quitarLineaPagoCtaCte(idx)"
+                                            title="Quitar medio de pago"
+                                            class="w-full sm:w-auto px-2.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-black cursor-pointer transition">
+                                        ✕
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Cupón / Referencia por renglón para tarjetas, transferencias o cheques -->
+                            <div x-show="ctaCteMedioUsaCupon(pago.medio_pago)">
+                                <input type="text" :name="'pagos[' + idx + '][numero_cupon]'" x-model="pago.numero_cupon"
+                                       placeholder="N° de Cupón / Lote / Referencia de transferencia (opcional)"
+                                       class="w-full text-[11px] font-mono py-1.5 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-violet-500 focus:border-violet-500">
+                            </div>
+                        </div>
+                    </template>
                 </div>
 
-                <div>
-                    <label class="block text-[11px] font-bold text-slate-700 dark:text-slate-200 uppercase mb-1">Medio de Pago:</label>
-                    <select name="medio_pago" x-model="ctaCteMedio" required
-                            class="w-full text-xs font-bold py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-violet-500 focus:border-violet-500">
-                        @forelse(($mediosPagoCobro ?? collect()) as $mpc)
-                            <option value="{{ $mpc->codigo }}">{{ $mpc->icono }} {{ $mpc->nombre }}</option>
-                        @empty
-                            <option value="efectivo">💵 Efectivo</option>
-                            <option value="transferencia">🏦 Transferencia</option>
-                            <option value="tarjeta_debito">💳 Tarjeta Débito</option>
-                            <option value="tarjeta_credito">💳 Tarjeta Crédito</option>
-                            <option value="credito_personal">📄 Crédito Personal</option>
-                        @endforelse
-                    </select>
-                </div>
-
-                <!-- Alerta Saldo a Favor (Dinero en Cuenta) -->
-                <div x-show="ctaCteMedio === 'saldo_a_favor'"
-                     class="p-2.5 rounded-lg border text-xs"
-                     :class="(parseFloat(ctaCteImporte) || 0) > (ctaCteSaldoFavor + 0.01) ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200' : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'">
-                    <div>💰 Dinero en Cuenta disponible: <strong class="font-mono" x-text="'$ ' + formatDinero(ctaCteSaldoFavor)"></strong></div>
-                    <div x-show="(parseFloat(ctaCteImporte) || 0) > (ctaCteSaldoFavor + 0.01)" class="font-bold mt-1">
-                        ⚠️ El importe ingresado supera el Dinero en Cuenta disponible.
+                <!-- Resumen en vivo del pago combinado -->
+                <div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                        <span class="text-slate-500 dark:text-slate-400">Total a cobrar:</span>
+                        <strong class="font-mono text-sm text-slate-900 dark:text-white ml-1" x-text="'$ ' + formatDinero(ctaCteTotalIngresado)"></strong>
+                    </div>
+                    <div x-show="ctaCteDeudaActual > 0">
+                        <template x-if="ctaCteTotalIngresado < (ctaCteDeudaActual - 0.01)">
+                            <span class="font-bold text-amber-700 dark:text-amber-300">
+                                Quedará saldo Cta. Cte.: <strong class="font-mono" x-text="'$ ' + formatDinero(ctaCteDeudaActual - ctaCteTotalIngresado)"></strong>
+                            </span>
+                        </template>
+                        <template x-if="Math.abs(ctaCteTotalIngresado - ctaCteDeudaActual) <= 0.01">
+                            <span class="font-black text-emerald-700 dark:text-emerald-300">✓ Cancela el 100% de la Cuenta Corriente</span>
+                        </template>
+                        <template x-if="ctaCteTotalIngresado > (ctaCteDeudaActual + 0.01)">
+                            <span class="font-bold text-emerald-700 dark:text-emerald-300">
+                                Cancela Cta. Cte. + Excedente a Favor: <strong class="font-mono" x-text="'$ ' + formatDinero(ctaCteTotalIngresado - ctaCteDeudaActual)"></strong>
+                            </span>
+                        </template>
                     </div>
                 </div>
 
-                <!-- Cupón / Referencia para tarjetas, transferencias o cheques -->
-                <div x-show="['tarjeta_debito', 'tarjeta_credito', 'transferencia', 'cheque'].includes(ctaCteMedio)">
-                    <label class="block text-[11px] font-bold text-slate-700 dark:text-slate-200 uppercase mb-1">N° de Cupón / Referencia (opcional):</label>
-                    <input type="text" name="numero_cupon" x-model="ctaCteCupon"
-                           placeholder="Ej: Cupón, lote o referencia de transferencia"
-                           class="w-full text-xs font-mono py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-violet-500 focus:border-violet-500">
+                <!-- Alerta Saldo a Favor (Dinero en Cuenta) -->
+                <div x-show="ctaCteTotalFavorUsado > 0"
+                     class="p-2.5 rounded-lg border text-xs"
+                     :class="(ctaCteTotalFavorUsado > (ctaCteSaldoFavor + 0.01) || ctaCteTotalFavorUsado > (ctaCteDeudaActual + 0.01)) ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200' : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'">
+                    <div>
+                        💰 Dinero en Cuenta aplicado: <strong class="font-mono" x-text="'$ ' + formatDinero(ctaCteTotalFavorUsado)"></strong>
+                        / Disponible: <strong class="font-mono" x-text="'$ ' + formatDinero(ctaCteSaldoFavor)"></strong>
+                    </div>
+                    <div x-show="ctaCteTotalFavorUsado > (ctaCteSaldoFavor + 0.01)" class="font-bold mt-1">
+                        ⚠️ El monto de Dinero en Cuenta supera el saldo disponible.
+                    </div>
+                    <div x-show="ctaCteTotalFavorUsado > (ctaCteDeudaActual + 0.01)" class="font-bold mt-1">
+                        ⚠️ El monto de Dinero en Cuenta no puede superar la deuda actual en Cuenta Corriente.
+                    </div>
                 </div>
 
-                <!-- Plan de Cuotas cuando paga la Cuenta Corriente con Crédito Personal -->
+                <!-- Plan de Cuotas cuando alguna línea paga con Crédito Personal -->
                 <div x-show="ctaCteEsCredito" class="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 space-y-2.5">
                     <div class="flex flex-wrap items-center justify-between gap-1 text-xs">
                         <span class="font-black text-indigo-950 dark:text-indigo-200 uppercase text-[10px]"
-                              x-text="'📄 Financiar con Crédito Personal (1 a ' + ctaCteMaxCuotas + (ctaCteMaxCuotas === 1 ? ' pago' : ' cuotas') + '):'"></span>
+                              x-text="'📄 Financiar $' + formatDinero(ctaCteTotalCredito) + ' con Crédito Personal (1 a ' + ctaCteMaxCuotas + (ctaCteMaxCuotas === 1 ? ' pago' : ' cuotas') + '):'"></span>
                         <span class="text-[10px] font-bold text-indigo-700 dark:text-indigo-300"
                               x-text="'Interés lote: ' + ctaCteTasaInteres + '%'"></span>
                     </div>
@@ -831,8 +940,8 @@
 
                     <div class="text-[11px] text-indigo-900 dark:text-indigo-200 border-t border-indigo-200 dark:border-indigo-800 pt-2 space-y-0.5">
                         <div class="flex justify-between">
-                            <span>Capital cancelado de Cta. Cte.:</span>
-                            <strong class="font-mono" x-text="'$ ' + formatDinero(parseFloat(ctaCteImporte) || 0)"></strong>
+                            <span>Capital financiado con Crédito Personal:</span>
+                            <strong class="font-mono" x-text="'$ ' + formatDinero(ctaCteTotalCredito)"></strong>
                         </div>
                         <div class="flex justify-between" x-show="ctaCteInteres(ctaCteCuotas) > 0">
                             <span>Interés financiación (<span x-text="ctaCtePorcentajeInteres(ctaCteCuotas)"></span>%):</span>
@@ -843,7 +952,7 @@
                             <span class="font-mono" x-text="'$ ' + formatDinero(ctaCteTotalPagare(ctaCteCuotas))"></span>
                         </div>
                         <div class="text-[10px] text-indigo-700 dark:text-indigo-300 pt-1">
-                            ✓ No vuelve a facturar (las compras ya fueron facturadas). Cancela la Cta. Cte., genera Crédito Personal + Pagaré imprimible y emite Recibo.
+                            ✓ No vuelve a facturar. Cancela la Cta. Cte., genera Crédito Personal + Pagaré imprimible por la porción financiada y emite Recibo unificado.
                         </div>
                     </div>
 
@@ -851,9 +960,9 @@
                          class="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-[11px] font-bold">
                         ⚠️ El cliente no tiene deuda pendiente en Cuenta Corriente para financiar con Crédito Personal.
                     </div>
-                    <div x-show="ctaCteDeudaActual > 0 && (parseFloat(ctaCteImporte) || 0) > (ctaCteDeudaActual + 0.01)"
+                    <div x-show="ctaCteDeudaActual > 0 && ctaCteTotalCredito > (Math.max(0, ctaCteDeudaActual - ctaCteTotalFavorUsado) + 0.01)"
                          class="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-[11px] font-bold">
-                        ⚠️ Con Crédito Personal no puede financiarse más que la deuda actual en Cta. Cte. ($ <span class="font-mono" x-text="formatDinero(ctaCteDeudaActual)"></span>).
+                        ⚠️ El monto con Crédito Personal no puede superar el saldo financiable ($ <span class="font-mono" x-text="formatDinero(Math.max(0, ctaCteDeudaActual - ctaCteTotalFavorUsado))"></span>).
                     </div>
 
                     @if(!$presentacionActiva)
@@ -877,7 +986,7 @@
                 <div>
                     <label class="block text-[11px] font-bold text-slate-700 dark:text-slate-200 uppercase mb-1">Observaciones (opcional):</label>
                     <input type="text" name="observaciones" x-model="ctaCteObs"
-                           placeholder="Ej: Pago fin de mes / entrega parcial Cta. Cte."
+                           placeholder="Ej: Pago fin de mes / combinado saldo a favor + tarjeta"
                            class="w-full text-xs py-2 px-3 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-violet-500 focus:border-violet-500">
                 </div>
 
@@ -890,7 +999,7 @@
                             :disabled="!ctaCtePuedeEnviar"
                             :class="!ctaCtePuedeEnviar ? 'bg-slate-300 dark:bg-slate-700 text-slate-500 cursor-not-allowed' : 'bg-violet-600 hover:bg-violet-700 text-white cursor-pointer'"
                             class="font-black text-xs py-2 px-5 rounded-lg shadow uppercase transition">
-                        <span x-text="ctaCteEsCredito ? '✓ Cancelar Cta. Cte. y Generar Crédito + Pagaré' : '✓ Registrar Pago y Emitir Recibo'"></span>
+                        <span x-text="ctaCteEsCredito ? '✓ Registrar Cobro y Generar Crédito + Pagaré' : '✓ Registrar Pago y Emitir Recibo'"></span>
                     </button>
                 </div>
             </form>
@@ -900,16 +1009,16 @@
 
     <script>
         function refinanciacionModal() {
+            const mediosPagoTipos = @json(($mediosPagoCobro ?? collect())->pluck('tipo_base', 'codigo'));
+            let pagoUidCounter = 1;
             return {
                 modalAbierto: false,
                 seleccionados: [],
                 valorACobrar: 0,
                 cantidadCuotas: 6,
                 modalCtaCte: false,
-                ctaCteImporte: '',
-                ctaCteMedio: 'efectivo',
+                ctaCtePagos: [],
                 ctaCteCuotas: 1,
-                ctaCteCupon: '',
                 ctaCteAutorizadoVendedor: false,
                 ctaCteObs: '',
                 ctaCteDeudaActual: {{ (float) $deudaCtaCte }},
@@ -920,8 +1029,83 @@
                 ctaCteRequiereAutorizacion: {{ (!empty($estadoCrediticio) && ($estadoCrediticio['suspendido'] || $estadoCrediticio['tiene_mora'])) ? 'true' : 'false' }},
                 ctaCteTienePresentacion: {{ $presentacionActiva ? 'true' : 'false' }},
 
+                ctaCteEsMedioFavor(cod) {
+                    return cod === 'saldo_a_favor' || mediosPagoTipos[cod] === 'saldo_favor';
+                },
+                ctaCteEsMedioCredito(cod) {
+                    return cod === 'credito_personal' || mediosPagoTipos[cod] === 'credito';
+                },
+                ctaCteMedioUsaCupon(cod) {
+                    const tb = mediosPagoTipos[cod] || '';
+                    return ['tarjeta_debito', 'tarjeta_credito', 'transferencia', 'cheque'].includes(cod)
+                        || ['tarjeta', 'debito', 'credito_tarjeta', 'transferencia', 'cheque'].includes(tb);
+                },
+                get ctaCteTotalIngresado() {
+                    return Math.round(this.ctaCtePagos.reduce((acc, p) => acc + (parseFloat(p.monto) || 0), 0) * 100) / 100;
+                },
+                get ctaCteTotalFavorUsado() {
+                    return Math.round(this.ctaCtePagos
+                        .filter(p => this.ctaCteEsMedioFavor(p.medio_pago))
+                        .reduce((acc, p) => acc + (parseFloat(p.monto) || 0), 0) * 100) / 100;
+                },
+                get ctaCteTotalCredito() {
+                    return Math.round(this.ctaCtePagos
+                        .filter(p => this.ctaCteEsMedioCredito(p.medio_pago))
+                        .reduce((acc, p) => acc + (parseFloat(p.monto) || 0), 0) * 100) / 100;
+                },
+                get ctaCteTieneSaldoFavorEnLista() {
+                    return this.ctaCtePagos.some(p => this.ctaCteEsMedioFavor(p.medio_pago));
+                },
                 get ctaCteEsCredito() {
-                    return this.ctaCteMedio === 'credito_personal';
+                    return this.ctaCteTotalCredito > 0;
+                },
+                ctaCteRestanteSinLinea(idx) {
+                    const otros = this.ctaCtePagos.reduce((acc, p, i) => i === idx ? acc : acc + (parseFloat(p.monto) || 0), 0);
+                    return Math.max(0, Math.round((this.ctaCteDeudaActual - otros) * 100) / 100);
+                },
+                completarRestoLineaCtaCte(idx) {
+                    if (!this.ctaCtePagos[idx]) return;
+                    let resto = this.ctaCteRestanteSinLinea(idx);
+                    if (this.ctaCteEsMedioFavor(this.ctaCtePagos[idx].medio_pago)) {
+                        resto = Math.min(resto, this.ctaCteSaldoFavor);
+                    }
+                    this.ctaCtePagos[idx].monto = resto > 0 ? resto.toFixed(2) : '';
+                },
+                agregarLineaPagoCtaCte(medio = 'efectivo', montoSug = null) {
+                    const resto = Math.max(0, Math.round((this.ctaCteDeudaActual - this.ctaCteTotalIngresado) * 100) / 100);
+                    const val = montoSug !== null ? montoSug : resto;
+                    this.ctaCtePagos.push({
+                        uid: 'p-' + (pagoUidCounter++),
+                        medio_pago: medio,
+                        monto: val > 0 ? Number(val).toFixed(2) : '',
+                        numero_cupon: '',
+                    });
+                },
+                agregarLineaSaldoFavorCtaCte() {
+                    const usar = Math.round(Math.min(this.ctaCteSaldoFavor, this.ctaCteDeudaActual) * 100) / 100;
+                    if (usar <= 0) return;
+                    // Si la única línea existente tiene el total completo, ajustarla al resto automáticamente
+                    if (this.ctaCtePagos.length === 1 && Math.abs((parseFloat(this.ctaCtePagos[0].monto) || 0) - this.ctaCteDeudaActual) <= 0.01) {
+                        const resto = Math.max(0, Math.round((this.ctaCteDeudaActual - usar) * 100) / 100);
+                        if (resto > 0) {
+                            this.ctaCtePagos[0].monto = resto.toFixed(2);
+                            this.ctaCtePagos.unshift({
+                                uid: 'p-' + (pagoUidCounter++),
+                                medio_pago: 'saldo_a_favor',
+                                monto: usar.toFixed(2),
+                                numero_cupon: '',
+                            });
+                            return;
+                        }
+                        this.ctaCtePagos[0].medio_pago = 'saldo_a_favor';
+                        this.ctaCtePagos[0].monto = usar.toFixed(2);
+                        return;
+                    }
+                    this.agregarLineaPagoCtaCte('saldo_a_favor', usar);
+                },
+                quitarLineaPagoCtaCte(idx) {
+                    if (this.ctaCtePagos.length <= 1) return;
+                    this.ctaCtePagos.splice(idx, 1);
                 },
                 get ctaCteCuotasLista() {
                     let arr = [];
@@ -934,12 +1118,12 @@
                     return Math.round(this.ctaCteTasaInteres * tramos * 100) / 100;
                 },
                 ctaCteTotalPagare(n) {
-                    const cap = Math.max(0, parseFloat(this.ctaCteImporte) || 0);
+                    const cap = Math.max(0, this.ctaCteTotalCredito);
                     const pct = this.ctaCtePorcentajeInteres(n);
                     return Math.round(cap * (1 + pct / 100) * 100) / 100;
                 },
                 ctaCteInteres(n) {
-                    const cap = Math.max(0, parseFloat(this.ctaCteImporte) || 0);
+                    const cap = Math.max(0, this.ctaCteTotalCredito);
                     return Math.max(0, Math.round((this.ctaCteTotalPagare(n) - cap) * 100) / 100);
                 },
                 ctaCteValorCuota(n) {
@@ -947,22 +1131,49 @@
                     return Math.round((this.ctaCteTotalPagare(q) / q) * 100) / 100;
                 },
                 get ctaCtePuedeEnviar() {
-                    const imp = parseFloat(this.ctaCteImporte) || 0;
-                    if (imp <= 0) return false;
-                    if (this.ctaCteMedio === 'saldo_a_favor' && imp > (this.ctaCteSaldoFavor + 0.01)) return false;
+                    if (!this.ctaCtePagos.length) return false;
+                    if (this.ctaCtePagos.some(p => !p.medio_pago || (parseFloat(p.monto) || 0) <= 0)) return false;
+                    if (this.ctaCteTotalIngresado <= 0) return false;
+                    if (this.ctaCteTotalFavorUsado > (this.ctaCteSaldoFavor + 0.01)) return false;
+                    if (this.ctaCteTotalFavorUsado > 0 && this.ctaCteTotalFavorUsado > (this.ctaCteDeudaActual + 0.01)) return false;
                     if (this.ctaCteEsCredito) {
                         if (!this.ctaCteTienePresentacion) return false;
-                        if (this.ctaCteDeudaActual <= 0 || imp > (this.ctaCteDeudaActual + 0.01)) return false;
+                        const maxFin = Math.max(0, this.ctaCteDeudaActual - this.ctaCteTotalFavorUsado);
+                        if (this.ctaCteDeudaActual <= 0 || this.ctaCteTotalCredito > (maxFin + 0.01)) return false;
                         if (this.ctaCteRequiereAutorizacion && !this.ctaCteAutorizadoVendedor) return false;
                     }
                     return true;
                 },
 
                 abrirModalCtaCte(deudaSugerida) {
-                    this.ctaCteImporte = deudaSugerida > 0 ? Number(deudaSugerida).toFixed(2) : '';
-                    this.ctaCteMedio = 'efectivo';
+                    const deuda = Math.max(0, Math.round((parseFloat(deudaSugerida) || 0) * 100) / 100);
+                    this.ctaCtePagos = [];
+                    if (deuda > 0 && this.ctaCteSaldoFavor > 0) {
+                        const usarFavor = Math.round(Math.min(deuda, this.ctaCteSaldoFavor) * 100) / 100;
+                        const resto = Math.round(Math.max(0, deuda - usarFavor) * 100) / 100;
+                        this.ctaCtePagos.push({
+                            uid: 'p-' + (pagoUidCounter++),
+                            medio_pago: 'saldo_a_favor',
+                            monto: usarFavor.toFixed(2),
+                            numero_cupon: '',
+                        });
+                        if (resto > 0) {
+                            this.ctaCtePagos.push({
+                                uid: 'p-' + (pagoUidCounter++),
+                                medio_pago: 'efectivo',
+                                monto: resto.toFixed(2),
+                                numero_cupon: '',
+                            });
+                        }
+                    } else {
+                        this.ctaCtePagos.push({
+                            uid: 'p-' + (pagoUidCounter++),
+                            medio_pago: 'efectivo',
+                            monto: deuda > 0 ? deuda.toFixed(2) : '',
+                            numero_cupon: '',
+                        });
+                    }
                     this.ctaCteCuotas = 1;
-                    this.ctaCteCupon = '';
                     this.ctaCteAutorizadoVendedor = false;
                     this.ctaCteObs = '';
                     this.modalCtaCte = true;

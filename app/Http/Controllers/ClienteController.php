@@ -587,46 +587,99 @@ class ClienteController extends Controller
 
     /**
      * Registra un pago o entrega a cuenta sobre la Cuenta Corriente (clientes.saldo),
-     * emite un Recibo oficial imprimible y registra el ingreso en la Caja activa si corresponde.
+     * admitiendo 1 o múltiples medios de pago combinados (ej: Saldo a Favor + Tarjeta + Efectivo,
+     * varias tarjetas, o Saldo a Favor + Crédito Personal), emite un Recibo oficial imprimible
+     * y registra el ingreso en la Caja activa por la porción en efectivo.
      */
     public function cobrarCuentaCorriente(Request $request, Cliente $cliente)
     {
-        $validated = $request->validate([
-            'importe'             => 'required|numeric|min:0.01',
-            'medio_pago'          => 'required|string|max:50',
-            'cuotas'              => 'nullable|integer|min:1|max:12',
-            'autorizado_vendedor' => 'nullable|boolean',
-            'numero_cupon'        => 'nullable|string|max:100',
-            'observaciones'       => 'nullable|string|max:500',
-        ], [
-            'importe.required' => 'Debe ingresar el importe a cobrar.',
-            'importe.min'      => 'El importe debe ser mayor a cero.',
-        ]);
-
-        $importe = round((float) $validated['importe'], 2);
-        $medioCodigo = trim($validated['medio_pago']);
-        if ($medioCodigo === 'cuenta_corriente') {
-            return back()->with('error', 'No se puede abonar una Cuenta Corriente con la misma Cuenta Corriente. Seleccione otro medio de pago (Efectivo, Tarjeta, Transferencia, Dinero en Cuenta o Crédito Personal).');
+        // Normalizar entrada: soporta múltiples medios (`pagos[]`) o el formato simple (`importe` + `medio_pago`)
+        $rawPagos = $request->input('pagos');
+        if (is_array($rawPagos) && count($rawPagos) > 0) {
+            $validated = $request->validate([
+                'pagos'                => 'required|array|min:1',
+                'pagos.*.medio_pago'   => 'required|string|max:50',
+                'pagos.*.monto'        => 'required|numeric|min:0.01',
+                'pagos.*.numero_cupon' => 'nullable|string|max:100',
+                'cuotas'               => 'nullable|integer|min:1|max:12',
+                'autorizado_vendedor'  => 'nullable|boolean',
+                'observaciones'        => 'nullable|string|max:500',
+            ], [
+                'pagos.required'         => 'Debe ingresar al menos un medio de pago.',
+                'pagos.*.monto.required' => 'Debe ingresar el importe en cada medio de pago.',
+                'pagos.*.monto.min'      => 'Cada importe debe ser mayor a cero.',
+            ]);
+            $lineasEntrada = $validated['pagos'];
+        } else {
+            $validated = $request->validate([
+                'importe'             => 'required|numeric|min:0.01',
+                'medio_pago'          => 'required|string|max:50',
+                'cuotas'              => 'nullable|integer|min:1|max:12',
+                'autorizado_vendedor' => 'nullable|boolean',
+                'numero_cupon'        => 'nullable|string|max:100',
+                'observaciones'       => 'nullable|string|max:500',
+            ], [
+                'importe.required' => 'Debe ingresar el importe a cobrar.',
+                'importe.min'      => 'El importe debe ser mayor a cero.',
+            ]);
+            $lineasEntrada = [[
+                'medio_pago'   => $validated['medio_pago'],
+                'monto'        => $validated['importe'],
+                'numero_cupon' => $validated['numero_cupon'] ?? null,
+            ]];
         }
-        $medioModel = \App\Models\MedioPago::where('codigo', $medioCodigo)->first();
-        $medioNombre = $medioModel?->nombre ?? ucfirst(str_replace('_', ' ', $medioCodigo));
+
+        // Pre-cargar modelos de MedioPago y validar que ninguno sea cuenta_corriente
+        $codigosUnicos = array_values(array_unique(array_map(fn ($l) => trim((string) $l['medio_pago']), $lineasEntrada)));
+        $mediosMap = \App\Models\MedioPago::whereIn('codigo', $codigosUnicos)->get()->keyBy('codigo');
+
+        $pagosNorm = [];
+        foreach ($lineasEntrada as $linea) {
+            $cod = trim((string) $linea['medio_pago']);
+            $mto = round((float) $linea['monto'], 2);
+            if ($mto <= 0) {
+                continue;
+            }
+            if ($cod === 'cuenta_corriente') {
+                return back()->with('error', 'No se puede abonar una Cuenta Corriente con la misma Cuenta Corriente. Seleccione otro medio de pago (Efectivo, Tarjeta, Transferencia, Dinero en Cuenta o Crédito Personal).');
+            }
+            $mModel = $mediosMap->get($cod);
+            $tipoBase = $mModel?->tipo_base;
+            $esFavor = ($cod === 'saldo_a_favor' || $tipoBase === 'saldo_favor');
+            $esCredito = ($cod === 'credito_personal' || $tipoBase === 'credito');
+            $esEfectivo = ($cod === 'efectivo' || $tipoBase === 'efectivo');
+
+            $nombre = $esFavor
+                ? 'Dinero en Cuenta (Saldo a Favor)'
+                : ($mModel?->nombre ?? ucfirst(str_replace('_', ' ', $cod)));
+
+            $pagosNorm[] = [
+                'codigo'      => $cod,
+                'model'       => $mModel,
+                'nombre'      => $nombre,
+                'monto'       => $mto,
+                'cupon'       => trim((string) ($linea['numero_cupon'] ?? '')) ?: null,
+                'es_favor'    => $esFavor,
+                'es_credito'  => $esCredito,
+                'es_efectivo' => $esEfectivo,
+            ];
+        }
+
+        if (empty($pagosNorm)) {
+            return back()->with('error', 'Debe ingresar al menos un importe mayor a cero.');
+        }
+
         $cuotasNum = max(1, min(12, (int) ($validated['cuotas'] ?? 1)));
         $autorizadoVendedor = $request->boolean('autorizado_vendedor');
-        $numeroCupon = trim((string) ($validated['numero_cupon'] ?? '')) ?: null;
-
         $sucursalId = (int) (config('app.sucursal_activa.id') ?? auth()->user()?->id_sucursal ?? $cliente->id_sucursal ?? 1);
         $user = auth()->user();
 
         try {
             $resultado = \Illuminate\Support\Facades\DB::transaction(function () use (
                 $cliente,
-                $importe,
-                $medioCodigo,
-                $medioModel,
-                $medioNombre,
+                $pagosNorm,
                 $cuotasNum,
                 $autorizadoVendedor,
-                $numeroCupon,
                 $sucursalId,
                 $user,
                 $validated
@@ -634,20 +687,51 @@ class ClienteController extends Controller
                 $cliLock = Cliente::lockForUpdate()->findOrFail($cliente->id);
                 $saldoAnterior = round((float) ($cliLock->saldo ?? 0), 2);
                 $deudaCtaCteAnterior = $saldoAnterior < 0 ? round(abs($saldoAnterior), 2) : 0.0;
-                $saldoFavorAnt = round((float) ($cliLock->saldo_a_favor ?? 0), 2);
+                $saldoFavorAnt = max(0.0, round((float) ($cliLock->saldo_a_favor ?? 0), 2));
 
-                $usaDineroEnCuenta = ($medioCodigo === 'saldo_a_favor' || $medioModel?->tipo_base === 'saldo_favor');
-                $usaCreditoPersonal = ($medioCodigo === 'credito_personal' || $medioModel?->tipo_base === 'credito');
+                $totalFavorSolicitado = 0.0;
+                $totalCreditoSolicitado = 0.0;
+                $totalOtrosSolicitado = 0.0;
+                $totalEfectivo = 0.0;
+
+                foreach ($pagosNorm as $p) {
+                    if ($p['es_favor']) {
+                        $totalFavorSolicitado = round($totalFavorSolicitado + $p['monto'], 2);
+                    } elseif ($p['es_credito']) {
+                        $totalCreditoSolicitado = round($totalCreditoSolicitado + $p['monto'], 2);
+                    } else {
+                        $totalOtrosSolicitado = round($totalOtrosSolicitado + $p['monto'], 2);
+                        if ($p['es_efectivo']) {
+                            $totalEfectivo = round($totalEfectivo + $p['monto'], 2);
+                        }
+                    }
+                }
+
+                // 1. Validaciones de Saldo a Favor
+                if ($totalFavorSolicitado > 0) {
+                    if ($deudaCtaCteAnterior <= 0.009) {
+                        throw new \RuntimeException('El cliente no tiene deuda abierta en Cuenta Corriente para aplicar Dinero en Cuenta.');
+                    }
+                    if ($totalFavorSolicitado > ($saldoFavorAnt + 0.01)) {
+                        throw new \RuntimeException('Dinero en Cuenta insuficiente. Disponible: $ ' . number_format($saldoFavorAnt, 2, ',', '.') . '.');
+                    }
+                    if ($totalFavorSolicitado > ($deudaCtaCteAnterior + 0.01)) {
+                        throw new \RuntimeException('El monto de Dinero en Cuenta ($ ' . number_format($totalFavorSolicitado, 2, ',', '.') . ') no puede superar la deuda actual en Cuenta Corriente ($ ' . number_format($deudaCtaCteAnterior, 2, ',', '.') . ').');
+                    }
+                }
+
+                // 2. Validaciones y alta de Crédito Personal si alguna línea financia parte o toda la Cta. Cte.
                 $creditoGenerado = null;
                 $valorCuotaCred = 0.0;
                 $totalFinanciadoCred = 0.0;
 
-                if ($usaCreditoPersonal) {
+                if ($totalCreditoSolicitado > 0) {
                     if ($deudaCtaCteAnterior <= 0.009) {
                         throw new \RuntimeException('El cliente no registra deuda abierta en Cuenta Corriente para abonar con Crédito Personal.');
                     }
-                    if ($importe > ($deudaCtaCteAnterior + 0.01)) {
-                        throw new \RuntimeException('El importe a financiar con Crédito Personal ($ ' . number_format($importe, 2, ',', '.') . ') no puede superar la deuda actual en Cuenta Corriente ($ ' . number_format($deudaCtaCteAnterior, 2, ',', '.') . ').');
+                    $maxFinanciable = round(max(0.0, $deudaCtaCteAnterior - $totalFavorSolicitado), 2);
+                    if ($totalCreditoSolicitado > ($maxFinanciable + 0.01)) {
+                        throw new \RuntimeException('El importe a financiar con Crédito Personal ($ ' . number_format($totalCreditoSolicitado, 2, ',', '.') . ') supera el saldo financiable en Cuenta Corriente ($ ' . number_format($maxFinanciable, 2, ',', '.') . ').');
                     }
 
                     $presentacion = \App\Models\Presentacion::activaParaSucursal($sucursalId);
@@ -655,8 +739,6 @@ class ClienteController extends Controller
                         throw new \RuntimeException('No hay una presentación (lote) abierta para la sucursal actual para otorgar Crédito Personal.');
                     }
 
-                    // La deuda se convierte de Cuenta Corriente a Crédito Personal (no incrementa capital adeudado),
-                    // por lo que validamos suspensión, mora y tope de cuotas del cliente.
                     $estCred = $cliLock->estadoCrediticio(0);
                     if (!$autorizadoVendedor) {
                         if ($estCred['suspendido']) {
@@ -670,12 +752,8 @@ class ClienteController extends Controller
                         }
                     }
 
-                    $aplicadoCtaCte = min($importe, $deudaCtaCteAnterior);
-                    $excedenteFavor = 0.0;
-                    $importe = $aplicadoCtaCte;
-
                     $calc = \App\Http\Controllers\VentaController::calcularFinanciacion(
-                        $aplicadoCtaCte,
+                        $totalCreditoSolicitado,
                         \App\Http\Controllers\VentaController::normalizarFactorInteres($presentacion),
                         $cuotasNum,
                         (bool) ($presentacion->primera_cuota_sin_interes ?? true)
@@ -696,7 +774,7 @@ class ClienteController extends Controller
                         'id_presentacion'  => $presentacion->id,
                         'credito'          => (string) $indice->ultimo_indice,
                         'tipo_credito'     => 'C',
-                        'importe_original' => $aplicadoCtaCte,
+                        'importe_original' => $totalCreditoSolicitado,
                         'cantidad_cuotas'  => $cuotasNum,
                         'valor_cuota_ref'  => $valorCuotaCred,
                         'fecha_credito'    => now()->toDateString(),
@@ -714,50 +792,62 @@ class ClienteController extends Controller
                             'estado_bancario'    => null,
                         ]);
                     }
-
-                    $nuevoSaldo = round($saldoAnterior + $aplicadoCtaCte, 2);
-                    if (abs($nuevoSaldo) < 0.01) {
-                        $nuevoSaldo = 0.00;
-                    }
-                    $saldoFavorNuevo = $saldoFavorAnt;
-                    $medioNombre = "Crédito Personal ({$cuotasNum}c)";
-                } elseif ($usaDineroEnCuenta) {
-                    if ($importe > ($saldoFavorAnt + 0.01)) {
-                        throw new \RuntimeException('Dinero en Cuenta insuficiente. Disponible: $ ' . number_format($saldoFavorAnt, 2, ',', '.') . '.');
-                    }
-                    $aplicadoCtaCte = min($importe, $deudaCtaCteAnterior);
-                    $excedenteFavor = 0.0;
-                    $nuevoSaldo = round($saldoAnterior + $aplicadoCtaCte, 2);
-                    if (abs($nuevoSaldo) < 0.01) {
-                        $nuevoSaldo = 0.00;
-                    }
-                    $saldoFavorNuevo = max(0, round($saldoFavorAnt - $aplicadoCtaCte, 2));
-                    $importe = $aplicadoCtaCte;
-                    $medioNombre = 'Dinero en Cuenta (Saldo a Favor)';
-                } else {
-                    // Aplicar el pago a la deuda de Cuenta Corriente; si sobra, acreditar excedente en Saldo a Favor
-                    $aplicadoCtaCte = min($importe, $deudaCtaCteAnterior);
-                    $excedenteFavor = round(max(0.0, $importe - $aplicadoCtaCte), 2);
-
-                    $nuevoSaldo = round($saldoAnterior + $aplicadoCtaCte, 2);
-                    if (abs($nuevoSaldo) < 0.01) {
-                        $nuevoSaldo = 0.00;
-                    }
-                    $saldoFavorNuevo = round($saldoFavorAnt + $excedenteFavor, 2);
                 }
+
+                // 3. Calcular impacto neto en Cuenta Corriente y Saldo a Favor
+                $totalPagado = round($totalFavorSolicitado + $totalCreditoSolicitado + $totalOtrosSolicitado, 2);
+                $aplicadoCtaCte = round(min($totalPagado, $deudaCtaCteAnterior), 2);
+                $excedenteFavor = round(max(0.0, $totalPagado - $aplicadoCtaCte), 2);
+
+                $nuevoSaldo = round($saldoAnterior + $aplicadoCtaCte, 2);
+                if (abs($nuevoSaldo) < 0.01) {
+                    $nuevoSaldo = 0.00;
+                }
+                $saldoFavorNuevo = round(max(0.0, $saldoFavorAnt - $totalFavorSolicitado) + $excedenteFavor, 2);
 
                 $cliLock->update([
                     'saldo'         => $nuevoSaldo,
                     'saldo_a_favor' => $saldoFavorNuevo,
                 ]);
 
-                // Próximo número de recibo en la sucursal
+                // 4. Armar etiqueta de medio de pago (<= 50 caracteres para recibos.medio_pago) y observaciones detalladas
+                $esCombinado = count($pagosNorm) > 1;
+                if ($esCombinado) {
+                    $nombresCortos = array_values(array_unique(array_map(function ($p) use ($cuotasNum) {
+                        if ($p['es_favor']) return 'Saldo Favor';
+                        if ($p['es_credito']) return "Créd.Pers({$cuotasNum}c)";
+                        return $p['nombre'];
+                    }, $pagosNorm)));
+                    $resumenMedio = 'Combinado (' . implode(' + ', $nombresCortos) . ')';
+                    if (mb_strlen($resumenMedio) > 50) {
+                        $resumenMedio = 'Combinado (' . count($pagosNorm) . ' medios)';
+                    }
+                    $idMedioRecibo = null;
+                } else {
+                    $unico = $pagosNorm[0];
+                    $resumenMedio = $unico['es_credito']
+                        ? "Crédito Personal ({$cuotasNum}c)"
+                        : mb_substr($unico['nombre'], 0, 50);
+                    $idMedioRecibo = $unico['model']?->id;
+                }
+
+                $desgloseTexto = implode(' | ', array_map(function ($p) use ($cuotasNum) {
+                    $lbl = $p['es_credito'] ? "Crédito Personal ({$cuotasNum}c)" : $p['nombre'];
+                    $txt = "{$lbl}: $" . number_format($p['monto'], 2, ',', '.');
+                    if ($p['cupon']) {
+                        $txt .= " [Ref: {$p['cupon']}]";
+                    }
+                    return $txt;
+                }, $pagosNorm));
+
                 $ultimoNro = (int) \App\Models\Recibo::where('id_sucursal', $sucursalId)->max('numero_recibo');
-                $obsBase = $creditoGenerado
-                    ? "Cancelación Cuenta Corriente financiada con Crédito Personal #{$creditoGenerado->full_identificador} ({$cuotasNum}c × $" . number_format($valorCuotaCred, 2, ',', '.') . ')'
-                    : 'Pago / Entrega a Cuenta Corriente';
-                if ($numeroCupon) {
-                    $obsBase .= " [Cupón/Ref: {$numeroCupon}]";
+                $obsBase = $esCombinado
+                    ? "Pago combinado Cuenta Corriente ({$desgloseTexto})"
+                    : ($creditoGenerado
+                        ? "Cancelación Cuenta Corriente financiada con Crédito Personal #{$creditoGenerado->full_identificador} ({$cuotasNum}c × $" . number_format($valorCuotaCred, 2, ',', '.') . ')'
+                        : 'Pago / Entrega a Cuenta Corriente');
+                if (!$esCombinado && !empty($pagosNorm[0]['cupon'])) {
+                    $obsBase .= " [Cupón/Ref: {$pagosNorm[0]['cupon']}]";
                 }
                 if (!empty($validated['observaciones'])) {
                     $obsBase .= ' — ' . trim($validated['observaciones']);
@@ -769,27 +859,55 @@ class ClienteController extends Controller
                     'id_user'                => $user?->id ?? 1,
                     'numero_recibo'          => $ultimoNro + 1,
                     'fecha'                  => now(),
-                    'importe_total'          => $importe,
+                    'importe_total'          => $totalPagado,
                     'saldo_a_favor_generado' => $excedenteFavor,
-                    'medio_pago'             => $medioNombre,
-                    'id_medio_pago'          => $medioModel?->id,
+                    'medio_pago'             => $resumenMedio,
+                    'id_medio_pago'          => $idMedioRecibo,
                     'observaciones'          => $obsBase,
                     'anulado'                => false,
                 ]);
 
-                if ($aplicadoCtaCte > 0) {
+                // 5. Registrar cada renglón de pago en ReciboDetalle (trazabilidad exacta para impresión y anulación)
+                //    Prioridad de imputación a deuda: primero Saldo a Favor, luego Crédito Personal, luego otros medios.
+                $ordenadas = array_merge(
+                    array_values(array_filter($pagosNorm, fn ($p) => $p['es_favor'])),
+                    array_values(array_filter($pagosNorm, fn ($p) => $p['es_credito'])),
+                    array_values(array_filter($pagosNorm, fn ($p) => !$p['es_favor'] && !$p['es_credito']))
+                );
+
+                $deudaCorriente = $deudaCtaCteAnterior;
+                $creditoVinculadoEnDetalle = false;
+
+                foreach ($ordenadas as $p) {
+                    $aplicarLinea = round(min($p['monto'], $deudaCorriente), 2);
+                    if ($aplicarLinea <= 0) {
+                        continue;
+                    }
+                    $saldoTrasLinea = round(max(0.0, $deudaCorriente - $aplicarLinea), 2);
+
+                    if ($p['es_credito'] && $creditoGenerado) {
+                        $concepto = "Pago Cuenta Corriente con Crédito Personal #{$creditoGenerado->full_identificador} ({$cuotasNum} cuota/s de $" . number_format($valorCuotaCred, 2, ',', '.') . ')';
+                    } elseif ($p['es_favor']) {
+                        $concepto = 'Pago Cuenta Corriente — Dinero en Cuenta (Saldo a Favor)';
+                    } else {
+                        $concepto = "Pago Cuenta Corriente — {$p['nombre']}" . ($p['cupon'] ? " [Ref: {$p['cupon']}]" : '');
+                    }
+
                     \App\Models\ReciboDetalle::create([
                         'id_recibo'      => $recibo->id,
-                        'id_credito'     => $creditoGenerado?->id,
+                        'id_credito'     => ($p['es_credito'] && $creditoGenerado && !$creditoVinculadoEnDetalle) ? $creditoGenerado->id : null,
                         'id_cuota'       => null,
                         'num_cuota'      => null,
-                        'concepto'       => $creditoGenerado
-                            ? "Pago Cuenta Corriente con Crédito Personal #{$creditoGenerado->full_identificador} ({$cuotasNum} cuota/s de $" . number_format($valorCuotaCred, 2, ',', '.') . ')'
-                            : 'Pago Cuenta Corriente (entrega a cuenta)',
-                        'importe'        => $aplicadoCtaCte,
-                        'saldo_anterior' => $deudaCtaCteAnterior,
-                        'saldo_nuevo'    => round(max(0, $deudaCtaCteAnterior - $aplicadoCtaCte), 2),
+                        'concepto'       => $concepto,
+                        'importe'        => $aplicarLinea,
+                        'saldo_anterior' => $deudaCorriente,
+                        'saldo_nuevo'    => $saldoTrasLinea,
                     ]);
+
+                    if ($p['es_credito'] && $creditoGenerado) {
+                        $creditoVinculadoEnDetalle = true;
+                    }
+                    $deudaCorriente = $saldoTrasLinea;
                 }
 
                 if ($excedenteFavor > 0) {
@@ -800,21 +918,20 @@ class ClienteController extends Controller
                         'num_cuota'      => null,
                         'concepto'       => 'Acreditación en Cuenta Corriente - Saldo a Favor / Excedente',
                         'importe'        => $excedenteFavor,
-                        'saldo_anterior' => $saldoFavorAnt,
+                        'saldo_anterior' => max(0.0, round($saldoFavorAnt - $totalFavorSolicitado, 2)),
                         'saldo_nuevo'    => $saldoFavorNuevo,
                     ]);
                 }
 
-                // Registrar ingreso en Caja activa si pagó en efectivo
-                $esEfectivo = ($medioCodigo === 'efectivo' || $medioModel?->tipo_base === 'efectivo');
-                if ($esEfectivo) {
+                // 6. Registrar ingreso en Caja activa por la porción abonada en efectivo
+                if ($totalEfectivo > 0) {
                     $cajaActiva = \App\Models\CajaSesion::activaParaSucursal($sucursalId);
                     if ($cajaActiva) {
                         \App\Models\CajaMovimiento::create([
                             'id_caja_sesion' => $cajaActiva->id,
                             'id_usuario'     => $user?->id ?? 1,
                             'tipo'           => 'ingreso',
-                            'monto'          => $importe,
+                            'monto'          => $totalEfectivo,
                             'motivo'         => "Cobro Cuenta Corriente {$cliLock->nombre} ({$recibo->numero_formateado})",
                             'comprobante'    => $recibo->numero_formateado,
                         ]);
@@ -822,7 +939,7 @@ class ClienteController extends Controller
                 }
 
                 $deudaRestante = $nuevoSaldo < 0 ? round(abs($nuevoSaldo), 2) : 0.0;
-                $msgNov = "COBRO CUENTA CORRIENTE ({$recibo->numero_formateado}): Ingreso de $" . number_format($importe, 2, ',', '.') . " ({$medioNombre}). Deuda Cta. Cte. restante: $" . number_format($deudaRestante, 2, ',', '.') . ".";
+                $msgNov = "COBRO CUENTA CORRIENTE ({$recibo->numero_formateado}): Ingreso total $" . number_format($totalPagado, 2, ',', '.') . " ({$desgloseTexto}). Deuda Cta. Cte. restante: $" . number_format($deudaRestante, 2, ',', '.') . ".";
                 if ($creditoGenerado) {
                     $msgNov .= " Se generó Crédito Personal #{$creditoGenerado->full_identificador} ({$cuotasNum}c de $" . number_format($valorCuotaCred, 2, ',', '.') . ", total pagaré $" . number_format($totalFinanciadoCred, 2, ',', '.') . ').';
                 }
@@ -839,7 +956,7 @@ class ClienteController extends Controller
                 return [
                     'recibo'  => $recibo,
                     'credito' => $creditoGenerado,
-                    'importe' => $importe,
+                    'importe' => $totalPagado,
                 ];
             });
 
