@@ -16,6 +16,12 @@
                         <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full {{ $esTdf ? 'bg-sky-100 dark:bg-sky-950/70 text-sky-800 dark:text-sky-300 border border-sky-300 dark:border-sky-800' : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800' }}">
                             {{ $sucursalActiva->nombre ?? 'Sucursal' }} ({{ $sucursalActiva->codigo_sucursal ?? 'N/A' }})
                         </span>
+                        @if(!empty($stockRespaldoNombre))
+                            <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700"
+                                  title="Regla provisoria activa en Sistema: si Antártida vende sin stock local, el faltante se descuenta automáticamente de {{ $stockRespaldoNombre }}.">
+                                🔄 Provisorio: sin stock descuenta de San Martín
+                            </span>
+                        @endif
                     </h1>
                     <div class="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                         <span>Lote / Presentación: <strong>#{{ $presentacion->numero ?? 'Sin Lote' }}</strong></span>
@@ -466,8 +472,8 @@
                                         <span class="text-xs font-mono font-black text-indigo-700 dark:text-indigo-400 block" x-text="'$ ' + formatDinero(prod.precio_venta)"></span>
                                         <template x-if="prod.controla_stock">
                                             <span class="text-[10px] font-black px-1.5 py-0.5 rounded tracking-tight mt-0.5 inline-block"
-                                                  :class="prod.stock > 0 ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800' : 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800'"
-                                                  x-text="prod.stock > 0 ? 'Stock: ' + prod.stock : '⚠️ SIN STOCK (0)'">
+                                                  :class="prod.stock > 0 ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800' : ((Number(prod.stock_respaldo) || 0) > 0 ? 'bg-indigo-100 dark:bg-indigo-950/80 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700' : 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800')"
+                                                  x-text="prod.stock > 0 ? 'Stock: ' + prod.stock : ((Number(prod.stock_respaldo) || 0) > 0 ? '📦 San Martín: ' + prod.stock_respaldo : '⚠️ SIN STOCK (0)')">
                                             </span>
                                         </template>
                                     </div>
@@ -580,8 +586,8 @@
                                             <span class="font-mono font-black text-emerald-700 dark:text-emerald-300" x-text="'$' + formatDinero(p.precio_venta)"></span>
                                             <template x-if="p.controla_stock">
                                                 <span class="text-[9px] font-black px-1.5 py-0.5 rounded mt-0.5 inline-block"
-                                                      :class="(Number(p.stock) || 0) > 0 ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800' : 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800'"
-                                                      x-text="(Number(p.stock) || 0) > 0 ? 'Stock: ' + p.stock : '⚠️ SIN STOCK (0) — Recuento'"></span>
+                                                      :class="(Number(p.stock) || 0) > 0 ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800' : ((Number(p.stock_respaldo) || 0) > 0 ? 'bg-indigo-100 dark:bg-indigo-950/80 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700' : 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800')"
+                                                      x-text="(Number(p.stock) || 0) > 0 ? 'Stock: ' + p.stock : ((Number(p.stock_respaldo) || 0) > 0 ? '📦 San Martín: ' + p.stock_respaldo : '⚠️ SIN STOCK (0) — Recuento')"></span>
                                             </template>
                                         </div>
                                     </button>
@@ -823,8 +829,9 @@
                                                       x-text="'⚠️ FALTANTE • Stock: ' + (Number(item.stock) || 0) + ' (alta/baja +' + faltanteStockItem(item) + ')'"></span>
                                             </template>
                                             <template x-if="item.controla_stock && !itemTieneFaltanteStock(item)">
-                                                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded border bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800"
-                                                      x-text="'Stock: ' + item.stock"></span>
+                                                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded border"
+                                                      :class="((Number(item.stock) || 0) < cantidadTotalProductoEnCarrito(item.id_producto) && (Number(item.stock_respaldo) || 0) > 0) ? 'bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700' : 'bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800'"
+                                                      x-text="((Number(item.stock) || 0) < cantidadTotalProductoEnCarrito(item.id_producto) && (Number(item.stock_respaldo) || 0) > 0) ? ('📦 Descuenta de San Martín (SM: ' + item.stock_respaldo + ')') : ('Stock: ' + item.stock)"></span>
                                             </template>
                                         </div>
                                     </td>
@@ -2586,11 +2593,11 @@
                         }
                     }
                 },
-                stockEfectivoCambioLleva(prodId, stockBase) {
+                stockEfectivoCambioLleva(prodId, stockBase, stockRespaldo = 0) {
                     let cantDevuelta = this.cambioDevoluciones
                         .filter(i => i.id_producto === prodId)
                         .reduce((acc, i) => acc + (Number(i.cantidad) || 0), 0);
-                    return Math.max(0, Number(stockBase) || 0) + cantDevuelta;
+                    return Math.max(0, Number(stockBase) || 0) + Math.max(0, Number(stockRespaldo) || 0) + cantDevuelta;
                 },
                 get cambioTotalDevuelve() {
                     return Math.round(this.cambioDevoluciones.reduce((acc, it) => acc + ((Number(it.cantidad) || 0) * (Number(it.precio_unitario) || 0)), 0) * 100) / 100;
@@ -2644,7 +2651,7 @@
                             .filter(i => i.id_producto === prodId)
                             .reduce((acc, i) => acc + (Number(i.cantidad) || 0), 0);
                         let cantFinal = cantActual + cantidadDeseada;
-                        let stockDisp = this.stockEfectivoCambioLleva(prodId, prod.stock);
+                        let stockDisp = this.stockEfectivoCambioLleva(prodId, prod.stock, prod.stock_respaldo);
                         if (cantFinal > stockDisp) {
                             let faltante = Math.max(1, Math.ceil(cantFinal - stockDisp));
                             this.abrirModalRecuento(prod, cantFinal, faltante, 'cambio_lleva');
@@ -2658,6 +2665,9 @@
                         if (prod.stock !== undefined) {
                             ex.stock = Number(prod.stock) || 0;
                         }
+                        if (prod.stock_respaldo !== undefined) {
+                            ex.stock_respaldo = Number(prod.stock_respaldo) || 0;
+                        }
                     } else {
                         lista.push({
                             id_producto: prodId,
@@ -2668,6 +2678,7 @@
                             precio_unitario: Number(prod.precio_venta !== undefined ? prod.precio_venta : prod.precio_unitario) || 0,
                             controla_stock: !!prod.controla_stock,
                             stock: Number(prod.stock) || 0,
+                            stock_respaldo: Number(prod.stock_respaldo) || 0,
                         });
                     }
                     if (lado === 'devuelve') {
@@ -2685,7 +2696,7 @@
                     if (!it.cantidad || it.cantidad <= 0) it.cantidad = 1;
                     if (it.precio_unitario < 0) it.precio_unitario = 0;
                     if (it.controla_stock) {
-                        let stockDisp = this.stockEfectivoCambioLleva(it.id_producto, it.stock);
+                        let stockDisp = this.stockEfectivoCambioLleva(it.id_producto, it.stock, it.stock_respaldo);
                         if (Number(it.cantidad) > stockDisp) {
                             let solicitada = Number(it.cantidad);
                             let faltante = Math.max(1, Math.ceil(solicitada - stockDisp));
@@ -2716,7 +2727,7 @@
                     // Verificar antes de enviar si algún artículo que lleva supera el stock disponible → abrir recuento
                     for (let it of this.cambioLlevados) {
                         if (it.controla_stock) {
-                            let stockDisp = this.stockEfectivoCambioLleva(it.id_producto, it.stock);
+                            let stockDisp = this.stockEfectivoCambioLleva(it.id_producto, it.stock, it.stock_respaldo);
                             if (Number(it.cantidad) > stockDisp) {
                                 let faltante = Math.max(1, Math.ceil(Number(it.cantidad) - stockDisp));
                                 this.abrirModalRecuento(it, Number(it.cantidad), faltante, 'cambio_lleva');
@@ -4065,14 +4076,14 @@
                         return false;
                     }
                     let totalSolicitado = this.cantidadTotalProductoEnCarrito(item.id_producto);
-                    let stockDisp = Number(item.stock) || 0;
+                    let stockDisp = (Number(item.stock) || 0) + Math.max(0, Number(item.stock_respaldo) || 0);
                     return totalSolicitado > (stockDisp + 0.0001);
                 },
 
                 faltanteStockItem(item) {
                     if (!this.itemTieneFaltanteStock(item)) return 0;
                     let totalSolicitado = this.cantidadTotalProductoEnCarrito(item.id_producto);
-                    let stockDisp = Number(item.stock) || 0;
+                    let stockDisp = (Number(item.stock) || 0) + Math.max(0, Number(item.stock_respaldo) || 0);
                     return Math.max(0, Math.round((totalSolicitado - stockDisp) * 100) / 100);
                 },
 
@@ -4086,7 +4097,7 @@
                                 id_producto: it.id_producto,
                                 codigo: it.codigo || it.codigo_producto || '-',
                                 descripcion: it.descripcion,
-                                stock_actual: Number(it.stock) || 0,
+                                stock_actual: (Number(it.stock) || 0) + Math.max(0, Number(it.stock_respaldo) || 0),
                                 cantidad_solicitada: 0,
                             };
                         }
@@ -4256,6 +4267,9 @@
                     if (exist) {
                         exist.cantidad += cantidad;
                         exist.stock = prod.stock;
+                        if (prod.stock_respaldo !== undefined) {
+                            exist.stock_respaldo = Number(prod.stock_respaldo) || 0;
+                        }
                     } else {
                         this.items.push({
                             id_producto: prod.id,
@@ -4267,7 +4281,8 @@
                             precio_unitario: Number(prod.precio_venta) || 0,
                             descuento_porcentaje: 0,
                             controla_stock: prod.controla_stock,
-                            stock: prod.stock
+                            stock: prod.stock,
+                            stock_respaldo: Number(prod.stock_respaldo) || 0
                         });
                     }
                 },

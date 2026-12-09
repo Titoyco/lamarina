@@ -18,6 +18,7 @@ use App\Models\CajaSesion;
 use App\Models\CajaMovimiento;
 use App\Models\PuntoVenta;
 use App\Services\ArcaWsfeService;
+use App\Services\StockFallbackService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -370,6 +371,19 @@ class VentaController extends Controller
             }
         }
 
+        $sucursalRespaldo = StockFallbackService::getSucursalRespaldoPara($sucursalActiva);
+        $stockRespaldoNombre = $sucursalRespaldo?->nombre;
+
+        if ($presupuestoInicial && $sucursalRespaldo && !empty($presupuestoInicial['items'])) {
+            $pIds = array_values(array_filter(array_column($presupuestoInicial['items'], 'id_producto')));
+            $mapaResp = StockFallbackService::obtenerStockRespaldoMapa($sucursalActiva, $pIds);
+            foreach ($presupuestoInicial['items'] as &$pItem) {
+                $pid = $pItem['id_producto'] ?? null;
+                $pItem['stock_respaldo'] = $pid ? (float) ($mapaResp[$pid] ?? 0) : 0.0;
+            }
+            unset($pItem);
+        }
+
         return view('ventas.create', compact(
             'sucursalActiva',
             'presentacion',
@@ -383,7 +397,8 @@ class VentaController extends Controller
             'mediosPago',
             'clienteInicial',
             'medioPagoInicial',
-            'presupuestoInicial'
+            'presupuestoInicial',
+            'stockRespaldoNombre'
         ));
     }
 
@@ -398,6 +413,8 @@ class VentaController extends Controller
         }
 
         $sucursalId = (int) ($request->get('sucursal_id') ?? config('app.sucursal_activa.id') ?? 1);
+        $sucursalObj = Sucursal::find($sucursalId);
+        $sucursalRespaldo = StockFallbackService::getSucursalRespaldoPara($sucursalObj);
 
         // 1. Coincidencia exacta por código de barra (prioridad máxima para lectores ópticos)
         $exactBarcode = Producto::with(['stocks' => function ($q) use ($sucursalId) {
@@ -412,16 +429,23 @@ class VentaController extends Controller
 
         if ($exactBarcode) {
             $stockVal = (float) ($exactBarcode->stocks->first()?->stock ?? 0);
+            $stockRespaldo = 0.0;
+            if ($sucursalRespaldo && $exactBarcode->controla_stock) {
+                $mapaResp = StockFallbackService::obtenerStockRespaldoMapa($sucursalObj, [$exactBarcode->id]);
+                $stockRespaldo = (float) ($mapaResp[$exactBarcode->id] ?? 0.0);
+            }
             return response()->json([
                 'exact' => true,
                 'producto' => [
-                    'id'             => $exactBarcode->id,
-                    'codigo'         => $exactBarcode->codigo,
-                    'codigo_barra'   => $exactBarcode->codigo_barra,
-                    'descripcion'    => $exactBarcode->descripcion,
-                    'precio_venta'   => (float) $exactBarcode->precio_venta,
-                    'controla_stock' => (bool) $exactBarcode->controla_stock,
-                    'stock'          => $stockVal,
+                    'id'                => $exactBarcode->id,
+                    'codigo'            => $exactBarcode->codigo,
+                    'codigo_barra'      => $exactBarcode->codigo_barra,
+                    'descripcion'       => $exactBarcode->descripcion,
+                    'precio_venta'      => (float) $exactBarcode->precio_venta,
+                    'controla_stock'    => (bool) $exactBarcode->controla_stock,
+                    'stock'             => $stockVal,
+                    'stock_respaldo'    => $stockRespaldo,
+                    'respaldo_sucursal' => $sucursalRespaldo?->nombre,
                 ]
             ]);
         }
@@ -440,15 +464,21 @@ class VentaController extends Controller
         ->limit(20)
         ->get();
 
-        $items = $productos->map(function ($p) {
+        $mapaRespaldo = $sucursalRespaldo
+            ? StockFallbackService::obtenerStockRespaldoMapa($sucursalObj, $productos->pluck('id')->all())
+            : [];
+
+        $items = $productos->map(function ($p) use ($mapaRespaldo, $sucursalRespaldo) {
             return [
-                'id'             => $p->id,
-                'codigo'         => $p->codigo,
-                'codigo_barra'   => $p->codigo_barra,
-                'descripcion'    => $p->descripcion,
-                'precio_venta'   => (float) $p->precio_venta,
-                'controla_stock' => (bool) $p->controla_stock,
-                'stock'          => (float) ($p->stocks->first()?->stock ?? 0),
+                'id'                => $p->id,
+                'codigo'            => $p->codigo,
+                'codigo_barra'      => $p->codigo_barra,
+                'descripcion'       => $p->descripcion,
+                'precio_venta'      => (float) $p->precio_venta,
+                'controla_stock'    => (bool) $p->controla_stock,
+                'stock'             => (float) ($p->stocks->first()?->stock ?? 0),
+                'stock_respaldo'    => ($sucursalRespaldo && $p->controla_stock) ? (float) ($mapaRespaldo[$p->id] ?? 0.0) : 0.0,
+                'respaldo_sucursal' => $sucursalRespaldo?->nombre,
             ];
         });
 
@@ -1340,6 +1370,24 @@ class VentaController extends Controller
                                 ]);
                             } else {
                                 // Facturas y Remitos: SÍ descuentan stock
+                                // Regla provisoria Antártida -> San Martín: si Antártida no tiene stock suficiente,
+                                // cubrir automáticamente el faltante descontándolo de San Martín (con traslado auditado).
+                                if ($stockAnterior < $cant) {
+                                    $tomadoRespaldo = StockFallbackService::cubrirFaltanteDesdeRespaldo(
+                                        $producto,
+                                        $sucursal,
+                                        $stockRow,
+                                        $cant,
+                                        $unitario,
+                                        $comprobanteFormateado,
+                                        $venta,
+                                        $user?->id
+                                    );
+                                    if ($tomadoRespaldo > 0) {
+                                        $stockAnterior = round($stockAnterior + $tomadoRespaldo, 2);
+                                    }
+                                }
+
                                 if ($stockAnterior < $cant) {
                                     if (!$autoAjustarStock) {
                                         throw new \Exception("Stock insuficiente para el artículo '{$producto->descripcion}' en {$sucursal->nombre}. Stock disponible: {$stockAnterior}, solicitado: {$cant}. Confirme el alta/baja automática antes de facturar.");
@@ -2335,35 +2383,48 @@ class VentaController extends Controller
         }
 
         DB::transaction(function () use ($request, $venta) {
-            // 1. Revertir stock si fue descontado en Ushuaia
+            // 1. Revertir stock si fue descontado (si parte vino del respaldo provisorio de San Martín, vuelve a San Martín)
             foreach ($venta->items as $item) {
                 if ($item->descuenta_stock && $item->id_producto) {
                     $producto = $item->producto;
                     if ($producto) {
-                        $stockRow = ProductoStock::where('producto_id', $producto->id)
-                            ->where('sucursal_id', $venta->id_sucursal)
-                            ->first();
+                        $cantTotal = (float) $item->cantidad;
+                        $restituidoRespaldo = StockFallbackService::revertirRespaldoEnAnulacion(
+                            $venta,
+                            $producto,
+                            $cantTotal,
+                            (float) $item->precio_unitario,
+                            (string) $request->motivo,
+                            auth()->id()
+                        );
 
-                        if ($stockRow) {
-                            $stockAnt = (float) $stockRow->stock;
-                            $stockNue = round($stockAnt + (float) $item->cantidad, 2);
-                            $stockRow->update(['stock' => $stockNue]);
+                        $cantLocal = round(max(0.0, $cantTotal - $restituidoRespaldo), 2);
+                        if ($cantLocal > 0) {
+                            $stockRow = ProductoStock::where('producto_id', $producto->id)
+                                ->where('sucursal_id', $venta->id_sucursal)
+                                ->first();
 
-                            ProductoMovimiento::create([
-                                'producto_id'      => $producto->id,
-                                'sucursal_id'      => $venta->id_sucursal,
-                                'tipo'             => 'ajuste_alta',
-                                'cantidad'         => (float) $item->cantidad,
-                                'stock_anterior'   => $stockAnt,
-                                'stock_nuevo'      => $stockNue,
-                                'precio_costo'     => $producto->precio_costo ?? 0,
-                                'precio_venta'     => $item->precio_unitario,
-                                'usuario_id'       => auth()->id(),
-                                'comprobante'      => $venta->comprobante,
-                                'motivo'           => "Anulación de Factura {$venta->comprobante}: {$request->motivo}",
-                                'referencia_type'  => Venta::class,
-                                'referencia_id'    => $venta->id,
-                            ]);
+                            if ($stockRow) {
+                                $stockAnt = (float) $stockRow->stock;
+                                $stockNue = round($stockAnt + $cantLocal, 2);
+                                $stockRow->update(['stock' => $stockNue]);
+
+                                ProductoMovimiento::create([
+                                    'producto_id'      => $producto->id,
+                                    'sucursal_id'      => $venta->id_sucursal,
+                                    'tipo'             => 'ajuste_alta',
+                                    'cantidad'         => $cantLocal,
+                                    'stock_anterior'   => $stockAnt,
+                                    'stock_nuevo'      => $stockNue,
+                                    'precio_costo'     => $producto->precio_costo ?? 0,
+                                    'precio_venta'     => $item->precio_unitario,
+                                    'usuario_id'       => auth()->id(),
+                                    'comprobante'      => $venta->comprobante,
+                                    'motivo'           => "Anulación de Factura {$venta->comprobante}: {$request->motivo}",
+                                    'referencia_type'  => Venta::class,
+                                    'referencia_id'    => $venta->id,
+                                ]);
+                            }
                         }
                     }
                 }
@@ -3333,6 +3394,21 @@ class VentaController extends Controller
                                     ['stock' => 0, 'precio_venta' => $prod->precio_venta]
                                 );
                                 $ant = (float) $stockRow->stock;
+                                if ($ant < $cant) {
+                                    $tomadoRespaldo = StockFallbackService::cubrirFaltanteDesdeRespaldo(
+                                        $prod,
+                                        $sucursal,
+                                        $stockRow,
+                                        $cant,
+                                        (float) $itL['precio_unitario'],
+                                        $ventaNueva->comprobante,
+                                        $ventaNueva,
+                                        $user?->id
+                                    );
+                                    if ($tomadoRespaldo > 0) {
+                                        $ant = round($ant + $tomadoRespaldo, 2);
+                                    }
+                                }
                                 if ($ant < $cant) {
                                     if ($reajustarItem) {
                                         $faltante = round($cant - max(0, $ant), 2);

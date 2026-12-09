@@ -955,3 +955,10 @@ Implementado de forma homogénea en todos los controladores de listado del siste
 | GET | `/movil/traslados/buscar` | `movil.traslados.buscar` | `MovilTrasladoController@buscar` | `auth` | Búsqueda JSON por código de barras/SKU/descripción devolviendo stock actual en Origen y Destino |
 | POST | `/movil/traslados/aprobar` | `movil.traslados.aprobar` | `MovilTrasladoController@aprobar` | `auth` | Aprueba atómicamente 1 prenda o lote (`modo = traslado` o `solo_ingreso`) con comprobante `MOV-YYYYMMDD-HHMMSS` |
 | POST | `/movil/traslados/deshacer` | `movil.traslados.deshacer` | `MovilTrasladoController@deshacer` | `auth` | Reversión compensatoria (`REV-MOV-...`) de un traslado móvil del día, restaurando origen y destino |
+
+### 17.4 Regla Provisoria de Respaldo de Stock Antártida → San Martín (`StockFallbackService`)
+| Método | URI | Name | Destino | Middleware | Descripción |
+|---|---|---|---|---|---|
+| POST | `/sistema/stock-fallback/toggle` | `sistema.stock-fallback.toggle` | Closure (`routes/web.php`) | `auth` (`admin`/`superuser`) | Activa o desactiva en 1 clic `storage/app/stock_fallback_settings.json` (`antartida_descuenta_san_martin`, por defecto `true`) |
+
+- **Comportamiento en POS (`VentaController@buscarProducto`, `store`, `registrarCambioDirecto`, `anular`):** cuando la sucursal operante es **Antártida (`UA`)** y la regla está activa, si el stock local de `UA` es insuficiente (`< cantidad`), `StockFallbackService::cubrirFaltanteDesdeRespaldo()` descuenta automáticamente el faltante disponible de **San Martín (`US`)** registrando `traslado_salida` (`US`) + `traslado_entrada` (`UA`) vinculados a la `Venta`, antes de aplicar la baja `venta` en `UA`. En `anular()`, `revertirRespaldoEnAnulacion()` restituye esa porción directamente a San Martín (`US`). En el buscador del POS y carrito se expone `stock_respaldo` (`📦 San Martín: X`) para no interrumpir la venta con alertas de faltante mientras San Martín cubra el artículo.

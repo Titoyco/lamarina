@@ -10,6 +10,38 @@
         </div>
     </div>
 
+    @php
+        $sfCfg = $stockFallbackCfg ?? \App\Services\StockFallbackService::getConfig();
+        $sfEnabled = (bool) ($sfCfg['enabled'] ?? true);
+    @endphp
+    @if(in_array(auth()->user()->role ?? '', ['admin', 'superuser'], true))
+        <div class="mb-4 rounded-lg border p-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 {{ $sfEnabled ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-700' : 'bg-slate-50 dark:bg-slate-800/70 border-slate-300 dark:border-slate-700' }}">
+            <div class="space-y-0.5">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-black uppercase tracking-wide {{ $sfEnabled ? 'text-amber-900 dark:text-amber-200' : 'text-slate-700 dark:text-slate-200' }}">
+                        🔄 Regla Provisoria de Stock: Antártida → San Martín
+                    </span>
+                    <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full border {{ $sfEnabled ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600' }}">
+                        {{ $sfEnabled ? '🟢 ACTIVA' : '⚪ DESACTIVADA' }}
+                    </span>
+                </div>
+                <p class="text-[11px] {{ $sfEnabled ? 'text-amber-800 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400' }}">
+                    Mientras esté activa, si <strong>Antártida</strong> vende o entrega un cambio de un artículo sin stock local suficiente, el faltante se descuenta automáticamente de <strong>San Martín</strong> con traslado auditado (y si se anula la factura, vuelve a San Martín). Desactivala en 1 clic cuando termines de cargar el stock de Antártida.
+                    @if(!empty($sfCfg['updated_at']))
+                        <span class="opacity-80">· Último cambio: {{ $sfCfg['updated_at'] }} ({{ $sfCfg['updated_by'] ?? 'Admin' }})</span>
+                    @endif
+                </p>
+            </div>
+            <form method="POST" action="{{ route('sistema.stock-fallback.toggle') }}" class="shrink-0">
+                @csrf
+                <button type="submit"
+                        class="px-3.5 py-2 rounded-lg text-xs font-black uppercase shadow-sm transition cursor-pointer {{ $sfEnabled ? 'bg-rose-600 hover:bg-rose-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white' }}">
+                    {{ $sfEnabled ? '⏹ Desactivar Regla Provisoria' : '▶ Activar Regla Provisoria' }}
+                </button>
+            </form>
+        </div>
+    @endif
+
     <!-- Grilla de Tarjetas (Dashboard de Configuración) -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         

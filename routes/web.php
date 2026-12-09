@@ -92,7 +92,21 @@ Route::middleware('auth')->group(function () {
 
     // --- MÓDULO SISTEMA ---
     Route::prefix('sistema')->group(function () {
-        Route::get('/', function () {return view('sistema.index');})->name('sistema.index');
+        Route::get('/', function () {
+            $stockFallbackCfg = \App\Services\StockFallbackService::getConfig();
+            return view('sistema.index', compact('stockFallbackCfg'));
+        })->name('sistema.index');
+        Route::post('/stock-fallback/toggle', function (\Illuminate\Http\Request $request) {
+            $user = auth()->user();
+            if (!$user || !in_array($user->role, ['admin', 'superuser'], true)) {
+                return back()->with('error', 'Solo administradores pueden modificar la regla provisoria de stock.');
+            }
+            $nuevoEstado = !\App\Services\StockFallbackService::isEnabled();
+            \App\Services\StockFallbackService::setEnabled($nuevoEstado, $user->name ?? $user->username ?? 'Admin');
+            return back()->with('success', $nuevoEstado
+                ? '✓ Regla provisoria ACTIVADA: las ventas sin stock en Antártida ahora descuentan automáticamente de San Martín.'
+                : '✓ Regla provisoria DESACTIVADA: Antártida vuelve a usar únicamente su propio stock.');
+        })->name('sistema.stock-fallback.toggle');
         Route::resource('usuarios', UserController::class);
         Route::resource('permisos', PermisoController::class);
         // ✅ ABM completo de sucursales (SucursalController implementa index/create/store/show/edit/update/destroy).
