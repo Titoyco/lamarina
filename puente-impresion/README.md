@@ -1,11 +1,11 @@
-# La Marina — Monitor y Servicio de Impresión Unificado (Go v2.1)
+# La Marina — Monitor y Servicio de Impresión Unificado (Go v2.2)
 
 Servicio local en **Go** (100% biblioteca estándar + Win32 `winspool.drv` nativo, **sin dependencia de PowerShell** para detectar impresoras) compilado como binario universal **32 bits (`x86`, NT 6.1)** compatible con **Windows 7, Windows 8, Windows 10 y Windows 11 (32 y 64 bits)** (`HTTP :8585` / `HTTPS :8586`):
 
 1. **🖨️ Controlador Fiscal Hasar 2G** (XML/HTTP oficial, retrocompatible 100% con `/imprimir`, `/cierre-z`, `/test`, `/proximo-numero`, `/cancelar`).
 2. **🏷️ Impresoras de Etiquetas Zebra** (`TLP 2844` en **EPL2** y `GC420t` en **EPL2** o **ZPL II**, 203 DPI, RAW directo a Windows Spooler o TCP `:9100`).
 3. **🧾 Comanderas Térmicas** (58mm / 80mm, **ESC/POS** nativo con código QR ARCA y corte automático, o impresión PDF silenciosa).
-4. **📄 Impresoras de Documentos / Pagarés** (HP Láser, Epson sistema continuo, Samsung, etc.): impresión silenciosa HTML → PDF con Edge/Chrome headless (`--headless=new` con fallback automático `--headless` para Chrome 109 en Windows 7) + impresión directa vía `SumatraPDF.exe`, motor nativo Win10/11 (`Windows.Data.Pdf`) o fallback automático Adobe/Foxit Reader en Windows 7/8.
+4. **📄 Impresoras de Documentos / Pagarés** (HP Láser, Epson sistema continuo, Samsung, etc.): impresión silenciosa HTML → PDF con Edge/Chrome headless (`--headless=new` con fallback `--headless`, timeout 25s) + motor principal universal **`SumatraPDF.exe` (32 bits portable incluido en el paquete)** sin PowerShell ni errores WOW64/drivers, con fallback automático a PowerShell nativo 64-bit (`Sysnative`) WinRT `Windows.Data.Pdf` o Adobe/Foxit Reader.
 5. **🔍 Detección Win32 Instantánea (`EnumPrintersW` + `GetDefaultPrinterW`):** consulta el Spooler de Windows directamente por Win32 API en `< 20 ms`, sin depender de `Get-Printer` ni `Get-CimInstance` (inexistentes en Windows 7).
 
 ## Uso rápido

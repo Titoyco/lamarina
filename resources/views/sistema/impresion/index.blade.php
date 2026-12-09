@@ -51,7 +51,7 @@
                 <div class="text-xs text-amber-950 dark:text-amber-100 space-y-0.5">
                     <div class="font-black uppercase">📦 ¿No tenés el Monitor de Impresoras instalado en esta PC?</div>
                     <p class="text-[11px] text-amber-800 dark:text-amber-300">
-                        Descargá el paquete completo en un solo clic (compatible con <strong>Windows 7 / 8 / 10 / 11 de 32 y 64 bits</strong>: <strong>LaMarina-PrintMonitor.exe</strong>, <strong>INICIAR_MONITOR.bat</strong>, <strong>ABRIR_VENTANA_MONITOR.bat</strong>, <strong>config.json</strong> y guía), descomprimilo en una carpeta fija (ej. <code>C:\LaMarina-PrintMonitor\</code>) y ejecutá <code>INICIAR_MONITOR.bat</code>.
+                        Descargá el paquete completo en un solo clic (compatible con <strong>Windows 7 / 8 / 10 / 11 de 32 y 64 bits</strong>: <strong>LaMarina-PrintMonitor.exe</strong>, <strong>SumatraPDF.exe</strong>, <strong>INICIAR_MONITOR.bat</strong>, <strong>ABRIR_VENTANA_MONITOR.bat</strong>, <strong>config.json</strong> y guía), descomprimilo en una carpeta fija (ej. <code>C:\LaMarina-PrintMonitor\</code>) y ejecutá <code>INICIAR_MONITOR.bat</code>.
                     </p>
                 </div>
                 <a href="{{ route('sistema.impresion.descargar-monitor') }}"

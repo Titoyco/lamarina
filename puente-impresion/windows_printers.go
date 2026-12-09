@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net"
 	"os"
@@ -484,25 +485,46 @@ func renderizarHTMLaPDF(browser, tmpDir, targetInput, pdfPath string) error {
 			"--no-default-browser-check",
 			"--no-pdf-header-footer",
 			"--disable-extensions",
+			"--disable-background-networking",
+			"--disable-sync",
+			"--disable-component-update",
+			"--disable-features=Translate",
 			"--user-data-dir=" + profileDir,
 			"--print-to-pdf=" + pdfPath,
 			targetInput,
 		}
-		cmdRender := exec.Command(browser, args...)
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		cmdRender := exec.CommandContext(ctx, browser, args...)
 		cmdRender.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		var renderErr bytes.Buffer
 		cmdRender.Stderr = &renderErr
 		err := cmdRender.Run()
+		cancel()
 		if st, statErr := os.Stat(pdfPath); statErr == nil && st.Size() > 0 {
 			return nil
 		}
-		if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			ultimoErr = fmt.Errorf("tiempo agotado (>25s) generando PDF con navegador (%s)", modo)
+		} else if err != nil {
 			ultimoErr = fmt.Errorf("error generando PDF con navegador (%s): %v (%s)", modo, err, strings.TrimSpace(renderErr.String()))
 		} else {
 			ultimoErr = fmt.Errorf("el PDF generado resultó vacío (%s)", modo)
 		}
 	}
 	return ultimoErr
+}
+
+// buscarPowerShellNativo evita la redirección WOW64 (32->64 bits) en Windows 64 bits
+// para que los drivers de impresoras 64 bits (ej. HP LaserJet M111w / M109-M112) no fallen con splwow64.
+func buscarPowerShellNativo() string {
+	windir := os.Getenv("WINDIR")
+	if windir != "" {
+		sysnative := filepath.Join(windir, "Sysnative", "WindowsPowerShell", "v1.0", "powershell.exe")
+		if _, err := os.Stat(sysnative); err == nil {
+			return sysnative
+		}
+	}
+	return "powershell.exe"
 }
 
 // imprimirHTMLSilencioso convierte HTML (o URL) a PDF con Edge/Chrome headless y lo envía silenciosamente a la impresora Windows elegida
@@ -543,17 +565,28 @@ func imprimirHTMLSilencioso(nombreImpresora, htmlContenido, urlOrigen string, co
 		return err
 	}
 
-	// 2. Ruta rápida universal (Windows 7 / 8 / 10 / 11): SumatraPDF.exe junto al monitor o instalado
+	// 2. Motor principal universal (Windows 7 / 8 / 10 / 11 32 y 64 bits): SumatraPDF.exe incluido en el paquete
+	var errSumatra error
 	if sumatra := buscarSumatraPDF(); sumatra != "" {
 		settings := fmt.Sprintf("%dx,noscale", copias)
-		cmdPrint := exec.Command(sumatra, "-print-to", nombreImpresora, "-print-settings", settings, "-silent", pdfPath)
+		ctxS, cancelS := context.WithTimeout(context.Background(), 30*time.Second)
+		cmdPrint := exec.CommandContext(ctxS, sumatra, "-print-to", nombreImpresora, "-print-settings", settings, "-silent", pdfPath)
 		cmdPrint.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-		if err := cmdPrint.Run(); err == nil {
+		var sumErr bytes.Buffer
+		cmdPrint.Stderr = &sumErr
+		errSumatra = cmdPrint.Run()
+		cancelS()
+		if errSumatra == nil {
 			return nil
+		}
+		if ctxS.Err() == context.DeadlineExceeded {
+			errSumatra = fmt.Errorf("SumatraPDF excedió tiempo de espera (>30s)")
+		} else if msg := strings.TrimSpace(sumErr.String()); msg != "" {
+			errSumatra = fmt.Errorf("SumatraPDF: %v (%s)", errSumatra, msg)
 		}
 	}
 
-	// 3. Motor nativo Windows 10/11 (cero dependencias): WinRT Windows.Data.Pdf + System.Drawing.Printing.PrintDocument
+	// 3. Fallback nativo Windows 10/11 (PowerShell 64-bit nativo vía Sysnative): WinRT Windows.Data.Pdf + PrintDocument
 	errWinRT := imprimirPDFNativoWindows(pdfPath, nombreImpresora, copias)
 	if errWinRT == nil {
 		return nil
@@ -566,7 +599,10 @@ func imprimirHTMLSilencioso(nombreImpresora, htmlContenido, urlOrigen string, co
 		}
 	}
 
-	return fmt.Errorf("en Windows 7/8 se requiere colocar SumatraPDF.exe (32 bits) en la carpeta del Monitor para imprimir documentos silenciosamente (o cambiar Documentos a modo 'Windows' en Configuración de Impresoras). Detalle técnico: %v", errWinRT)
+	if errSumatra != nil {
+		return fmt.Errorf("no se pudo imprimir en '%s' (SumatraPDF: %v | WinRT: %v)", nombreImpresora, errSumatra, errWinRT)
+	}
+	return fmt.Errorf("no se encontró SumatraPDF.exe en la carpeta del Monitor y falló el motor alternativo de Windows (%v). Descargá el paquete actualizado del Monitor o cambiá Documentos a modo 'Windows'", errWinRT)
 }
 
 func imprimirPDFConLectorAlternativo(readerPath, pdfPath, nombreImpresora string, copias int) error {
@@ -697,7 +733,9 @@ try {
 		return err
 	}
 
-	cmd := exec.Command("powershell.exe",
+	ctxPs, cancelPs := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancelPs()
+	cmd := exec.CommandContext(ctxPs, buscarPowerShellNativo(),
 		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-File", psPath,
 		"-PdfPath", pdfPath,

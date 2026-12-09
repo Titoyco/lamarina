@@ -57,11 +57,8 @@
         const cfg = getConfig();
         const httpUrl = `http://${cfg.host}:${cfg.puerto_http}`;
         const httpsUrl = `https://${cfg.host}:${cfg.puerto_https}`;
-        // En navegadores modernos (Chrome/Edge), http://127.0.0.1 es "potentially trustworthy",
-        // probamos primero HTTPS si estamos en HTTPS y si falla probamos HTTP local.
-        if (window.location.protocol === 'https:') {
-            return [httpsUrl, httpUrl];
-        }
+        // En Chrome/Edge/Brave, http://127.0.0.1 es "potentially trustworthy" incluso desde HTTPS,
+        // por lo que intentamos HTTP local primero (evita errores de certificado autofirmado) y HTTPS como respaldo.
         return [httpUrl, httpsUrl];
     }
 

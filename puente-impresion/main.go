@@ -719,7 +719,7 @@ func autotestInicial() {
 	time.Sleep(350 * time.Millisecond)
 	cfg := obtenerConfigCopia()
 	registrarLog("sistema", "info", "INICIO SERVICIO", fmt.Sprintf("HTTP :%d | HTTPS :%d", cfg.PuertoLocal, cfg.PuertoLocalHTTPS),
-		fmt.Sprintf("La Marina Print Monitor v2.0 iniciado (Sucursal: %s)", cfg.Sucursal), "", 0)
+		fmt.Sprintf("La Marina Print Monitor v2.2 iniciado (Sucursal: %s)", cfg.Sucursal), "", 0)
 
 	// Precargar impresoras de Windows en segundo plano
 	go func() {
@@ -861,7 +861,7 @@ func main() {
 	addrHTTPS := fmt.Sprintf("127.0.0.1:%d", cfg.PuertoLocalHTTPS)
 
 	fmt.Println("==========================================================")
-	fmt.Printf("  LA MARINA - MONITOR Y SERVICIO DE IMPRESION v2.1\n")
+	fmt.Printf("  LA MARINA - MONITOR Y SERVICIO DE IMPRESION v2.2\n")
 	fmt.Printf("  Sucursal: %s | Punto de Venta: %d\n", cfg.Sucursal, cfg.PuntoVentaNumero)
 	fmt.Printf("  Monitor Grafico:      http://%s/\n", addrHTTP)
 	fmt.Printf("  API HTTPS:            https://%s\n", addrHTTPS)
@@ -885,6 +885,7 @@ func main() {
 			Addr:      addrHTTPS,
 			Handler:   mux,
 			TLSConfig: tlsConfig,
+			ErrorLog:  log.New(io.Discard, "", 0),
 		}
 		go func() {
 			if err := serverHTTPS.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {

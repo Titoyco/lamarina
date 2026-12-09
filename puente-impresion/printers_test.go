@@ -128,3 +128,17 @@ func TestListarImpresorasWin32Nativo(t *testing.T) {
 		t.Fatalf("traducción WorkOffline inesperada: %s / %s / %v", cod2, txt2, disp2)
 	}
 }
+
+func TestMotoresPDFWindows(t *testing.T) {
+	sumatra := buscarSumatraPDF()
+	if sumatra == "" {
+		t.Fatalf("esperaba encontrar SumatraPDF.exe junto al código del Monitor")
+	}
+	t.Logf("SumatraPDF encontrado: %s", sumatra)
+
+	ps := buscarPowerShellNativo()
+	if ps == "" {
+		t.Fatalf("buscarPowerShellNativo devolvió vacío")
+	}
+	t.Logf("PowerShell nativo resuelto: %s", ps)
+}
