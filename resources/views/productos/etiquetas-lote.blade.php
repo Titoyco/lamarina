@@ -322,7 +322,7 @@
                 🪟 Windows
             </button>
 
-            <a href="{{ route('productos.traslado') }}" class="btn btn-back">
+            <a href="{{ route('productos.traslado') }}" id="btnVolverLote" class="btn btn-back">
                 Volver a Traslados
             </a>
         </div>
@@ -336,7 +336,7 @@
                 <span style="font-size: 18px; line-height: 1;">🏷️</span>
                 <div>
                     <strong style="display: block; color: #14532d; font-size: 12px; margin-bottom: 2px;">
-                        Etiquetas de Prendas Trasladadas / Rectificadas ({{ $totalEtiquetas }} unidades)
+                        {{ request('origen') === 'remito' ? 'Etiquetas de Mercadería de Remito' : 'Etiquetas de Prendas Trasladadas / Rectificadas' }} ({{ $totalEtiquetas }} unidades)
                     </strong>
                     <span>
                         Se incluyen los códigos de barras CODE128 listos para rotular los artículos físicos.
@@ -437,6 +437,10 @@
         }
 
         document.addEventListener('DOMContentLoaded', function () {
+            if (window.self !== window.top) {
+                const btnVolver = document.getElementById('btnVolverLote');
+                if (btnVolver) btnVolver.style.display = 'none';
+            }
             const params = new URLSearchParams(window.location.search);
             if (params.get('autoprint') === '1') {
                 setTimeout(function () {

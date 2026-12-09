@@ -1,4 +1,5 @@
 <x-app-layout>
+    <script src="{{ asset('js/print-monitor-client.js') }}"></script>
     <!-- Script y Configuración Alpine.js del Remito -->
     <script>
         window.remitoConfig = {
@@ -13,12 +14,25 @@
             searchUrl: '{{ route('remitos.buscar-productos') }}',
             crearProductoUrl: '{{ route('remitos.crear-producto-rapido') }}',
             proveedoresUrl: '{{ route('proveedores.store') }}',
+            etiquetaBaseUrl: '{{ url('/productos') }}',
+            etiquetasLoteUrl: '{{ route('productos.etiquetas.lote') }}',
             siguienteLegajo: '{{ $siguienteLegajoProveedor ?? '' }}',
             proveedores: {!! json_encode($proveedoresList ?? []) !!}
         };
 
         function remitoForm(cfg) {
             const config = cfg || window.remitoConfig || {};
+            const savedAutoPrint = (() => {
+                try {
+                    const v = localStorage.getItem('lamarina_remito_auto_etiquetas');
+                    return v === null ? true : v === '1';
+                } catch (e) {
+                    return true;
+                }
+            })();
+            const initialItems = (config.itemsIniciales || []).map(it => Object.assign({
+                etiquetas_impresas: 0
+            }, it));
             return {
                 remitoId: config.remitoId || '',
                 sucursalId: config.sucursalId,
@@ -31,7 +45,10 @@
                 resultados: [],
                 buscando: false,
                 busquedaRealizada: false,
-                items: config.itemsIniciales || [],
+                items: initialItems,
+                imprimiendoEtiquetaId: null,
+                imprimiendoLote: false,
+                autoImprimirAlCrear: savedAutoPrint,
                 modalNuevo: false,
                 guardandoNuevo: false,
                 nuevoProdError: '',
@@ -44,6 +61,7 @@
                     color: '',
                     categoria_id: '',
                     subcategoria_id: '',
+                    cantidad: 1,
                     precio_costo: 0,
                     precio_venta: 0
                 },
@@ -145,8 +163,10 @@
                         });
                 },
 
-                agregarItem(producto) {
-                    if (!producto) return;
+                agregarItem(producto, cantidadInicial = 1) {
+                    if (!producto) return null;
+
+                    const cantAdd = Math.max(0.01, Number(cantidadInicial) || 1);
 
                     // Si no había proveedor seleccionado en el encabezado, auto-seleccionarlo del producto
                     if (!this.proveedorId && producto.proveedor_id) {
@@ -154,15 +174,15 @@
                     }
 
                     // Si ya está en la lista, incrementa cantidad
-                    const exist = this.items.find(i => i.producto_id === producto.id);
-                    if (exist) {
-                        exist.cantidad = Number((Number(exist.cantidad) + 1).toFixed(2));
+                    let targetRow = this.items.find(i => i.producto_id === producto.id);
+                    if (targetRow) {
+                        targetRow.cantidad = Number((Number(targetRow.cantidad) + cantAdd).toFixed(2));
                     } else {
                         const costo = Number(producto.precio_costo) || 0;
                         const sugerido = Math.round(costo * 2 * 100) / 100;
                         const venta = Number(producto.precio_venta) > 0 ? Number(producto.precio_venta) : sugerido;
 
-                        this.items.push({
+                        targetRow = {
                             producto_id: producto.id,
                             codigo: producto.codigo,
                             codigo_barra: producto.codigo_barra,
@@ -171,12 +191,14 @@
                             color: producto.color,
                             descripcion: producto.descripcion,
                             stock_actual: producto.stock_actual,
-                            cantidad: 1,
+                            cantidad: cantAdd,
                             precio_compra: costo,
                             precio_venta: venta,
                             precio_venta_original: producto.precio_venta,
-                            precio_venta_sugerido: sugerido
-                        });
+                            precio_venta_sugerido: sugerido,
+                            etiquetas_impresas: 0
+                        };
+                        this.items.push(targetRow);
                     }
                     this.busqueda = '';
                     this.resultados = [];
@@ -188,6 +210,178 @@
                             input.focus();
                         }
                     });
+
+                    return targetRow;
+                },
+
+                guardarPrefAutoEtiquetas() {
+                    try {
+                        localStorage.setItem('lamarina_remito_auto_etiquetas', this.autoImprimirAlCrear ? '1' : '0');
+                    } catch (e) {}
+                },
+
+                cantidadEtiquetasFila(row) {
+                    return Math.max(1, Math.min(500, Math.round(Number(row?.cantidad) || 1)));
+                },
+
+                etiquetasPendientesFila(row) {
+                    const total = this.cantidadEtiquetasFila(row);
+                    const impresas = Math.max(0, Math.round(Number(row?.etiquetas_impresas) || 0));
+                    return Math.max(0, total - impresas);
+                },
+
+                totalEtiquetasRemito() {
+                    return this.items.reduce((acc, row) => acc + this.cantidadEtiquetasFila(row), 0);
+                },
+
+                totalEtiquetasPendientes() {
+                    return this.items.reduce((acc, row) => acc + this.etiquetasPendientesFila(row), 0);
+                },
+
+                tieneAlgunaEtiquetaImpresa() {
+                    return this.items.some(row => (Number(row.etiquetas_impresas) || 0) > 0);
+                },
+
+                construirItemPayloadZebra(row, cantidad) {
+                    const barra = String(row.codigo_barra || row.codigo || '').trim();
+                    return {
+                        codigo: String(row.codigo || barra),
+                        codigo_barras: barra,
+                        descripcion: String(row.descripcion || ''),
+                        precio: Number(row.precio_venta) || 0,
+                        talle: String(row.talle || ''),
+                        cantidad: Math.max(1, Math.min(500, Math.round(Number(cantidad) || 1)))
+                    };
+                },
+
+                abrirModalEtiquetaFila(row, cantidad) {
+                    const cant = Math.max(1, Math.min(500, Math.round(Number(cantidad) || this.cantidadEtiquetasFila(row))));
+                    const params = new URLSearchParams({
+                        cantidad: String(cant),
+                        sucursal_id: String(this.sucursalId || ''),
+                        es_alta: '1',
+                        motivo: 'Carga de Remito'
+                    });
+                    if (Number(row.precio_venta) > 0) {
+                        params.set('precio', String(Number(row.precio_venta)));
+                    }
+                    const url = `${config.etiquetaBaseUrl}/${row.producto_id}/etiqueta?${params.toString()}`;
+                    const titulo = `Etiquetas (${cant} unid.) — ${row.codigo || row.descripcion}`;
+                    if (typeof window.openAppModal === 'function') {
+                        window.openAppModal(url, titulo);
+                    } else {
+                        window.location.href = url;
+                    }
+                },
+
+                abrirModalEtiquetasLote(loteRows) {
+                    const payload = loteRows.map(({ row, cantidad }) => ({
+                        producto_id: row.producto_id,
+                        cantidad: cantidad,
+                        precio_venta: Number(row.precio_venta) || 0,
+                        codigo_barra: row.codigo_barra || row.codigo,
+                        talle: row.talle || '',
+                        color: row.color || ''
+                    }));
+                    const total = payload.reduce((acc, it) => acc + it.cantidad, 0);
+                    const params = new URLSearchParams({
+                        origen: 'remito',
+                        items: JSON.stringify(payload)
+                    });
+                    const url = `${config.etiquetasLoteUrl}?${params.toString()}`;
+                    const titulo = `Lote de Etiquetas del Remito (${total} unid.)`;
+                    if (typeof window.openAppModal === 'function') {
+                        window.openAppModal(url, titulo);
+                    } else {
+                        window.location.href = url;
+                    }
+                },
+
+                async imprimirEtiquetaFila(row, soloDiferencia = false) {
+                    if (!row || !row.producto_id) return;
+                    const totalFila = this.cantidadEtiquetasFila(row);
+                    const impresasPrev = Math.max(0, Math.round(Number(row.etiquetas_impresas) || 0));
+                    const cant = soloDiferencia ? Math.max(1, totalFila - impresasPrev) : totalFila;
+
+                    const usaMonitor = window.LaMarinaPrint && window.LaMarinaPrint.usaMonitor('etiquetas');
+                    if (!usaMonitor) {
+                        this.abrirModalEtiquetaFila(row, cant);
+                        row.etiquetas_impresas = soloDiferencia ? (impresasPrev + cant) : totalFila;
+                        return;
+                    }
+
+                    this.imprimiendoEtiquetaId = row.producto_id;
+                    try {
+                        window.LaMarinaPrint.mostrarAviso(`⏳ Enviando ${cant} etiqueta(s) de ${row.codigo} a Zebra...`, false);
+                        const res = await window.LaMarinaPrint.imprimirEtiquetas({
+                            items: [this.construirItemPayloadZebra(row, cant)]
+                        });
+                        row.etiquetas_impresas = soloDiferencia ? (impresasPrev + cant) : totalFila;
+                        window.LaMarinaPrint.mostrarAviso(`✅ ${cant} etiqueta(s) enviadas (${row.codigo}).`, false);
+                        return res;
+                    } catch (err) {
+                        window.LaMarinaPrint.mostrarAviso('❌ ' + (err.message || 'No se pudo imprimir en el Monitor.'), true);
+                        const cfgPrint = window.LaMarinaPrint.getConfig ? window.LaMarinaPrint.getConfig() : { fallback_windows: true };
+                        if (cfgPrint.fallback_windows && window.confirm((err.message || 'Error con el Monitor de Impresión.') + '\n\n¿Desea abrir la vista de etiqueta en pantalla para imprimir por Windows?')) {
+                            this.abrirModalEtiquetaFila(row, cant);
+                            row.etiquetas_impresas = soloDiferencia ? (impresasPrev + cant) : totalFila;
+                        }
+                    } finally {
+                        this.imprimiendoEtiquetaId = null;
+                    }
+                },
+
+                async imprimirEtiquetasLote(soloPendientes = false) {
+                    if (!this.items.length) return;
+
+                    const loteRows = [];
+                    for (const row of this.items) {
+                        const cant = soloPendientes ? this.etiquetasPendientesFila(row) : this.cantidadEtiquetasFila(row);
+                        if (cant > 0) {
+                            loteRows.push({ row, cantidad: cant });
+                        }
+                    }
+
+                    if (!loteRows.length) {
+                        if (window.LaMarinaPrint) {
+                            window.LaMarinaPrint.mostrarAviso('ℹ️ Todas las etiquetas cargadas ya fueron impresas.', false);
+                        }
+                        return;
+                    }
+
+                    const totalEtiq = loteRows.reduce((acc, x) => acc + x.cantidad, 0);
+                    const usaMonitor = window.LaMarinaPrint && window.LaMarinaPrint.usaMonitor('etiquetas');
+
+                    if (!usaMonitor) {
+                        this.abrirModalEtiquetasLote(loteRows);
+                        loteRows.forEach(({ row }) => {
+                            row.etiquetas_impresas = this.cantidadEtiquetasFila(row);
+                        });
+                        return;
+                    }
+
+                    this.imprimiendoLote = true;
+                    try {
+                        window.LaMarinaPrint.mostrarAviso(`⏳ Enviando lote de ${totalEtiq} etiqueta(s) (${loteRows.length} art.) a Zebra...`, false);
+                        await window.LaMarinaPrint.imprimirEtiquetas({
+                            items: loteRows.map(({ row, cantidad }) => this.construirItemPayloadZebra(row, cantidad))
+                        });
+                        loteRows.forEach(({ row }) => {
+                            row.etiquetas_impresas = this.cantidadEtiquetasFila(row);
+                        });
+                        window.LaMarinaPrint.mostrarAviso(`✅ Lote enviado: ${totalEtiq} etiqueta(s) en cola de Zebra.`, false);
+                    } catch (err) {
+                        window.LaMarinaPrint.mostrarAviso('❌ ' + (err.message || 'No se pudo imprimir el lote en el Monitor.'), true);
+                        const cfgPrint = window.LaMarinaPrint.getConfig ? window.LaMarinaPrint.getConfig() : { fallback_windows: true };
+                        if (cfgPrint.fallback_windows && window.confirm((err.message || 'Error con el Monitor de Impresión.') + '\n\n¿Desea abrir la vista previa del lote para imprimir por Windows?')) {
+                            this.abrirModalEtiquetasLote(loteRows);
+                            loteRows.forEach(({ row }) => {
+                                row.etiquetas_impresas = this.cantidadEtiquetasFila(row);
+                            });
+                        }
+                    } finally {
+                        this.imprimiendoLote = false;
+                    }
                 },
 
                 actualizarSugerido(row) {
@@ -226,6 +420,7 @@
                         color: '',
                         categoria_id: '',
                         subcategoria_id: '',
+                        cantidad: 1,
                         precio_costo: 0,
                         precio_venta: 0
                     };
@@ -288,8 +483,14 @@
                     .then(data => {
                         this.guardandoNuevo = false;
                         if (data.success && data.producto) {
-                            this.agregarItem(data.producto);
+                            const cantInicial = Math.max(1, Number(this.nuevoProd.cantidad) || 1);
+                            const row = this.agregarItem(data.producto, cantInicial);
                             this.modalNuevo = false;
+                            if (this.autoImprimirAlCrear && row) {
+                                this.$nextTick(() => {
+                                    this.imprimirEtiquetaFila(row, false);
+                                });
+                            }
                         } else {
                             this.nuevoProdError = data.message || 'Error al guardar el producto.';
                         }
@@ -554,7 +755,31 @@
                         </h2>
                     </div>
 
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <!-- Imprimir solo pendientes (cuando ya imprimió algunos renglones o aumentó cantidades) -->
+                        <template x-if="items.length > 0 && tieneAlgunaEtiquetaImpresa() && totalEtiquetasPendientes() > 0">
+                            <button type="button"
+                                    @click="imprimirEtiquetasLote(true)"
+                                    :disabled="imprimiendoLote"
+                                    class="px-3 py-1.5 text-xs font-black uppercase text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition shadow-sm flex items-center gap-1.5 disabled:opacity-50"
+                                    title="Imprime únicamente las etiquetas nuevas o faltantes que todavía no se imprimieron">
+                                <span>🏷️</span>
+                                <span x-text="imprimiendoLote ? 'Enviando...' : 'Pendientes (' + totalEtiquetasPendientes() + ')'"></span>
+                            </button>
+                        </template>
+
+                        <!-- Imprimir todas las etiquetas del remito en un solo lote -->
+                        <template x-if="items.length > 0">
+                            <button type="button"
+                                    @click="imprimirEtiquetasLote(false)"
+                                    :disabled="imprimiendoLote"
+                                    class="px-3 py-1.5 text-xs font-black uppercase text-white bg-violet-600 hover:bg-violet-700 rounded-xl transition shadow-sm flex items-center gap-1.5 disabled:opacity-50"
+                                    title="Envía todas las etiquetas del remito (respetando la cantidad y precio de venta de cada renglón)">
+                                <span>🏷️</span>
+                                <span x-text="imprimiendoLote ? 'Enviando...' : 'Imprimir Etiquetas (' + totalEtiquetasRemito() + ')'"></span>
+                            </button>
+                        </template>
+
                         <button type="button" @click="abrirModalNuevo()"
                                 class="px-3.5 py-1.5 text-xs font-black uppercase text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 rounded-xl hover:bg-indigo-100 transition shadow-sm flex items-center gap-1.5">
                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -690,7 +915,8 @@
                                 <th class="py-2.5 px-2 text-right w-44">P. Venta Sugerido (x2)</th>
                                 <th class="py-2.5 px-2 text-right w-40">Precio Venta ($)</th>
                                 <th class="py-2.5 px-3 text-right w-32">Subtotal Costo</th>
-                                <th class="py-2.5 px-2 text-center w-12"></th>
+                                <th class="py-2.5 px-2 text-center w-36">Etiquetas</th>
+                                <th class="py-2.5 px-2 text-center w-10"></th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
@@ -773,6 +999,51 @@
                                         <span x-text="'$' + (row.cantidad * row.precio_compra).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></span>
                                     </td>
 
+                                    <!-- Imprimir Etiquetas del Renglón -->
+                                    <td class="py-2.5 px-2 text-center">
+                                        <div class="flex items-center justify-center gap-1">
+                                            <!-- Caso 1: Imprimió algunas y luego subió la cantidad -> botón rápido para imprimir solo las faltantes -->
+                                            <template x-if="(Number(row.etiquetas_impresas) || 0) > 0 && etiquetasPendientesFila(row) > 0">
+                                                <button type="button"
+                                                        @click="imprimirEtiquetaFila(row, true)"
+                                                        :disabled="imprimiendoEtiquetaId === row.producto_id"
+                                                        class="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-[11px] shadow-sm transition flex items-center gap-1 disabled:opacity-50"
+                                                        :title="'Ya imprimiste ' + row.etiquetas_impresas + '. Clic para imprimir solo las ' + etiquetasPendientesFila(row) + ' etiqueta(s) faltante(s).'">
+                                                    <span>🏷️</span>
+                                                    <span x-text="imprimiendoEtiquetaId === row.producto_id ? '...' : ('+' + etiquetasPendientesFila(row))"></span>
+                                                </button>
+                                            </template>
+
+                                            <!-- Caso 2: Todavía no impresa o ya completada (reimprimir cantidad actual) -->
+                                            <template x-if="(Number(row.etiquetas_impresas) || 0) === 0 || etiquetasPendientesFila(row) === 0">
+                                                <button type="button"
+                                                        @click="imprimirEtiquetaFila(row, false)"
+                                                        :disabled="imprimiendoEtiquetaId === row.producto_id"
+                                                        class="px-2.5 py-1 rounded-lg font-black text-[11px] shadow-sm transition flex items-center gap-1 disabled:opacity-50"
+                                                        :class="(Number(row.etiquetas_impresas) || 0) >= cantidadEtiquetasFila(row)
+                                                            ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 hover:bg-emerald-200'
+                                                            : 'bg-violet-600 hover:bg-violet-700 text-white'"
+                                                        :title="(Number(row.etiquetas_impresas) || 0) >= cantidadEtiquetasFila(row)
+                                                            ? ('Ya impresas (' + row.etiquetas_impresas + '). Clic para reimprimir ' + cantidadEtiquetasFila(row) + ' etiqueta(s).')
+                                                            : ('Imprimir ' + cantidadEtiquetasFila(row) + ' etiqueta(s) a $' + Number(row.precio_venta || 0).toLocaleString('es-AR'))">
+                                                    <span x-text="(Number(row.etiquetas_impresas) || 0) >= cantidadEtiquetasFila(row) ? '✓' : '🏷️'"></span>
+                                                    <span x-text="imprimiendoEtiquetaId === row.producto_id ? '...' : ('(' + cantidadEtiquetasFila(row) + ')')"></span>
+                                                </button>
+                                            </template>
+
+                                            <!-- Botón secundario: Vista previa / ajustar copias en modal sin salir del remito -->
+                                            <button type="button"
+                                                    @click="abrirModalEtiquetaFila(row, cantidadEtiquetasFila(row))"
+                                                    class="p-1 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-slate-700 transition"
+                                                    title="Vista previa / elegir cantidad manual en modal">
+                                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                                </svg>
+                                            </button>
+                                        </div>
+                                    </td>
+
                                     <!-- Quitar Renglón -->
                                     <td class="py-2.5 px-2 text-center">
                                         <button type="button" @click="quitarItem(idx)" 
@@ -787,7 +1058,7 @@
 
                             <template x-if="items.length === 0">
                                 <tr>
-                                    <td colspan="7" class="py-12 text-center text-slate-400 italic text-xs">
+                                    <td colspan="8" class="py-12 text-center text-slate-400 italic text-xs">
                                         No hay artículos agregados aún. Usa el buscador de arriba o el botón "+ Nuevo Artículo en Catálogo".
                                     </td>
                                 </tr>
@@ -950,7 +1221,17 @@
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-3 pt-1">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                        <!-- Cantidad inicial en el remito -->
+                        <div>
+                            <label class="block text-[10px] font-black uppercase text-indigo-600 dark:text-indigo-400 mb-1">
+                                Cantidad a Ingresar <span class="text-rose-500">*</span>
+                            </label>
+                            <input type="number" min="1" step="1" x-model.number="nuevoProd.cantidad"
+                                   placeholder="1"
+                                   class="w-full text-xs font-mono font-black text-center rounded-xl border-indigo-300 dark:border-indigo-700 bg-indigo-50/40 dark:bg-slate-900 text-indigo-900 dark:text-indigo-200 py-2 px-3">
+                        </div>
+
                         <!-- Precio Costo -->
                         <div>
                             <label class="block text-[10px] font-black uppercase text-slate-500 mb-1">
@@ -965,13 +1246,22 @@
                         <!-- Precio Venta Sugerido (x2) y editable -->
                         <div>
                             <label class="block text-[10px] font-black uppercase text-emerald-600 mb-1">
-                                Precio Venta Público ($) (Sugerido x2)
+                                Precio Venta ($) (x2)
                             </label>
                             <input type="number" min="0" step="0.01" x-model.number="nuevoProd.precio_venta"
                                    placeholder="0.00"
                                    class="w-full text-xs font-mono font-black text-right rounded-xl border-emerald-300 dark:border-emerald-700 bg-emerald-50/40 dark:bg-slate-900 text-emerald-800 dark:text-emerald-300 py-2 px-3">
                         </div>
                     </div>
+
+                    <!-- Checkbox: Imprimir etiquetas inmediatamente al dar de alta el artículo -->
+                    <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-800/70 cursor-pointer select-none">
+                        <input type="checkbox" x-model="autoImprimirAlCrear" @change="guardarPrefAutoEtiquetas()"
+                               class="rounded border-violet-400 text-violet-600 focus:ring-violet-500">
+                        <span class="text-xs font-bold text-violet-900 dark:text-violet-200">
+                            🏷️ Imprimir automáticamente <strong x-text="Math.max(1, Math.round(Number(nuevoProd.cantidad) || 1))"></strong> etiqueta(s) al crear el artículo
+                        </span>
+                    </label>
 
                     <template x-if="nuevoProdError">
                         <p class="text-xs text-rose-600 font-bold" x-text="nuevoProdError"></p>

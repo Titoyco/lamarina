@@ -1,4 +1,155 @@
 <x-app-layout>
+    <script src="{{ asset('js/print-monitor-client.js') }}"></script>
+    @php
+        $remitoEtiquetasMap = [];
+        $remitoEtiquetasPayload = [];
+        foreach ($remito->items as $it) {
+            if (!$it->producto) {
+                continue;
+            }
+            $barra = trim((string)($it->producto->codigo_barra ?: $it->producto->codigo));
+            $entry = [
+                'item_id'       => (int) $it->id,
+                'producto_id'   => (int) $it->producto_id,
+                'codigo'        => (string) ($it->producto->codigo ?: $barra),
+                'codigo_barras' => $barra,
+                'descripcion'   => (string) $it->producto->descripcion,
+                'precio'        => (float) $it->precio_venta,
+                'talle'         => (string) ($it->producto->talle ?? ''),
+                'color'         => (string) ($it->producto->color ?? ''),
+                'cantidad'      => max(1, (int) round((float) $it->cantidad)),
+            ];
+            $remitoEtiquetasPayload[] = $entry;
+            $remitoEtiquetasMap[(string) $it->id] = $entry;
+        }
+        $totalEtiquetasRemitoShow = collect($remitoEtiquetasPayload)->sum('cantidad');
+    @endphp
+    <script>
+        window.remitoShowEtiquetas = {
+            sucursalId: '{{ $remito->sucursal_id }}',
+            etiquetaBaseUrl: '{{ url('/productos') }}',
+            etiquetasLoteUrl: '{{ route('productos.etiquetas.lote') }}',
+            items: @json($remitoEtiquetasPayload),
+            itemsMap: @json($remitoEtiquetasMap),
+
+            imprimirPorItemId(itemId, btnEl) {
+                const it = this.itemsMap[String(itemId)];
+                if (it) this.imprimirItem(it, btnEl);
+            },
+
+            abrirModalPorItemId(itemId) {
+                const it = this.itemsMap[String(itemId)];
+                if (it) this.abrirModalItem(it, it.cantidad);
+            },
+
+            abrirModalItem(item, cant) {
+                const c = Math.max(1, Math.min(500, Math.round(Number(cant || item.cantidad) || 1)));
+                const params = new URLSearchParams({
+                    cantidad: String(c),
+                    sucursal_id: this.sucursalId,
+                    es_alta: '1',
+                    motivo: 'Remito #{{ $remito->numero_remito }}'
+                });
+                if (Number(item.precio) > 0) params.set('precio', String(Number(item.precio)));
+                const url = `${this.etiquetaBaseUrl}/${item.producto_id}/etiqueta?${params.toString()}`;
+                const titulo = `Etiquetas (${c} unid.) — ${item.codigo}`;
+                if (typeof window.openAppModal === 'function') {
+                    window.openAppModal(url, titulo);
+                } else {
+                    window.location.href = url;
+                }
+            },
+
+            abrirModalLote(lista) {
+                const payload = lista.map(it => ({
+                    producto_id: it.producto_id,
+                    cantidad: Math.max(1, Math.min(500, Math.round(Number(it.cantidad) || 1))),
+                    precio_venta: Number(it.precio) || 0,
+                    codigo_barra: it.codigo_barras || it.codigo,
+                    talle: it.talle || '',
+                    color: it.color || ''
+                }));
+                const total = payload.reduce((acc, x) => acc + x.cantidad, 0);
+                const params = new URLSearchParams({
+                    origen: 'remito',
+                    items: JSON.stringify(payload)
+                });
+                const url = `${this.etiquetasLoteUrl}?${params.toString()}`;
+                const titulo = `Etiquetas Remito #{{ $remito->numero_remito }} (${total} unid.)`;
+                if (typeof window.openAppModal === 'function') {
+                    window.openAppModal(url, titulo);
+                } else {
+                    window.location.href = url;
+                }
+            },
+
+            async imprimirItem(item, btnEl) {
+                if (!item || !item.producto_id) return;
+                const cant = Math.max(1, Math.min(500, Math.round(Number(item.cantidad) || 1)));
+                const usaMonitor = window.LaMarinaPrint && window.LaMarinaPrint.usaMonitor('etiquetas');
+                if (!usaMonitor) {
+                    this.abrirModalItem(item, cant);
+                    return;
+                }
+                if (btnEl) btnEl.disabled = true;
+                try {
+                    window.LaMarinaPrint.mostrarAviso(`⏳ Enviando ${cant} etiqueta(s) de ${item.codigo} a Zebra...`, false);
+                    await window.LaMarinaPrint.imprimirEtiquetas({
+                        items: [{
+                            codigo: item.codigo,
+                            codigo_barras: item.codigo_barras || item.codigo,
+                            descripcion: item.descripcion,
+                            precio: Number(item.precio) || 0,
+                            talle: item.talle || '',
+                            cantidad: cant
+                        }]
+                    });
+                    window.LaMarinaPrint.mostrarAviso(`✅ ${cant} etiqueta(s) enviadas (${item.codigo}).`, false);
+                } catch (err) {
+                    window.LaMarinaPrint.mostrarAviso('❌ ' + (err.message || 'Error al imprimir en Monitor.'), true);
+                    const cfg = window.LaMarinaPrint.getConfig ? window.LaMarinaPrint.getConfig() : { fallback_windows: true };
+                    if (cfg.fallback_windows && window.confirm((err.message || 'Error con el Monitor.') + '\n\n¿Desea abrir la etiqueta para imprimir por Windows?')) {
+                        this.abrirModalItem(item, cant);
+                    }
+                } finally {
+                    if (btnEl) btnEl.disabled = false;
+                }
+            },
+
+            async imprimirTodas(btnEl) {
+                if (!this.items.length) return;
+                const total = this.items.reduce((acc, x) => acc + (Number(x.cantidad) || 1), 0);
+                const usaMonitor = window.LaMarinaPrint && window.LaMarinaPrint.usaMonitor('etiquetas');
+                if (!usaMonitor) {
+                    this.abrirModalLote(this.items);
+                    return;
+                }
+                if (btnEl) btnEl.disabled = true;
+                try {
+                    window.LaMarinaPrint.mostrarAviso(`⏳ Enviando lote de ${total} etiqueta(s) del remito a Zebra...`, false);
+                    await window.LaMarinaPrint.imprimirEtiquetas({
+                        items: this.items.map(it => ({
+                            codigo: it.codigo,
+                            codigo_barras: it.codigo_barras || it.codigo,
+                            descripcion: it.descripcion,
+                            precio: Number(it.precio) || 0,
+                            talle: it.talle || '',
+                            cantidad: Math.max(1, Math.min(500, Math.round(Number(it.cantidad) || 1)))
+                        }))
+                    });
+                    window.LaMarinaPrint.mostrarAviso(`✅ Lote enviado: ${total} etiqueta(s) en cola de Zebra.`, false);
+                } catch (err) {
+                    window.LaMarinaPrint.mostrarAviso('❌ ' + (err.message || 'Error al imprimir lote en Monitor.'), true);
+                    const cfg = window.LaMarinaPrint.getConfig ? window.LaMarinaPrint.getConfig() : { fallback_windows: true };
+                    if (cfg.fallback_windows && window.confirm((err.message || 'Error con el Monitor.') + '\n\n¿Desea abrir la vista previa del lote para imprimir por Windows?')) {
+                        this.abrirModalLote(this.items);
+                    }
+                } finally {
+                    if (btnEl) btnEl.disabled = false;
+                }
+            }
+        };
+    </script>
     <div class="max-w-6xl mx-auto py-6 px-4 sm:px-6 lg:px-8 space-y-6"
          x-data="{ 
              modalAgregar: false,
@@ -9,7 +160,7 @@
              buscarProductos() {
                  const term = this.busqueda.trim();
                  if (term.length < 1) { this.resultados = []; return; }
-                 fetch('{{ route('remitos.buscar-productos') }}?q=' + encodeURIComponent(term) + '&sucursal_id={{ $remito->sucursal_id }}')
+                 fetch('{{ route('remitos.buscar-productos') }}?q=' + encodeURIComponent(term) + '&sucursal_id={{ $remito->sucursal_id }}&proveedor_id={{ $remito->proveedor_id }}')
                      .then(res => res.json())
                      .then(data => { this.resultados = data; })
                      .catch(() => { this.resultados = []; });
@@ -24,7 +175,10 @@
                      this.itemsNuevos.push({
                          producto_id: prod.id,
                          codigo: prod.codigo,
+                         codigo_barras: prod.codigo_barra || prod.codigo,
                          descripcion: prod.descripcion,
+                         talle: prod.talle || '',
+                         color: prod.color || '',
                          cantidad: 1,
                          precio_compra: costo,
                          precio_venta: venta
@@ -65,7 +219,17 @@
                 </div>
             </div>
 
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+                @if($totalEtiquetasRemitoShow > 0)
+                    <button type="button"
+                            onclick="window.remitoShowEtiquetas.imprimirTodas(this)"
+                            class="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition shadow-md flex items-center gap-1.5 disabled:opacity-50"
+                            title="Imprime todas las etiquetas de los artículos ingresados en este remito">
+                        <span>🏷️</span>
+                        <span>Imprimir Etiquetas ({{ $totalEtiquetasRemitoShow }})</span>
+                    </button>
+                @endif
+
                 @if($remito->estado === 'parcial')
                     <a href="{{ route('remitos.create', ['remito_id' => $remito->id]) }}"
                        class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition shadow-md flex items-center gap-1.5">
@@ -167,6 +331,7 @@
                             <th class="py-3 px-3 text-right">Precio Compra ($)</th>
                             <th class="py-3 px-3 text-right">Precio Venta ($)</th>
                             <th class="py-3 px-4 text-right">Subtotal Costo</th>
+                            <th class="py-3 px-3 text-center print:hidden">Etiquetas</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100 dark:divide-slate-700/60 font-medium">
@@ -219,6 +384,31 @@
                                 <td class="py-3 px-4 text-right font-mono font-black text-slate-900 dark:text-white">
                                     $ {{ number_format($item->cantidad * $item->precio_compra, 2, ',', '.') }}
                                 </td>
+                                <td class="py-3 px-3 text-center print:hidden">
+                                    @if($item->producto)
+                                        @php
+                                            $cantEtiqItem = max(1, (int) round((float) $item->cantidad));
+                                        @endphp
+                                        <div class="inline-flex items-center gap-1">
+                                            <button type="button"
+                                                    onclick="window.remitoShowEtiquetas.imprimirPorItemId({{ $item->id }}, this)"
+                                                    class="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-black text-[11px] shadow-sm transition flex items-center gap-1 disabled:opacity-50"
+                                                    title="Imprimir {{ $cantEtiqItem }} etiqueta(s) de este artículo">
+                                                <span>🏷️</span>
+                                                <span>({{ $cantEtiqItem }})</span>
+                                            </button>
+                                            <button type="button"
+                                                    onclick="window.remitoShowEtiquetas.abrirModalPorItemId({{ $item->id }})"
+                                                    class="p-1 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-slate-700 transition"
+                                                    title="Vista previa / elegir cantidad manual">
+                                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                                </svg>
+                                            </button>
+                                        </div>
+                                    @endif
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>
@@ -236,6 +426,7 @@
                             <td class="py-3 px-4 text-right text-blue-900 dark:text-blue-300 font-black text-sm">
                                 $ {{ number_format($remito->total_costo, 2, ',', '.') }}
                             </td>
+                            <td class="print:hidden"></td>
                         </tr>
                     </tfoot>
                 </table>
@@ -300,6 +491,12 @@
                                     <input type="number" min="0" step="0.01" placeholder="Venta" required
                                            :name="'items[' + i + '][precio_venta]'" x-model.number="it.precio_venta"
                                            class="w-20 text-right text-xs py-1 px-1.5 rounded border-emerald-300 font-mono text-emerald-700">
+                                    <button type="button"
+                                            @click="window.remitoShowEtiquetas.imprimirItem({ producto_id: it.producto_id, codigo: it.codigo, codigo_barras: it.codigo_barras, descripcion: it.descripcion, precio: it.precio_venta, talle: it.talle, color: it.color, cantidad: Math.max(1, Math.round(Number(it.cantidad) || 1)) }, $el)"
+                                            class="px-2 py-1 rounded bg-violet-600 hover:bg-violet-700 text-white text-[10px] font-black"
+                                            title="Imprimir etiquetas de este renglón">
+                                        🏷️ (<span x-text="Math.max(1, Math.round(Number(it.cantidad) || 1))"></span>)
+                                    </button>
                                     <button type="button" @click="itemsNuevos.splice(i, 1)" class="text-rose-500 p-1">&times;</button>
                                 </div>
                             </div>

@@ -1401,13 +1401,17 @@ class ProductoController extends Controller
         $esAlta = $request->boolean('es_alta', false);
         $motivo = $request->input('motivo', $esAlta ? 'Ingreso de mercadería' : 'Reposición de etiqueta');
 
-        // Determinar precio de venta: si hay sucursal específica con precio_venta o el precio_venta general
+        // Determinar precio de venta: prioridad a precio explícito (ej. editado en remito antes de guardar),
+        // luego precio de sucursal específica y finalmente precio_venta general del catálogo.
         $precioVenta = (float)$producto->precio_venta;
         if ($sucursalId) {
             $stockSuc = $producto->stocks()->where('sucursal_id', $sucursalId)->first();
             if ($stockSuc && $stockSuc->precio_venta !== null && (float)$stockSuc->precio_venta > 0) {
                 $precioVenta = (float)$stockSuc->precio_venta;
             }
+        }
+        if ($request->filled('precio') && is_numeric($request->input('precio')) && (float)$request->input('precio') > 0) {
+            $precioVenta = (float)$request->input('precio');
         }
 
         // Código a codificar (código de barra o código de producto)

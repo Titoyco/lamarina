@@ -712,22 +712,25 @@ Ingreso formal de mercaderías enviadas por proveedores mayoristas, actualizaci�
 
 ---
 
-### Tarea 7.2: Cargar Artículos al Remito de Compra
+### Tarea 7.2: Cargar Artículos al Remito de Compra e Imprimir Etiquetas en el Acto
 - **Paso a Paso:**
-  1. En el detalle del remito, busque los productos que llegaron en el paquete.
-  2. Para cada producto ingrese:
-     - Cantidad de unidades recibidas.
-     - Precio de costo unitario pactado.
-     - Precio de venta al público sugerido.
-  3. Presione **Agregar Renglón**. Repita para todos los artículos que vinieron en el envío.
+  1. En la pantalla de carga del remito (`/remitos/nuevo`), busque los productos del proveedor que llegaron en el paquete o presione **`+ Nuevo Artículo en Catálogo`** para dar de alta una prenda nueva sin salir del remito.
+  2. Para cada producto ingrese o ajuste:
+     - **Cantidad** de unidades recibidas (ej. `2`).
+     - **Precio de compra (costo)** y **Precio de venta al público** (incluye botón rápido **`Usar x2`**).
+  3. **Impresión inmediata de etiquetas desde la misma carga (sin perder el remito):**
+     - **Por renglón:** en la columna **Etiquetas** de cada fila verá el botón **`🏷️ (N)`** con la cantidad exacta cargada (si cargó `2`, imprime `2` etiquetas usando el **precio de venta actualizado** de esa fila). Con el Monitor Zebra activo sale directo en 1 clic (`P2`) y la fila queda marcada **`✓ (2)`**; si luego aumenta la cantidad a `4`, el botón cambia a **`🏷️ +2`** para imprimir solo las 2 faltantes. El icono **`👁️`** abre la vista previa en modal para elegir copias manualmente o imprimir por Windows.
+     - **Al crear un artículo nuevo (`+ Nuevo Artículo en Catálogo`):** puede indicar la **Cantidad a Ingresar** y dejar tildada la casilla **`🏷️ Imprimir automáticamente N etiqueta(s) al crear el artículo`**; al confirmar el alta, se agrega al remito y salen sus etiquetas al instante.
+     - **En lote (todo el remito o solo pendientes):** arriba de la tabla dispone de **`🏷️ Imprimir Etiquetas (X)`** (envía todas las etiquetas del remito en un solo trabajo) y **`🏷️ Pendientes (Y)`** (imprime solo los renglones o diferencias aún no impresos).
 
 ---
 
-### Tarea 7.3: Confirmar el Remito e Impactar en el Stock
+### Tarea 7.3: Confirmar el Remito, Impactar en el Stock y Reimprimir Etiquetas
 - **Paso a Paso:**
   1. Revise que la cantidad total de prendas coincida con el bulto físico recibido.
-  2. Presione el botón verde **Confirmar e Ingresar al Stock**.
-  3. El sistema sumará automáticamente las unidades al stock de la sucursal receptora y actualizará los costos del catálogo. El remito quedará registrado como histórico auditado.
+  2. Presione **`Guardar Entrega Parcial`** (si continuará cargando el remito en etapas) o **`Recepcionar y Finalizar Remito`**.
+  3. El sistema sumará automáticamente las unidades al stock de la sucursal receptora y actualizará los costos y precios de venta del catálogo. El remito quedará registrado como histórico auditado.
+  4. Desde el comprobante del remito guardado (`/remitos/{remito}`) también puede reimprimir **`🏷️ Imprimir Etiquetas (X)`** de todo el remito o las etiquetas de cualquier renglón individual con un clic.
 
 ---
 
