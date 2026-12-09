@@ -35,7 +35,7 @@ func TestGenerarTramaZebraEPL2yZPL(t *testing.T) {
 	if lang != "EPL2" || cant != 3 {
 		t.Fatalf("esperaba EPL2 x3, obtuvo %s x%d", lang, cant)
 	}
-	if !strings.Contains(tramaEPL, "q400") || !strings.Contains(tramaEPL, ",0,1,2,4,") || !strings.Contains(tramaEPL, "P3") || !strings.Contains(tramaEPL, "$18.500") {
+	if !strings.Contains(tramaEPL, "q400") || !strings.Contains(tramaEPL, "X128,") || !strings.Contains(tramaEPL, ",0,1,3,6,") || !strings.Contains(tramaEPL, "P3") || !strings.Contains(tramaEPL, "$18.500") {
 		t.Fatalf("trama EPL2 inesperada:\n%s", tramaEPL)
 	}
 

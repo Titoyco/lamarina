@@ -75,7 +75,7 @@ class SistemaImpresionController extends Controller
         $zip->addFromString($carpeta . 'ABRIR_VENTANA_MONITOR.bat', $abrirBat);
 
         // Guía rápida de instalación en la PC
-        $leeme = "LA MARINA - MONITOR DE IMPRESION UNIFICADO v2.3\r\n"
+        $leeme = "LA MARINA - MONITOR DE IMPRESION UNIFICADO v2.5\r\n"
             . "Compatible con Windows 7 / 8 / 10 / 11 (32 y 64 bits)\r\n"
             . "=====================================================\r\n\r\n"
             . "1. Descomprima TODOS los archivos de esta carpeta (incluyendo SumatraPDF.exe)\r\n"

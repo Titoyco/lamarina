@@ -479,9 +479,14 @@
         };
 
         function ejecutarImpresionEtiqueta(extra) {
+            const qtyInput = document.querySelector('input[name="cantidad"]');
+            const qtyActual = qtyInput ? Math.max(1, Math.min(500, parseInt(qtyInput.value, 10) || 1)) : ETIQUETA_PAYLOAD.items[0].cantidad;
+            const payload = {
+                items: [Object.assign({}, ETIQUETA_PAYLOAD.items[0], { cantidad: qtyActual })]
+            };
             if (window.LaMarinaPrint) {
                 window.LaMarinaPrint.despacharImpresion('etiquetas', Object.assign({
-                    etiquetasPayload: ETIQUETA_PAYLOAD
+                    etiquetasPayload: payload
                 }, extra || {}));
             } else {
                 window.print();

@@ -235,47 +235,102 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 			sb.WriteString(fmt.Sprintf("S%d\r\n", velocidad))
 			sb.WriteString("ZT\r\n")
 
-			// Fila superior: Cabecera tienda a la izquierda + precio destacado alineado al margen derecho
-			sb.WriteString(fmt.Sprintf("A%d,%d,0,2,1,1,N,\"%s\"\r\n", x0, y0, cabecera))
+			// Fila superior: Cabecera a la izquierda + Precio GRANDE recuadrado a la derecha
+			palabrasCab := strings.Fields(cabecera)
+			if len(palabrasCab) >= 2 && mostrarPrecio && precioStr != "" {
+				// Estilo clásico "LA" arriba / "MARINA" abajo para dejar máximo ancho al recuadro de precio
+				sb.WriteString(fmt.Sprintf("A%d,%d,0,3,1,1,N,\"%s\"\r\n", x0, y0+2, palabrasCab[0]))
+				sb.WriteString(fmt.Sprintf("A%d,%d,0,3,1,1,N,\"%s\"\r\n", x0, y0+24, strings.Join(palabrasCab[1:], " ")))
+			} else {
+				sb.WriteString(fmt.Sprintf("A%d,%d,0,3,1,1,N,\"%s\"\r\n", x0, y0+12, cabecera))
+			}
+
 			if mostrarPrecio && precioStr != "" {
-				px := xRight - (len(precioStr) * 14)
-				if px < x0+125 {
-					px = x0 + 125
+				boxX1 := x0 + 96
+				boxX2 := xRight
+				boxW := boxX2 - boxX1
+				if boxW < 150 {
+					boxX1 = xRight - 150
+					if boxX1 < x0+70 {
+						boxX1 = x0 + 70
+					}
+					boxW = boxX2 - boxX1
 				}
-				py := y0 - 2
-				if py < 0 {
-					py = 0
+				boxY1 := y0
+				boxY2 := y0 + 48
+				// Recuadro nítido de 2 dots alrededor del precio
+				sb.WriteString(fmt.Sprintf("X%d,%d,2,%d,%d\r\n", boxX1, boxY1, boxX2, boxY2))
+
+				// Escalar automáticamente la fuente del precio al tamaño máximo que entre sin cortarse
+				innerW := boxW - 10
+				fontID := 3
+				hMult := 2
+				vMult := 2
+				charPitch := 28 // Font 3 (12+2)*2 = 28 dots/char, 40 dots alto
+				if len(precioStr)*charPitch > innerW {
+					fontID = 2
+					hMult = 2
+					vMult = 2
+					charPitch = 24 // Font 2 (10+2)*2 = 24 dots/char, 32 dots alto
 				}
-				sb.WriteString(fmt.Sprintf("A%d,%d,0,3,1,1,N,\"%s\"\r\n", px, py, precioStr))
+				if len(precioStr)*charPitch > innerW {
+					fontID = 4
+					hMult = 1
+					vMult = 2
+					charPitch = 16 // Font 4 (14+2)*1 = 16 dots/char, 48 dots alto (compacto horizontal)
+				}
+				if len(precioStr)*charPitch > innerW {
+					fontID = 3
+					hMult = 1
+					vMult = 2
+					charPitch = 14 // Font 3 (12+2)*1 = 14 dots/char, 40 dots alto
+				}
+				textoW := len(precioStr) * charPitch
+				px := boxX1 + (boxW-textoW)/2 + 2
+				if px < boxX1+4 {
+					px = boxX1 + 4
+				}
+				py := boxY1 + 5
+				if fontID == 2 && vMult == 2 {
+					py = boxY1 + 9
+				} else if fontID == 4 && vMult == 2 {
+					py = boxY1 + 2
+				}
+				sb.WriteString(fmt.Sprintf("A%d,%d,0,%d,%d,%d,N,\"%s\"\r\n", px, py, fontID, hMult, vMult, precioStr))
 			}
 
-			// Descripción (1 o 2 líneas compactas)
-			sb.WriteString(fmt.Sprintf("A%d,%d,0,2,1,1,N,\"%s\"\r\n", x0, y0+22, l1))
-			barY := y0 + 44
-			barH := altoDots - (barY + 46)
+			// Descripción del producto (debajo del recuadro de precio)
+			sb.WriteString(fmt.Sprintf("A%d,%d,0,2,1,1,N,\"%s\"\r\n", x0, y0+54, l1))
+			barY := y0 + 74
+			barH := altoDots - (barY + 38)
 			if l2 != "" {
-				sb.WriteString(fmt.Sprintf("A%d,%d,0,1,1,1,N,\"%s\"\r\n", x0, y0+41, l2))
-				barY = y0 + 57
-				barH = altoDots - (barY + 44)
+				sb.WriteString(fmt.Sprintf("A%d,%d,0,1,1,1,N,\"%s\"\r\n", x0, y0+71, l2))
+				barY = y0 + 86
+				barH = altoDots - (barY + 34)
 			}
-			if barH < 42 {
-				barH = 42
+			if barH < 44 {
+				barH = 44
 			}
-			if barH > 64 {
-				barH = 64
+			if barH > 68 {
+				barH = 68
 			}
 
-			// Código de barras Code 128 auto centrado horizontalmente dentro del área útil
-			narrow := 2
-			if estimarAnchoCode128Dots(codigoBarra, 2) > anchoUtil {
+			// Código de barras Code 128 auto ancho máximo y centrado horizontalmente
+			narrow := 3
+			if estimarAnchoCode128Dots(codigoBarra, 3) > anchoUtil {
+				narrow = 2
+			}
+			if estimarAnchoCode128Dots(codigoBarra, narrow) > anchoUtil {
 				narrow = 1
 			}
+			wide := narrow * 2
 			barAncho := estimarAnchoCode128Dots(codigoBarra, narrow)
 			barX := x0 + (anchoUtil-barAncho)/2
 			if barX < x0 {
 				barX = x0
 			}
-			sb.WriteString(fmt.Sprintf("B%d,%d,0,1,%d,4,%d,B,\"%s\"\r\n", barX, barY, narrow, barH, codigoBarra))
+			sb.WriteString(fmt.Sprintf("B%d,%d,0,1,%d,%d,%d,B,\"%s\"\r\n", barX, barY, narrow, wide, barH, codigoBarra))
+			// Impresión nativa múltiple de Zebra (P5 imprime 5 etiquetas continuas en un solo trabajo)
 			sb.WriteString(fmt.Sprintf("P%d\r\n", cant))
 		} else {
 			// ZPL II para Zebra GC420t / TLP 2844-Z
@@ -286,33 +341,49 @@ func generarTramaZebra(canal CanalConfig, req PayloadEtiquetas) (string, string,
 			sb.WriteString(fmt.Sprintf("^PR%d\r\n", velocidad))
 			sb.WriteString("^CI28\r\n")
 
-			// Cabecera + Precio
-			sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,20,20^FD%s^FS\r\n", x0, y0, cabecera))
+			// Cabecera + Precio GRANDE recuadrado
+			palabrasCab := strings.Fields(cabecera)
+			if len(palabrasCab) >= 2 && mostrarPrecio && precioStr != "" {
+				sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,22,22^FD%s^FS\r\n", x0, y0+2, palabrasCab[0]))
+				sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,22,22^FD%s^FS\r\n", x0, y0+25, strings.Join(palabrasCab[1:], " ")))
+			} else {
+				sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,22,22^FD%s^FS\r\n", x0, y0+12, cabecera))
+			}
 			if mostrarPrecio && precioStr != "" {
-				py := y0 - 2
-				if py < 0 {
-					py = 0
+				boxX1 := x0 + 96
+				boxW := xRight - boxX1
+				if boxW < 150 {
+					boxX1 = xRight - 150
+					boxW = 150
 				}
-				sb.WriteString(fmt.Sprintf("^FO%d,%d^FB%d,1,0,R^A0N,26,26^FD%s^FS\r\n", x0, py, anchoUtil, precioStr))
+				fontW := 34
+				if len(precioStr) >= 9 {
+					fontW = 24
+				}
+				sb.WriteString(fmt.Sprintf("^FO%d,%d^GB%d,48,2,B,6^FS\r\n", boxX1, y0, boxW))
+				sb.WriteString(fmt.Sprintf("^FO%d,%d^FB%d,1,0,C^A0N,40,%d^FD%s^FS\r\n", boxX1, y0+6, boxW, fontW, precioStr))
 			}
 
 			// Descripción
-			sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,19,18^FD%s^FS\r\n", x0, y0+22, l1))
-			barY := y0 + 44
-			barH := altoDots - (barY + 46)
+			sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,19,18^FD%s^FS\r\n", x0, y0+54, l1))
+			barY := y0 + 74
+			barH := altoDots - (barY + 38)
 			if l2 != "" {
-				sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,17,16^FD%s^FS\r\n", x0, y0+41, l2))
-				barY = y0 + 57
-				barH = altoDots - (barY + 44)
+				sb.WriteString(fmt.Sprintf("^FO%d,%d^A0N,17,16^FD%s^FS\r\n", x0, y0+71, l2))
+				barY = y0 + 86
+				barH = altoDots - (barY + 34)
 			}
-			if barH < 42 {
-				barH = 42
+			if barH < 44 {
+				barH = 44
 			}
-			if barH > 64 {
-				barH = 64
+			if barH > 68 {
+				barH = 68
 			}
-			modW := 2
-			if estimarAnchoCode128Dots(codigoBarra, 2) > anchoUtil {
+			modW := 3
+			if estimarAnchoCode128Dots(codigoBarra, 3) > anchoUtil {
+				modW = 2
+			}
+			if estimarAnchoCode128Dots(codigoBarra, modW) > anchoUtil {
 				modW = 1
 			}
 			barAncho := estimarAnchoCode128Dots(codigoBarra, modW)
