@@ -933,7 +933,7 @@ Implementado de forma homogénea en todos los controladores de listado del siste
 | Método | Ruta | Descripción |
 |---|---|---|
 | GET | `/` / `/monitor` | Interfaz gráfica embebida del Monitor (4 canales + fichas + consola SSE en vivo) |
-| GET/POST | `/status`, `/test`, `/proximo-numero`, `/siguiente-numero`, `/cancelar`, `/cierre-z`, `/imprimir`, `/imprimir/fiscal` | Endpoints Hasar 2G retrocompatibles 100% con log en consola en vivo |
+| GET/POST | `/status`, `/test`, `/proximo-numero`, `/siguiente-numero`, `/cancelar`, `/cierre-z`, `/imprimir`, `/imprimir/fiscal` | Endpoints Hasar 2G retrocompatibles 100% con log en consola en vivo; **v2.8** soporta explícitamente `accion = "nota_credito"` (mapeo blindado a `TiqueNotaCreditoA/B/C` + comando previo obligatorio `<CargarDocumentoAsociado>`), omite ítems bonificados 100% (`PrecioUnitario <= 0`) y soporta 4 decimales en `PrecioUnitario`. Desde Laravel, `VentaController::buildHasarPayload()` es la única fuente de verdad (usada por `store`, `cambioDirecto` y `hasarPayload`), garantizando que descuentos por ítem (2x1 / 100% / parciales), descuentos globales y recargos sumen exactamente `$venta->total` al centavo |
 | POST | `/imprimir/etiqueta` | Genera EPL2 (TLP 2844 / GC420t) o ZPL II y envía RAW a Windows (`winspool.drv`) o TCP IP |
 | POST | `/imprimir/ticket` | Genera ESC/POS (58/80mm con QR y corte) o PDF silencioso hacia Comandera Windows / IP |
 | POST | `/imprimir/documento` | Convierte HTML/URL a PDF (Edge/Chrome headless) e imprime silenciosamente en la impresora Windows exacta (`Windows.Data.Pdf` + `PrintDocument` o `SumatraPDF`) o TCP IP |

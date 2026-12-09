@@ -323,16 +323,10 @@
                     'http://127.0.0.1:8585/imprimir',
                     'https://127.0.0.1:8586/imprimir'
                 ];
-                if (window.location.protocol === 'https:') {
-                    urls = [
-                        'https://127.0.0.1:8586/imprimir',
-                        'http://127.0.0.1:8585/imprimir'
-                    ];
-                }
 
                 let exito = false;
                 let resData = null;
-                let lastErr = null;
+                let errorFiscalMsg = null;
 
                 for (let u of urls) {
                     try {
@@ -341,20 +335,29 @@
                             headers: { 'Content-Type': 'application/json; charset=utf-8' },
                             body: JSON.stringify(payload)
                         });
-                        if (r.ok) {
-                            resData = await r.json();
+                        let rawText = await r.text();
+                        let parsed = null;
+                        try { parsed = JSON.parse(rawText); } catch (_) {}
+
+                        if (r.ok && (!parsed || parsed.exito !== false)) {
+                            resData = parsed || { exito: true };
                             exito = true;
+                            break;
+                        } else {
+                            errorFiscalMsg = (parsed && parsed.mensaje) ? parsed.mensaje : `Error HTTP ${r.status}: ${rawText}`;
                             break;
                         }
                     } catch (err) {
-                        lastErr = err;
+                        // probar siguiente URL
                     }
                 }
 
                 if (exito) {
-                    alert('✅ Comprobante enviado e impreso exitosamente en la Hasar 2G. Ticket Oficial N° ' + (resData.numero_comprobante || ''));
+                    alert('✅ Comprobante enviado e impreso exitosamente en la Hasar 2G. Comprobante Oficial N° ' + (resData.numero_comprobante || ''));
+                } else if (errorFiscalMsg) {
+                    alert('⚠️ La Impresora Fiscal Hasar devolvió un error:\n\n' + errorFiscalMsg);
                 } else {
-                    alert('⚠️ No se pudo comunicar con el Puente Fiscal Hasar (127.0.0.1:8585).\n\n1. Verifique que puente-hasar prog.exe esté abierto.\n2. En Brave / Chrome, permita Contenido no seguro en la configuración del sitio.');
+                    alert('⚠️ No se pudo comunicar con el Monitor de Impresión Hasar (127.0.0.1:8585).\n\nVerifique que LaMarina-PrintMonitor.exe esté abierto en esta PC.');
                 }
             } catch (e) {
                 alert('Error: ' + e.message);

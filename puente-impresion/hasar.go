@@ -5,21 +5,30 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
 	"time"
 )
 
+// DocumentoAsociado vincula una Nota de Crédito/Débito con la factura original (obligatorio en Hasar 2G)
+type DocumentoAsociado struct {
+	CodigoComprobante string `json:"codigo_comprobante,omitempty"` // "TiqueFacturaA", "TiqueFacturaB", "TiqueFacturaC"
+	NumeroPos         int    `json:"numero_pos,omitempty"`
+	NumeroComprobante int    `json:"numero_comprobante,omitempty"`
+}
+
 // PayloadImpresion recibe los datos del comprobante desde el navegador (Laravel Blade)
 type PayloadImpresion struct {
-	Accion          string        `json:"accion"` // "factura", "cierre_z", "cancelar", "test"
-	HasarIP         string        `json:"hasar_ip,omitempty"`
-	HasarPuerto     int           `json:"hasar_puerto,omitempty"`
-	TipoComprobante string        `json:"tipo_comprobante"` // "A", "B", "C", "NC_A", "NC_B"
-	Cliente         DatosCliente  `json:"cliente"`
-	Items           []ItemFactura `json:"items"`
-	Pagos           []PagoFactura `json:"pagos"`
+	Accion            string             `json:"accion"` // "factura", "nota_credito", "cierre_z", "cancelar", "test"
+	HasarIP           string             `json:"hasar_ip,omitempty"`
+	HasarPuerto       int                `json:"hasar_puerto,omitempty"`
+	TipoComprobante   string             `json:"tipo_comprobante"` // "A", "B", "C", "NC_A", "NC_B", "NC_C"
+	Cliente           DatosCliente       `json:"cliente"`
+	DocumentoAsociado *DocumentoAsociado `json:"documento_asociado,omitempty"`
+	Items             []ItemFactura      `json:"items"`
+	Pagos             []PagoFactura      `json:"pagos"`
 }
 
 type DatosCliente struct {
@@ -213,22 +222,37 @@ func ejecutarPasoFiscal(ip string, nombrePaso string, xmlComando string) (string
 	return resp, nil
 }
 
-func mapearTipoComprobante(tipo string) string {
+func mapearTipoComprobante(accion string, tipo string) string {
+	a := strings.ToLower(strings.TrimSpace(accion))
 	t := strings.ToUpper(strings.TrimSpace(tipo))
+	esNC := a == "nota_credito" || strings.HasPrefix(t, "NC_") || strings.HasPrefix(t, "NOTA_CREDITO")
+
+	if esNC {
+		switch t {
+		case "A", "FACTURA_A", "NC_A", "NOTA_CREDITO_A":
+			return "TiqueNotaCreditoA"
+		case "C", "FACTURA_C", "NC_C", "NOTA_CREDITO_C":
+			return "TiqueNotaCreditoC"
+		default:
+			return "TiqueNotaCreditoB"
+		}
+	}
+
 	switch t {
 	case "A", "FACTURA_A":
 		return "TiqueFacturaA"
 	case "C", "FACTURA_C":
 		return "TiqueFacturaC"
-	case "NC_A", "NOTA_CREDITO_A":
-		return "TiqueNotaCreditoA"
-	case "NC_B", "NOTA_CREDITO_B":
-		return "TiqueNotaCreditoB"
-	case "NC_C", "NOTA_CREDITO_C":
-		return "TiqueNotaCreditoC"
 	default:
 		return "TiqueFacturaB"
 	}
+}
+
+func formatearPrecioHasar(val float64) string {
+	if math.Abs(val*100.0-math.Round(val*100.0)) < 0.001 {
+		return fmt.Sprintf("%.2f", val)
+	}
+	return fmt.Sprintf("%.4f", val)
 }
 
 func mapearFormaPago(desc string) string {
@@ -255,7 +279,8 @@ func ejecutarFacturacionXML(ip string, req PayloadImpresion) (string, []string, 
 	tInicio := time.Now()
 	var respuestas []string
 	destino := fmt.Sprintf("IP %s (Hasar 2G)", ip)
-	codigoCbte := mapearTipoComprobante(req.TipoComprobante)
+	codigoCbte := mapearTipoComprobante(req.Accion, req.TipoComprobante)
+	esNotaCredito := strings.HasPrefix(codigoCbte, "TiqueNotaCredito")
 
 	registrarLog("fiscal", "enviando", fmt.Sprintf("EMISION %s", codigoCbte), destino,
 		fmt.Sprintf("Cliente: %s | %d ítem(s) | %d pago(s)", req.Cliente.Nombre, len(req.Items), len(req.Pagos)), "", 0)
@@ -288,7 +313,7 @@ func ejecutarFacturacionXML(ip string, req PayloadImpresion) (string, []string, 
 
 		domicilio := limpiarTexto(req.Cliente.Domicilio, 50)
 		if domicilio == "." {
-			domicilio = "San Martin 123"
+			domicilio = "San Martin 43"
 		}
 
 		xmlCliente := fmt.Sprintf(`<CargarDatosCliente>
@@ -307,6 +332,60 @@ func ejecutarFacturacionXML(ip string, req PayloadImpresion) (string, []string, 
 		respuestas = append(respuestas, r1)
 	}
 
+	// 1b. Documento Asociado (obligatorio en Hasar 2G antes de abrir TiqueNotaCreditoA/B/C)
+	if esNotaCredito {
+		cfg := obtenerConfigCopia()
+		codAsoc := "TiqueFacturaB"
+		switch codigoCbte {
+		case "TiqueNotaCreditoA":
+			codAsoc = "TiqueFacturaA"
+		case "TiqueNotaCreditoC":
+			codAsoc = "TiqueFacturaC"
+		}
+		posAsoc := cfg.PuntoVentaNumero
+		if posAsoc <= 0 {
+			posAsoc = 1
+		}
+		nroAsoc := 0
+		if req.DocumentoAsociado != nil {
+			if strings.TrimSpace(req.DocumentoAsociado.CodigoComprobante) != "" {
+				codAsoc = strings.TrimSpace(req.DocumentoAsociado.CodigoComprobante)
+			}
+			if req.DocumentoAsociado.NumeroPos > 0 {
+				posAsoc = req.DocumentoAsociado.NumeroPos
+			}
+			if req.DocumentoAsociado.NumeroComprobante > 0 {
+				nroAsoc = req.DocumentoAsociado.NumeroComprobante
+			}
+		}
+		if nroAsoc <= 0 {
+			if rEst, errEst := enviarXMLHasar(ip, "<ConsultarEstado></ConsultarEstado>"); errEst == nil {
+				reUlt := regexp.MustCompile(`<NumeroUltimoComprobante>(.*?)</NumeroUltimoComprobante>`)
+				if mUlt := reUlt.FindStringSubmatch(rEst); len(mUlt) > 1 {
+					_, _ = fmt.Sscanf(strings.TrimSpace(mUlt[1]), "%d", &nroAsoc)
+				}
+			}
+		}
+		if nroAsoc <= 0 {
+			nroAsoc = 1
+		}
+
+		xmlAsoc := fmt.Sprintf(`<CargarDocumentoAsociado>
+	<NumeroLinea>1</NumeroLinea>
+	<CodigoComprobante>%s</CodigoComprobante>
+	<NumeroPos>%d</NumeroPos>
+	<NumeroComprobante>%08d</NumeroComprobante>
+</CargarDocumentoAsociado>`, codAsoc, posAsoc, nroAsoc)
+
+		rAsoc, err := ejecutarPasoFiscal(ip, fmt.Sprintf("Hasar 1b: CargarDocumentoAsociado (%s %05d-%08d)", codAsoc, posAsoc, nroAsoc), xmlAsoc)
+		if err != nil {
+			_, _ = enviarXMLHasar(ip, "<Cancelar></Cancelar>")
+			return "", respuestas, err
+		}
+		respuestas = append(respuestas, rAsoc)
+		time.Sleep(200 * time.Millisecond)
+	}
+
 	// 2. Abrir Documento
 	xmlAbrir := fmt.Sprintf(`<AbrirDocumento>
 	<CodigoComprobante>%s</CodigoComprobante>
@@ -320,11 +399,18 @@ func ejecutarFacturacionXML(ip string, req PayloadImpresion) (string, []string, 
 	respuestas = append(respuestas, r2)
 	time.Sleep(300 * time.Millisecond)
 
-	// 3. Imprimir Ítems
+	// 3. Imprimir Ítems (omite ítems bonificados al 100% con precio <= 0 para no cobrarlos ni provocar error fiscal)
+	itemsImpresos := 0
 	for idx, it := range req.Items {
+		if it.Cantidad <= 0 || it.PrecioUnit <= 0.0001 {
+			registrarLog("fiscal", "info", fmt.Sprintf("Hasar 3.%d: Ítem bonificado 100%% omitido", idx+1), destino,
+				fmt.Sprintf("Se omitió '%s' (precio neto $0.00) para mantener total fiscal exacto.", limpiarTexto(it.Descripcion, 40)), "", 0)
+			continue
+		}
+
 		desc := limpiarTexto(it.Descripcion, 40)
 		cant := fmt.Sprintf("%.2f", it.Cantidad)
-		precio := fmt.Sprintf("%.2f", it.PrecioUnit)
+		precio := formatearPrecioHasar(it.PrecioUnit)
 		alicuota := fmt.Sprintf("%.2f", it.AlicuotaIVA)
 		condicion := "Gravado"
 		if it.AlicuotaIVA == 0.0 {
@@ -362,11 +448,20 @@ func ejecutarFacturacionXML(ip string, req PayloadImpresion) (string, []string, 
 			return "", respuestas, err
 		}
 		respuestas = append(respuestas, rItem)
+		itemsImpresos++
 		time.Sleep(200 * time.Millisecond)
+	}
+
+	if itemsImpresos == 0 {
+		_, _ = enviarXMLHasar(ip, "<Cancelar></Cancelar>")
+		return "", respuestas, fmt.Errorf("el comprobante no tiene ítems con importe mayor a $0.00 para fiscalizar en Hasar")
 	}
 
 	// 4. Imprimir Pagos
 	for idx, p := range req.Pagos {
+		if p.Monto <= 0.001 {
+			continue
+		}
 		desc := limpiarTexto(p.Descripcion, 30)
 		monto := fmt.Sprintf("%.2f", p.Monto)
 		codigoForma := strings.TrimSpace(p.CodigoForma)
@@ -413,7 +508,11 @@ func ejecutarFacturacionXML(ip string, req PayloadImpresion) (string, []string, 
 		nroFinal = strings.TrimSpace(matchNro[1])
 	}
 
-	registrarLog("fiscal", "ok", fmt.Sprintf("FACTURA %s #%s", codigoCbte, nroFinal), destino,
+	etiquetaLog := "FACTURA"
+	if esNotaCredito {
+		etiquetaLog = "NOTA DE CREDITO"
+	}
+	registrarLog("fiscal", "ok", fmt.Sprintf("%s %s #%s", etiquetaLog, codigoCbte, nroFinal), destino,
 		fmt.Sprintf("Comprobante fiscal emitido correctamente. Nro oficial: %s", nroFinal), rEstado, time.Since(tInicio).Milliseconds())
 
 	return nroFinal, respuestas, nil
@@ -653,7 +752,7 @@ func handleImprimir(w http.ResponseWriter, r *http.Request) {
 	case "cancelar":
 		handleCancelar(w, r)
 
-	case "factura":
+	case "factura", "nota_credito":
 		nroCbte, respuestas, err := ejecutarFacturacionXML(ipDestino, req)
 		if err != nil {
 			responderJSON(w, http.StatusBadGateway, RespuestaPuente{
@@ -677,7 +776,7 @@ func handleImprimir(w http.ResponseWriter, r *http.Request) {
 	default:
 		responderJSON(w, http.StatusBadRequest, RespuestaPuente{
 			Exito:   false,
-			Mensaje: "Acción no reconocida. Use 'factura', 'cierre_z', 'cancelar' o 'test'.",
+			Mensaje: "Acción no reconocida. Use 'factura', 'nota_credito', 'cierre_z', 'cancelar' o 'test'.",
 		})
 	}
 }

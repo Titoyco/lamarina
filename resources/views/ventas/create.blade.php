@@ -2778,37 +2778,40 @@
 
                         // Si el punto de venta es Controlador Fiscal Hasar y hubo diferencia fiscal
                         if (data.tipo_emision === 'fiscal_hasar' && Math.abs(Number(data.diferencia) || 0) >= 0.01) {
-                            let hasarIp = (data.hasar_config && data.hasar_config.hasar_ip) ? data.hasar_config.hasar_ip : undefined;
-                            let hasarPuerto = (data.hasar_config && data.hasar_config.hasar_puerto) ? parseInt(data.hasar_config.hasar_puerto) : 80;
-                            let mpObj = (this.mediosPagoLista || []).find(m => m.codigo === this.cambioMedioPago);
-                            let bodyHasar = {
-                                accion: data.es_nota_credito ? 'nota_credito' : 'factura',
-                                hasar_ip: hasarIp,
-                                hasar_puerto: hasarPuerto,
-                                tipo_comprobante: 'B',
-                                cliente: {
-                                    nombre: this.clienteSeleccionado ? (this.clienteSeleccionado.nombre || this.clienteSeleccionado.razon_social) : 'CONSUMIDOR FINAL',
-                                    tipo_documento: (this.clienteSeleccionado && this.clienteSeleccionado.cuit && String(this.clienteSeleccionado.cuit).length > 8) ? 'CUIT' : 'DNI',
-                                    numero_documento: this.clienteSeleccionado ? String(this.clienteSeleccionado.cuit || this.clienteSeleccionado.dni || '0').trim() : '0',
-                                    responsabilidad: 'C',
-                                    domicilio: (this.clienteSeleccionado && this.clienteSeleccionado.domicilio) ? this.clienteSeleccionado.domicilio : 'Av. Fontana 123'
-                                },
-                                items: [{
-                                    id: 'CAMBIO',
-                                    codigo: 'CAMBIO',
-                                    descripcion: data.es_nota_credito ? 'Nota de Crédito por Cambio de Mercadería' : 'Diferencia por Cambio de Mercadería',
-                                    cantidad: 1,
-                                    precio_unitario: Number(data.total) || 0,
-                                    alicuota_iva: this.esTdf ? 0.0 : 21.0
-                                }],
-                                pagos: [{
-                                    descripcion: mpObj ? mpObj.nombre : 'Efectivo',
-                                    monto: Number(data.total) || 0,
-                                    codigo_forma: this.mapearCodigoFormaHasar(mpObj?.tipo_base || 'efectivo'),
-                                    cupon: this.cambioNumeroCupon ? String(this.cambioNumeroCupon).trim() : null
-                                }]
-                            };
-                            data.hasar_payload = bodyHasar;
+                            let bodyHasar = data.hasar_payload;
+                            if (!bodyHasar) {
+                                let hasarIp = (data.hasar_config && data.hasar_config.hasar_ip) ? data.hasar_config.hasar_ip : undefined;
+                                let hasarPuerto = (data.hasar_config && data.hasar_config.hasar_puerto) ? parseInt(data.hasar_config.hasar_puerto) : 80;
+                                let mpObj = (this.mediosPagoLista || []).find(m => m.codigo === this.cambioMedioPago);
+                                bodyHasar = {
+                                    accion: data.es_nota_credito ? 'nota_credito' : 'factura',
+                                    hasar_ip: hasarIp,
+                                    hasar_puerto: hasarPuerto,
+                                    tipo_comprobante: data.es_nota_credito ? 'NC_B' : 'B',
+                                    cliente: {
+                                        nombre: this.clienteSeleccionado ? (this.clienteSeleccionado.nombre || this.clienteSeleccionado.razon_social) : 'CONSUMIDOR FINAL',
+                                        tipo_documento: (this.clienteSeleccionado && this.clienteSeleccionado.cuit && String(this.clienteSeleccionado.cuit).length > 8) ? 'CUIT' : 'DNI',
+                                        numero_documento: this.clienteSeleccionado ? String(this.clienteSeleccionado.cuit || this.clienteSeleccionado.dni || '0').trim() : '0',
+                                        responsabilidad: 'C',
+                                        domicilio: (this.clienteSeleccionado && this.clienteSeleccionado.domicilio) ? this.clienteSeleccionado.domicilio : 'San Martin 43'
+                                    },
+                                    items: [{
+                                        id: 'CAMBIO',
+                                        codigo: 'CAMBIO',
+                                        descripcion: data.es_nota_credito ? 'Nota de Credito por Cambio' : 'Diferencia por Cambio de Mercaderia',
+                                        cantidad: 1,
+                                        precio_unitario: Number(data.total) || 0,
+                                        alicuota_iva: this.esTdf ? 0.0 : 21.0
+                                    }],
+                                    pagos: [{
+                                        descripcion: mpObj ? mpObj.nombre : 'Efectivo',
+                                        monto: Number(data.total) || 0,
+                                        codigo_forma: this.mapearCodigoFormaHasar(mpObj?.tipo_base || 'efectivo'),
+                                        cupon: this.cambioNumeroCupon ? String(this.cambioNumeroCupon).trim() : null
+                                    }]
+                                };
+                                data.hasar_payload = bodyHasar;
+                            }
                             await this.enviarAHasarBridge(bodyHasar, false);
                         }
 
@@ -3595,19 +3598,15 @@
                 async enviarAHasarBridge(payload, esReintento = false) {
                     let puertoHTTP = 8585;
                     let puertoHTTPS = 8586;
+                    // HTTP primero (127.0.0.1 es contexto seguro en Chrome/Edge/Brave y evita demora por certificado autofirmado)
                     let urls = [
                         `http://127.0.0.1:${puertoHTTP}/imprimir`,
                         `https://127.0.0.1:${puertoHTTPS}/imprimir`
                     ];
-                    if (window.location.protocol === 'https:') {
-                        urls = [
-                            `https://127.0.0.1:${puertoHTTPS}/imprimir`,
-                            `http://127.0.0.1:${puertoHTTP}/imprimir`
-                        ];
-                    }
 
                     let exito = false;
                     let ultimoError = null;
+                    let errorFiscalMsg = null;
                     let resData = null;
 
                     for (let u of urls) {
@@ -3617,13 +3616,19 @@
                                 headers: { 'Content-Type': 'application/json; charset=utf-8' },
                                 body: JSON.stringify(payload)
                             });
-                            if (res.ok) {
-                                resData = await res.json();
+                            let rawText = await res.text();
+                            let parsed = null;
+                            try { parsed = JSON.parse(rawText); } catch (_) {}
+
+                            if (res.ok && (!parsed || parsed.exito !== false)) {
+                                resData = parsed || { exito: true };
                                 exito = true;
                                 break;
                             } else {
-                                let errText = await res.text();
-                                ultimoError = `Error HTTP ${res.status}: ${errText}`;
+                                // El Monitor SÍ respondió, pero Hasar o el canal reportaron un error concreto: no reintentar por HTTPS
+                                errorFiscalMsg = (parsed && parsed.mensaje) ? parsed.mensaje : `Error HTTP ${res.status}: ${rawText}`;
+                                ultimoError = errorFiscalMsg;
+                                break;
                             }
                         } catch (err) {
                             ultimoError = err;
@@ -3633,14 +3638,18 @@
                     if (exito) {
                         console.log('✅ Hasar Fiscal impreso exitosamente:', resData);
                         if (esReintento) {
-                            alert('✅ Ticket enviado e impreso correctamente en la Impresora Fiscal Hasar.');
+                            alert('✅ Comprobante enviado e impreso correctamente en la Impresora Fiscal Hasar.' + (resData.numero_comprobante ? (' N° ' + resData.numero_comprobante) : ''));
                         }
                         return true;
+                    } else if (errorFiscalMsg) {
+                        console.warn('⚠️ Hasar rechazó la impresión:', errorFiscalMsg);
+                        alert('⚠️ La Impresora Fiscal Hasar devolvió un error:\n\n' + errorFiscalMsg);
+                        return false;
                     } else {
                         console.warn('⚠️ No se pudo comunicar con el Puente Fiscal Hasar:', ultimoError);
-                        alert('⚠️ ATENCIÓN: No se pudo comunicar con la Impresora Fiscal Hasar.\n\n' +
-                              '1. Verifique que el programa "Puente Fiscal Hasar" esté abierto en la barra de tareas de Windows.\n' +
-                              '2. Si está accediendo por HTTPS en Brave o Chrome, configure el sitio para "Permitir contenido no seguro" (haga clic en el icono a la izquierda de la barra de direcciones).\n' +
+                        alert('⚠️ ATENCIÓN: No se pudo comunicar con el Monitor de Impresión (Hasar 2G).\n\n' +
+                              '1. Verifique que "LaMarina-PrintMonitor.exe" esté abierto en esta PC.\n' +
+                              '2. Verifique que el canal Fiscal tenga la IP correcta de la Hasar.\n' +
                               '3. Verifique que la impresora fiscal esté encendida con luz verde y papel.');
                         return false;
                     }
@@ -3650,12 +3659,6 @@
                         'http://127.0.0.1:8585/proximo-numero',
                         'https://127.0.0.1:8586/proximo-numero'
                     ];
-                    if (window.location.protocol === 'https:') {
-                        urls = [
-                            'https://127.0.0.1:8586/proximo-numero',
-                            'http://127.0.0.1:8585/proximo-numero'
-                        ];
-                    }
                     for (let u of urls) {
                         try {
                             let res = await fetch(u, { method: 'GET', headers: { 'Accept': 'application/json' } });
@@ -5059,43 +5062,9 @@
                             return;
                         }
 
-                        // Si el punto de venta es Controlador Fiscal Hasar, enviar comando al puente local
-                        if (data.tipo_emision === 'fiscal_hasar') {
-                            let hasarIp = (data.hasar_config && data.hasar_config.hasar_ip) ? data.hasar_config.hasar_ip : undefined;
-                            let hasarPuerto = (data.hasar_config && data.hasar_config.hasar_puerto) ? parseInt(data.hasar_config.hasar_puerto) : 80;
-                            let letraComprobante = (this.tipoComprobante === 'FACTURA_A') ? 'A' : 'B';
-                            let descMedio = this.medioPagoActual ? this.medioPagoActual.nombre : (this.medioPago === 'efectivo' ? 'Efectivo' : (this.medioPago === 'tarjeta_debito' ? 'Tarjeta Débito' : (this.medioPago === 'tarjeta_credito' ? 'Tarjeta Crédito' : 'Transferencia')));
-
-                            let bodyHasar = {
-                                accion: "factura",
-                                hasar_ip: hasarIp,
-                                hasar_puerto: hasarPuerto,
-                                tipo_comprobante: letraComprobante,
-                                cliente: {
-                                    nombre: this.clienteSeleccionado ? (this.clienteSeleccionado.nombre || this.clienteSeleccionado.razon_social) : 'CONSUMIDOR FINAL',
-                                    tipo_documento: (this.clienteSeleccionado && this.clienteSeleccionado.cuit && this.clienteSeleccionado.cuit.length > 8) ? 'CUIT' : 'DNI',
-                                    numero_documento: this.clienteSeleccionado ? String(this.clienteSeleccionado.cuit || this.clienteSeleccionado.dni || '0').trim() : '0',
-                                    responsabilidad: (this.tipoComprobante === 'FACTURA_A') ? 'I' : 'C',
-                                    domicilio: (this.clienteSeleccionado && this.clienteSeleccionado.domicilio) ? this.clienteSeleccionado.domicilio : 'Av. Fontana 123'
-                                },
-                                items: (this.items || []).map((it, idx) => ({
-                                    id: String(it.id || (idx + 1)),
-                                    codigo: String(it.codigo_barra || it.id || ('VAR' + (idx + 1))),
-                                    descripcion: it.descripcion,
-                                    cantidad: parseFloat(it.cantidad) || 1,
-                                    precio_unitario: parseFloat(it.precio_unitario) || 0,
-                                    alicuota_iva: this.esTdf ? 0.0 : 21.0
-                                })),
-                                pagos: listPagos.map(p => ({
-                                    descripcion: p.nombre || p.medio_pago || 'Efectivo',
-                                    monto: parseFloat(p.monto) || 0,
-                                    codigo_forma: p.codigo_forma || this.mapearCodigoFormaHasar(p.tipo_base || 'efectivo'),
-                                    cupon: p.cupon ? String(p.cupon).trim() : null
-                                }))
-                            };
-
-                            data.hasar_payload = bodyHasar;
-                            await this.enviarAHasarBridge(bodyHasar, false);
+                        // Si el punto de venta es Controlador Fiscal Hasar, enviar el payload fiscal calculado en servidor
+                        if (data.tipo_emision === 'fiscal_hasar' && data.hasar_payload) {
+                            await this.enviarAHasarBridge(data.hasar_payload, false);
                         }
 
                         // Éxito: cerrar modales de cobro y mostrar modal final

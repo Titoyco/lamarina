@@ -1615,11 +1615,14 @@ class VentaController extends Controller
                 'hasar_config'            => ($venta->tipo_emision === 'fiscal_hasar' && $pvConfig && $venta->isFiscal()) ? [
                     'puerto_local' => $pvConfig->configuracion['puerto_local'] ?? 8585,
                     'hasar_ip'     => $pvConfig->configuracion['hasar_ip'] ?? '',
-                    'hasar_puerto' => (int) (($pvConfig->configuracion['hasar_puerto'] ?? 20000) == 2000 ? 20000 : ($pvConfig->configuracion['hasar_puerto'] ?? 20000)),
+                    'hasar_puerto' => (int) (($pvConfig->configuracion['hasar_puerto'] ?? 80) == 2000 ? 80 : ($pvConfig->configuracion['hasar_puerto'] ?? 80)),
                     'modelo'       => $pvConfig->configuracion['modelo'] ?? 'SMH/PT-250F',
                     'letra'        => $venta->letra_comprobante,
                     'es_exento_iva'=> $venta->esExentoIva(),
                 ] : null,
+                'hasar_payload'           => ($venta->tipo_emision === 'fiscal_hasar' && $venta->isFiscal() && (float) $venta->total > 0)
+                    ? $this->buildHasarPayload($venta)
+                    : null,
                 'redirect_url'            => route('ventas.show', $venta->id),
                 'ticket_url'      => route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'ticket']),
                 'a5_url'          => route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a5']),
@@ -3616,11 +3619,14 @@ class VentaController extends Controller
                 'hasar_config'                      => ($venta->tipo_emision === 'fiscal_hasar' && $pvConfig && abs($diferencia) >= 0.01) ? [
                     'puerto_local'  => $pvConfig->configuracion['puerto_local'] ?? 8585,
                     'hasar_ip'      => $pvConfig->configuracion['hasar_ip'] ?? '',
-                    'hasar_puerto'  => (int) (($pvConfig->configuracion['hasar_puerto'] ?? 20000) == 2000 ? 20000 : ($pvConfig->configuracion['hasar_puerto'] ?? 20000)),
+                    'hasar_puerto'  => (int) (($pvConfig->configuracion['hasar_puerto'] ?? 80) == 2000 ? 80 : ($pvConfig->configuracion['hasar_puerto'] ?? 80)),
                     'modelo'        => $pvConfig->configuracion['modelo'] ?? 'SMH/PT-250F',
                     'letra'         => $venta->letra_comprobante,
                     'es_exento_iva' => $venta->esExentoIva(),
                 ] : null,
+                'hasar_payload'                     => ($venta->tipo_emision === 'fiscal_hasar' && $venta->isFiscal() && abs($diferencia) >= 0.01 && (float) $venta->total > 0)
+                    ? $this->buildHasarPayload($venta)
+                    : null,
                 'redirect_url'                      => route('ventas.show', $venta->id),
                 'ticket_url'                        => route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'ticket']),
                 'a5_url'                            => route('ventas.imprimir', ['venta' => $venta->id, 'formato' => 'a5']),
@@ -3759,23 +3765,38 @@ class VentaController extends Controller
     }
 
     /**
-     * Retorna el payload JSON formateado para la Impresora Fiscal Hasar 2G.
+     * Construye el payload JSON exacto y fiscalmente consistente para Controlador Fiscal Hasar 2G.
+     * - Respeta descuentos por ítem (incluyendo bonificaciones 100% / 2x1), descuentos globales y recargos
+     *   garantizando que la suma de ítems enviados a la Hasar coincida al centavo con $venta->total.
+     * - Envía códigos explícitos de Nota de Crédito (NC_A / NC_B / NC_C) + documento_asociado cuando corresponde.
      */
-    public function hasarPayload(Venta $venta)
+    protected function buildHasarPayload(Venta $venta): array
     {
-        $venta->load(['items.producto', 'cliente', 'medioPago', 'puntoVenta', 'sucursal']);
+        $venta->loadMissing(['items.producto', 'cliente', 'medioPago', 'puntoVenta', 'sucursal']);
 
         $pv = $venta->puntoVenta;
-        $hasarIp = $pv?->configuracion['hasar_ip'] ?? '192.168.0.199';
-        $hasarPuerto = (int) ($pv?->configuracion['hasar_puerto'] ?? 80);
+        $hasarIp = $pv?->configuracion['hasar_ip'] ?? '';
+        $hasarPuertoRaw = (int) ($pv?->configuracion['hasar_puerto'] ?? 80);
+        $hasarPuerto = ($hasarPuertoRaw === 2000 || $hasarPuertoRaw === 20000 || $hasarPuertoRaw <= 0) ? 80 : $hasarPuertoRaw;
 
-        $letra = match(strtoupper((string) $venta->tipo_comprobante)) {
+        $tipoUpper = strtoupper((string) $venta->tipo_comprobante);
+        $esNc = $venta->isNotaCredito();
+
+        $tipoComprobanteHasar = match ($tipoUpper) {
+            'FACTURA_A'                      => 'A',
+            'FACTURA_C'                      => 'C',
+            'NOTA_CREDITO_A'                 => 'NC_A',
+            'NOTA_CREDITO_C'                 => 'NC_C',
+            'NOTA_CREDITO_B', 'NOTA_CREDITO' => 'NC_B',
+            default                          => $esNc ? 'NC_B' : 'B',
+        };
+        $letra = match ($tipoUpper) {
             'FACTURA_A', 'NOTA_CREDITO_A' => 'A',
             'FACTURA_C', 'NOTA_CREDITO_C' => 'C',
             default => 'B',
         };
-
-        $accion = $venta->isNotaCredito() ? 'nota_credito' : 'factura';
+        $accion = $esNc ? 'nota_credito' : 'factura';
+        $alicuotaIva = $venta->esExentoIva() ? 0.0 : 21.0;
 
         $cliente = $venta->cliente;
         $doc = preg_replace('/\D/', '', (string) ($venta->cliente_documento ?? $cliente?->cuit ?? $cliente?->dni ?? ''));
@@ -3785,50 +3806,183 @@ class VentaController extends Controller
             $tipoDoc = 'CUIT';
         }
 
-        $resp = 'C';
-        if ($letra === 'A') {
-            $resp = 'I';
-        }
+        $resp = ($letra === 'A') ? 'I' : 'C';
 
+        $totalObjetivo = round((float) $venta->total, 2);
         $items = [];
-        if (($venta->datos_fiscales['es_cambio_directo'] ?? false) && (float) $venta->total > 0 && (float) $venta->descuento > 0) {
+
+        if (($venta->datos_fiscales['es_cambio_directo'] ?? false) && $totalObjetivo > 0 && (float) $venta->descuento > 0) {
             $items[] = [
                 'id'              => 'CAMBIO',
                 'codigo'          => 'CAMBIO',
-                'descripcion'     => $venta->isNotaCredito() ? 'Nota de Crédito por Cambio de Mercadería' : 'Diferencia por Cambio de Mercadería',
+                'descripcion'     => $esNc ? 'Nota de Credito por Cambio' : 'Diferencia por Cambio de Mercaderia',
                 'cantidad'        => 1.0,
-                'precio_unitario' => (float) $venta->total,
-                'alicuota_iva'    => $venta->esExentoIva() ? 0.0 : 21.0,
+                'precio_unitario' => $totalObjetivo,
+                'alicuota_iva'    => $alicuotaIva,
             ];
         } else {
+            // Tomar el subtotal neto de cada renglón (ya contempla 2x1 / 100% / descuentos por ítem).
+            // Se omiten ítems bonificados al 100% (subtotal <= 0) para que la Hasar no los cobre ni rechace PrecioUnitario=0.
+            $candidatos = [];
+            $sumaNetos = 0.0;
+
             foreach ($venta->items as $idx => $it) {
+                $cant = max(0.001, (float) $it->cantidad);
+                $bruto = round($cant * (float) $it->precio_unitario, 2);
+                $descPorc = (float) ($it->descuento_porcentaje ?? 0);
+                $descMonto = (float) ($it->descuento_monto ?? 0);
+                $neto = ($it->subtotal !== null)
+                    ? round((float) $it->subtotal, 2)
+                    : max(0.0, round($bruto - $descMonto, 2));
+
+                if ($neto <= 0.001) {
+                    continue;
+                }
+
+                $descTxt = trim((string) $it->descripcion);
+                if ($descPorc > 0 && $descPorc < 100) {
+                    $sufijo = sprintf(' (-%g%%)', round($descPorc, 1));
+                    if (mb_strlen($descTxt) + mb_strlen($sufijo) <= 40) {
+                        $descTxt .= $sufijo;
+                    }
+                }
+
+                $candidatos[] = [
+                    'id'          => (string) ($it->id_producto ?? ($idx + 1)),
+                    'codigo'      => (string) ($it->producto?->codigo_barra ?? $it->producto?->codigo ?? ('VAR' . ($idx + 1))),
+                    'descripcion' => $descTxt,
+                    'cantidad'    => $cant,
+                    'neto'        => $neto,
+                ];
+                $sumaNetos += $neto;
+            }
+
+            $sumaNetos = round($sumaNetos, 2);
+
+            if (!empty($candidatos) && $totalObjetivo > 0) {
+                // Prorrateo exacto de descuentos globales o recargos para que Sum(items) === $venta->total al centavo
+                $factor = ($sumaNetos > 0) ? ($totalObjetivo / $sumaNetos) : 1.0;
+                $acumulado = 0.0;
+                $lastIdx = count($candidatos) - 1;
+
+                foreach ($candidatos as $i => $c) {
+                    if ($i === $lastIdx) {
+                        $lineTarget = round($totalObjetivo - $acumulado, 2);
+                    } else {
+                        $lineTarget = round($c['neto'] * $factor, 2);
+                        $acumulado = round($acumulado + $lineTarget, 2);
+                    }
+
+                    if ($lineTarget <= 0.0) {
+                        continue;
+                    }
+
+                    $cant = $c['cantidad'];
+                    $unitExact = round($lineTarget / $cant, 4);
+                    $recalc = round($unitExact * $cant, 2);
+
+                    // Si por división periódica (ej. cant=3) quedara diferencia de 1 centavo, consolidar en cant=1 con el neto exacto
+                    if (abs($recalc - $lineTarget) >= 0.01 && abs($cant - 1.0) > 0.0001) {
+                        $descLine = rtrim(rtrim(number_format($cant, 2, '.', ''), '0'), '.') . 'x ' . $c['descripcion'];
+                        $cant = 1.0;
+                        $unitExact = $lineTarget;
+                    } else {
+                        $descLine = $c['descripcion'];
+                    }
+
+                    $items[] = [
+                        'id'              => $c['id'],
+                        'codigo'          => $c['codigo'],
+                        'descripcion'     => $descLine,
+                        'cantidad'        => $cant,
+                        'precio_unitario' => $unitExact,
+                        'alicuota_iva'    => $alicuotaIva,
+                    ];
+                }
+            } elseif ($totalObjetivo > 0) {
                 $items[] = [
-                    'id'              => (string) ($it->id_producto ?? ($idx + 1)),
-                    'codigo'          => (string) ($it->producto?->codigo_barra ?? $it->producto?->codigo ?? ('VAR' . ($idx + 1))),
-                    'descripcion'     => $it->descripcion,
-                    'cantidad'        => (float) $it->cantidad,
-                    'precio_unitario' => (float) $it->precio_unitario,
-                    'alicuota_iva'    => $venta->esExentoIva() ? 0.0 : 21.0,
+                    'id'              => 'TOTAL',
+                    'codigo'          => 'TOTAL',
+                    'descripcion'     => $esNc ? 'Nota de Credito' : 'Venta de Mercaderia',
+                    'cantidad'        => 1.0,
+                    'precio_unitario' => $totalObjetivo,
+                    'alicuota_iva'    => $alicuotaIva,
                 ];
             }
         }
 
+        // Pagos ajustados exactamente a $totalObjetivo
         $pagosPayload = [];
+        $sumaPagos = 0.0;
         if (!empty($venta->pagos) && is_array($venta->pagos)) {
             foreach ($venta->pagos as $p) {
+                $m = round((float) ($p['monto'] ?? 0), 2);
+                if ($m <= 0) {
+                    continue;
+                }
                 $pagosPayload[] = [
                     'descripcion'  => $p['nombre'] ?? $p['medio_pago'] ?? 'Efectivo',
-                    'monto'        => (float) ($p['monto'] ?? 0),
+                    'monto'        => $m,
                     'codigo_forma' => $p['codigo_forma'] ?? null,
                     'cupon'        => $p['cupon'] ?? $venta->numero_cupon ?? null,
                 ];
+                $sumaPagos = round($sumaPagos + $m, 2);
             }
         }
         if (empty($pagosPayload)) {
             $pagosPayload[] = [
-                'descripcion' => $venta->medio_pago_formateado,
-                'monto'       => (float) $venta->total,
+                'descripcion' => $venta->medio_pago_formateado ?: 'Efectivo',
+                'monto'       => $totalObjetivo,
                 'cupon'       => $venta->numero_cupon ?? null,
+            ];
+        } elseif ($totalObjetivo > 0 && abs($sumaPagos - $totalObjetivo) >= 0.01) {
+            $diffPago = round($totalObjetivo - $sumaPagos, 2);
+            $lastP = count($pagosPayload) - 1;
+            $nuevoMonto = round($pagosPayload[$lastP]['monto'] + $diffPago, 2);
+            if ($nuevoMonto > 0) {
+                $pagosPayload[$lastP]['monto'] = $nuevoMonto;
+            }
+        }
+
+        // Documento asociado obligatorio para Notas de Crédito en Hasar 2G
+        $documentoAsociado = null;
+        if ($esNc) {
+            $codOrig = match ($letra) {
+                'A' => 'TiqueFacturaA',
+                'C' => 'TiqueFacturaC',
+                default => 'TiqueFacturaB',
+            };
+            $posOrig = (int) ($venta->punto_venta ?: ($pv?->numero ?? 1));
+            $nroOrig = 0;
+
+            $compOrigStr = (string) ($venta->datos_fiscales['venta_origen_comprobante'] ?? '');
+            if ($compOrigStr !== '' && preg_match('/(\d{1,5})-(\d{1,8})/', $compOrigStr, $mOrig)) {
+                $posOrig = (int) $mOrig[1];
+                $nroOrig = (int) $mOrig[2];
+            } elseif (!empty($venta->datos_fiscales['venta_origen_id'])) {
+                $vOrig = Venta::find($venta->datos_fiscales['venta_origen_id']);
+                if ($vOrig) {
+                    $posOrig = (int) ($vOrig->punto_venta ?: $posOrig);
+                    $nroOrig = (int) ($vOrig->numero_factura ?: 0);
+                }
+            }
+
+            if ($nroOrig <= 0) {
+                $ultimaFact = Venta::where('id_sucursal', $venta->id_sucursal)
+                    ->where('punto_venta', $posOrig)
+                    ->whereIn('tipo_comprobante', ['FACTURA_A', 'FACTURA_B', 'FACTURA_C'])
+                    ->where('id', '<', $venta->id)
+                    ->orderByDesc('id')
+                    ->first();
+                if ($ultimaFact && (int) $ultimaFact->numero_factura > 0) {
+                    $nroOrig = (int) $ultimaFact->numero_factura;
+                }
+            }
+
+            $documentoAsociado = [
+                'codigo_comprobante' => $codOrig,
+                'numero_pos'         => $posOrig,
+                'numero_comprobante' => $nroOrig,
             ];
         }
 
@@ -3836,18 +3990,30 @@ class VentaController extends Controller
             'accion'           => $accion,
             'hasar_ip'         => $hasarIp,
             'hasar_puerto'     => $hasarPuerto,
-            'tipo_comprobante' => $letra,
+            'tipo_comprobante' => $tipoComprobanteHasar,
             'cliente'          => [
                 'nombre'           => $venta->cliente_nombre ?: 'CONSUMIDOR FINAL',
                 'tipo_documento'   => $tipoDoc,
                 'numero_documento' => $doc ?: '0',
                 'responsabilidad'  => $resp,
-                'domicilio'        => $cliente?->domicilio ?: 'Av. Fontana 123',
+                'domicilio'        => $cliente?->domicilio ?: 'San Martin 43',
             ],
             'items'            => $items,
             'pagos'            => $pagosPayload,
         ];
 
-        return response()->json($payload);
+        if ($documentoAsociado !== null) {
+            $payload['documento_asociado'] = $documentoAsociado;
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Retorna el payload JSON formateado para la Impresora Fiscal Hasar 2G.
+     */
+    public function hasarPayload(Venta $venta)
+    {
+        return response()->json($this->buildHasarPayload($venta));
     }
 }
