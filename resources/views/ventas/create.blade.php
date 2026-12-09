@@ -1887,8 +1887,11 @@
                                     </span>
                                 </template>
                                 <template x-if="ventaExitosa.tipo_emision === 'fiscal_hasar'">
-                                    <span class="inline-flex items-center gap-1 bg-amber-100 text-amber-800 text-[10px] font-mono font-bold px-2 py-0.5 rounded border border-amber-300 dark:bg-amber-950/60 dark:text-amber-300">
-                                        <span>🖨️ Fiscal Hasar 2G</span>
+                                    <span class="inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded border"
+                                          :class="ventaExitosa.hasar_ya_impreso
+                                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                              : 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300'">
+                                        <span x-text="ventaExitosa.hasar_ya_impreso ? '✅ Impreso en Hasar 2G' : '⚠️ Hasar 2G pendiente'"></span>
                                     </span>
                                 </template>
                             </div>
@@ -1907,12 +1910,22 @@
 
                     <!-- Botones de Acción de Cabecera -->
                     <div class="flex items-center gap-2">
+                        <template x-if="ventaExitosa.tipo_emision === 'fiscal_hasar' && ventaExitosa.hasar_payload && !ventaExitosa.hasar_ya_impreso">
+                            <button type="button"
+                                    @click="reintentarHasarExito()"
+                                    class="px-3.5 py-2 rounded-xl text-xs font-black bg-amber-600 hover:bg-amber-700 text-white shadow-md flex items-center gap-1.5 transition cursor-pointer">
+                                <span>⚠️</span>
+                                <span>Reintentar Hasar 2G</span>
+                            </button>
+                        </template>
                         <button type="button" 
                                 x-ref="btnImprimirExito"
                                 @click="imprimirComprobanteExito(esTrelew)"
                                 class="px-4 py-2 rounded-xl text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-md flex items-center gap-1.5 transition active:scale-98 cursor-pointer focus:ring-4 focus:ring-amber-400">
                             <span>🖨️</span>
-                            <span x-text="esTrelew ? '5. Imprimir y Volver a Comenzar (ENTER / F9)' : 'Mandar a Imprimir (ENTER / F9)'"></span>
+                            <span x-text="documentoExitoTipo === 'pagare'
+                                ? 'Imprimir Pagaré (ENTER / F9)'
+                                : (esTrelew ? '5. Imprimir y Volver a Comenzar (ENTER / F9)' : (documentoExitoTipo === 'ticket' ? 'Imprimir Copia Ticket (ENTER / F9)' : 'Imprimir Media A4 (ENTER / F9)'))"></span>
                         </button>
                         <button type="button" 
                                 x-ref="btnSiguienteVentaExito"
@@ -2776,6 +2789,7 @@
                             return;
                         }
 
+                        let hasarImpresoOk = false;
                         // Si el punto de venta es Controlador Fiscal Hasar y hubo diferencia fiscal
                         if (data.tipo_emision === 'fiscal_hasar' && Math.abs(Number(data.diferencia) || 0) >= 0.01) {
                             let bodyHasar = data.hasar_payload;
@@ -2812,7 +2826,7 @@
                                 };
                                 data.hasar_payload = bodyHasar;
                             }
-                            await this.enviarAHasarBridge(bodyHasar, false);
+                            hasarImpresoOk = await this.enviarAHasarBridge(bodyHasar, false);
                         }
 
                         this.yaImprimioExito = false;
@@ -2825,6 +2839,7 @@
                             total: data.total,
                             tipo_emision: data.tipo_emision,
                             hasar_payload: (data.tipo_emision === 'fiscal_hasar') ? (data.hasar_payload || null) : null,
+                            hasar_ya_impreso: hasarImpresoOk,
                             cae: data.cae,
                             cae_vencimiento: data.cae_vencimiento,
                             afip_qr: data.afip_qr,
@@ -3540,17 +3555,20 @@
                         this.focusBtnImprimirExito();
                     }
                 },
-                imprimirComprobanteExito(volverAComenzar = false) {
-                    if (this.ventaExitosa && this.ventaExitosa.tipo_emision === 'fiscal_hasar') {
-                        if (this.ventaExitosa.hasar_payload) {
-                            this.enviarAHasarBridge(this.ventaExitosa.hasar_payload, true);
-                        }
-                        if (volverAComenzar) {
-                            this.cerrarModalExito();
-                        }
-                        return;
+                async reintentarHasarExito() {
+                    if (!this.ventaExitosa || !this.ventaExitosa.hasar_payload) return;
+                    if (this.ventaExitosa.hasar_ya_impreso) {
+                        if (!confirm('Este comprobante ya fue impreso en la Hasar 2G. ¿Seguro que deseás emitir otro ticket fiscal?')) return;
                     }
-
+                    const ok = await this.enviarAHasarBridge(this.ventaExitosa.hasar_payload, true);
+                    if (ok) {
+                        this.ventaExitosa.hasar_ya_impreso = true;
+                    }
+                },
+                imprimirComprobanteExito(volverAComenzar = false) {
+                    // IMPORTANTE: Nunca reenviar automáticamente a la Hasar 2G al presionar Imprimir en el modal de éxito.
+                    // El ticket fiscal Hasar ya se emitió al confirmar la venta; este botón imprime SIEMPRE el documento
+                    // visible en el visor (Pagaré de Crédito, Factura Media A4 o copia de Ticket 80mm).
                     let iframe = document.getElementById('iframeComprobanteExito');
                     if (!iframe || !iframe.contentWindow) return;
 
@@ -3907,7 +3925,13 @@
                 focusBtnImprimirExito() {
                     this.$nextTick(() => {
                         setTimeout(() => {
-                            if (this.modalExito && this.$refs.btnImprimirExito) {
+                            if (!this.modalExito) return;
+                            // Si ya se imprimió el ticket fiscal en Hasar y NO hay pagaré seleccionado, enfocar "Siguiente Venta"
+                            if (this.ventaExitosa && this.ventaExitosa.tipo_emision === 'fiscal_hasar' && this.ventaExitosa.hasar_ya_impreso && this.documentoExitoTipo !== 'pagare' && this.$refs.btnSiguienteVentaExito) {
+                                this.$refs.btnSiguienteVentaExito.focus();
+                                return;
+                            }
+                            if (this.$refs.btnImprimirExito) {
                                 this.$refs.btnImprimirExito.focus();
                             }
                         }, 60);
@@ -5076,9 +5100,10 @@
                             return;
                         }
 
+                        let hasarImpresoOk = false;
                         // Si el punto de venta es Controlador Fiscal Hasar, enviar el payload fiscal calculado en servidor
                         if (data.tipo_emision === 'fiscal_hasar' && data.hasar_payload) {
-                            await this.enviarAHasarBridge(data.hasar_payload, false);
+                            hasarImpresoOk = await this.enviarAHasarBridge(data.hasar_payload, false);
                         }
 
                         // Éxito: cerrar modales de cobro y mostrar modal final
@@ -5096,6 +5121,7 @@
                             total: data.total,
                             tipo_emision: data.tipo_emision,
                             hasar_payload: (data.tipo_emision === 'fiscal_hasar') ? data.hasar_payload : null,
+                            hasar_ya_impreso: hasarImpresoOk,
                             cae: data.cae,
                             cae_vencimiento: data.cae_vencimiento,
                             afip_qr: data.afip_qr,
