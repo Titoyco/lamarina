@@ -3586,6 +3586,20 @@
                         }
                     };
 
+                    // Si la vista del iframe tiene despachador del Monitor y el usuario eligió Monitor para ese documento, usarlo
+                    try {
+                        const fnMonitor = win.imprimirComprobanteVenta || win.imprimirPagare || win.ejecutarImpresionEtiqueta || win.imprimirReciboMonitor;
+                        const usaMon = win.LaMarinaPrint && (
+                            (this.documentoExitoTipo === 'pagare' && win.LaMarinaPrint.usaMonitor('pagares')) ||
+                            (this.documentoExitoTipo === 'ticket' && win.LaMarinaPrint.usaMonitor('facturas_ticket')) ||
+                            ((this.documentoExitoTipo === 'a4' || this.documentoExitoTipo === 'a5') && win.LaMarinaPrint.usaMonitor('facturas_a4'))
+                        );
+                        if (typeof fnMonitor === 'function' && usaMon) {
+                            Promise.resolve(fnMonitor()).finally(() => alTerminar());
+                            return;
+                        }
+                    } catch (e) {}
+
                     win.onafterprint = alTerminar;
                     win.focus();
                     win.print();

@@ -342,7 +342,23 @@
                 }
             });
             if (printBtn) printBtn.addEventListener('click', function() {
-                try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) {}
+                try {
+                    const win = frame.contentWindow;
+                    if (!win) return;
+                    // Respetar el despachador del Monitor si la vista embebida lo expone
+                    const fnMonitor = win.ejecutarImpresionEtiqueta
+                        || win.ejecutarImpresionLote
+                        || win.imprimirComprobanteVenta
+                        || win.imprimirPagare
+                        || win.imprimirReciboMonitor
+                        || win.imprimirCierreZMonitor;
+                    if (typeof fnMonitor === 'function') {
+                        fnMonitor();
+                        return;
+                    }
+                    win.focus();
+                    win.print();
+                } catch (e) {}
             });
             if (modal) {
                 modal.addEventListener('click', function(e) {
