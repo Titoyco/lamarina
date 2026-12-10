@@ -112,7 +112,7 @@
                         <option value="">Todos los Proveedores</option>
                         @foreach($proveedores as $prov)
                             <option value="{{ $prov->id }}" {{ request('proveedor_id') == $prov->id ? 'selected' : '' }}>
-                                {{ $prov->legajo ? "[{$prov->legajo}] " : '' }}{{ Str::limit($prov->nombre, 24) }}
+                                {{ Str::limit($prov->nombre, 26) }}{{ $prov->legajo ? " [{$prov->legajo}]" : '' }}
                             </option>
                         @endforeach
                     </select>

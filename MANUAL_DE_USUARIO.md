@@ -614,7 +614,7 @@ Control integral de mercaderías, costos, precios de venta al público, categor�
      - **Código Interno** y **Código de Barras:** Digite el código EAN o dispare con la pistola sobre la etiqueta original de fábrica.
      - **Descripción:** Nombre claro de la prenda (ej: *"Remera Jersey Manga Corta Estampada"*).
      - **Rubro / Categoría y Subcategoría:** Clasificación para ordenamiento y reportes de métricas.
-     - **Fabricante / Proveedor:** Marca o taller confeccionista.
+     - **Fabricante / Proveedor:** Marca o taller confeccionista. El selector cuenta con **buscador instantáneo por letra/nombre** (insensible a acentos, mostrando primero las coincidencias que comienzan con la letra escrita y también permitiendo buscar por código/legajo de 3 dígitos; admite teclas `↑` / `↓` y `Enter`, y muestra el nombre primero seguido del badge `[legajo]`). También disponible en la edición de productos y en la carga de remitos.
      - **Precio de Costo ($):** Monto abonado al proveedor.
      - **Margen de Ganancia (%) o Precio de Venta ($):** Al ingresar el margen deseado, el sistema calcula el precio sugerido de venta al público.
      - **Controlar Stock:** Marque esta casilla si la prenda debe descontarse físicamente con cada venta.
@@ -859,6 +859,20 @@ Administración técnica de controladores fiscales, facturación digital ante la
   - **Regularización de stock San Martín / Antártida:** `app:descontar-antartida-de-san-martin` y `app:descontar-ventas-antartida`.
   - **Chubut (`lamarina.zip` → Donweb):** `app:export-chubut-sync` / `app:apply-chubut-sync` (presentación activa `#107`, localidades, clientes con `estado_banco`, autorizados, créditos `T`/`I`/`RE`/`DE` con lote origen exacto, cuotas completas, recibos, novedades, devoluciones BCH 2026 y correlativos, sin tocar Ushuaia).
 - *Nota:* Para el uso diario de **Envíos y Devoluciones Bancarias (BTF / BCH)**, consulte la **Tarea 5.7** en el Capítulo 5.
+
+---
+
+### Tarea 10.7: Administrar Tablas Auxiliares y Catálogos del Sistema (ABM Completo)
+- **Ubicación:** Menú principal > **⚙️ Sistema** (`/sistema`) > bloque superior **Tablas Auxiliares y Catálogos del Sistema (ABM)**.
+- **Tablas disponibles para Alta, Baja y Modificación (ABM):**
+  1. **Categorías y Subcategorías de Stock (`/categorias`):** alta, edición y eliminación de rubros principales y subcategorías para clasificar mercadería y métricas.
+  2. **Medios de Pago (`/sistema/medios-pago`):** configuración de formas de cobro activas, tipo base (`efectivo`, `tarjeta`, `credito`, `ctacte`, `saldo_favor`, `banco`, etc.), recargos/descuentos e impacto en caja.
+  3. **Estados Bancarios (`/sistema/estados-banco`):** códigos de retorno bancarios (ej. `ACE`, `099`, `R10`, `R08`, `R02`, `006`) y sus descripciones oficiales para envíos/devoluciones BTF y Chubut.
+  4. **Condiciones de IVA (`/sistema/condiciones-iva`):** categorías fiscales (Responsable Inscripto, Monotributo, Exento, Consumidor Final, etc.) con protección contra borrado si están asignadas a proveedores.
+  5. **Localidades y Provincias (`/sistema/ubicaciones`):** padrón geográfico, códigos postales y relación con provincias.
+  6. **Sucursales y Sedes (`/sistema/sucursales`):** sedes activas, domicilios comerciales y datos fiscales propios.
+  7. **Puntos de Venta (`/sistema/puntos-venta`):** cajas fiscales Hasar 2G y electrónicas ARCA.
+  8. **Proveedores / Fabricantes (`/proveedores`):** padrón de fábricas y prefijos de 3 dígitos (`legajo`) para códigos CODE128.
 
 ---
 

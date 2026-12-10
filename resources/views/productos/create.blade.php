@@ -94,19 +94,93 @@
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                    <div class="sm:col-span-9">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                            Seleccionar Proveedor <span class="text-rose-500">*</span>
-                        </label>
-                        <select x-model="proveedorId" 
-                                class="w-full text-xs py-2 px-3 rounded-xl border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-bold focus:ring-blue-500 focus:border-blue-500 shadow-2xs">
-                            <option value="">-- Seleccione un proveedor para comenzar --</option>
-                            <template x-for="(prov, id) in proveedoresMap" :key="id">
-                                <option :value="id" :selected="proveedorId == id" 
-                                        x-text="'[' + prov.legajo + '] ' + prov.nombre">
-                                </option>
-                            </template>
-                        </select>
+                    <div class="sm:col-span-9 relative" @click.outside="cerrarDropdownProveedor()">
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="input_buscar_proveedor" class="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                                Seleccionar Proveedor <span class="text-rose-500">*</span>
+                            </label>
+                            <span class="text-[10px] text-slate-400 dark:text-slate-400">
+                                Busque por letra/nombre o código (↑↓ y Enter)
+                            </span>
+                        </div>
+
+                        <div class="relative flex items-center">
+                            <span class="absolute left-3 text-slate-400 pointer-events-none">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                </svg>
+                            </span>
+                            <input type="text"
+                                   id="input_buscar_proveedor"
+                                   x-ref="inputBuscarProv"
+                                   x-model="provQuery"
+                                   autocomplete="off"
+                                   @focus="provDropdownAbierto = true; provIdxActivo = 0; $event.target.select()"
+                                   @input="provDropdownAbierto = true; provIdxActivo = 0"
+                                   @keydown.arrow-down.prevent="moverSeleccionProveedor(1)"
+                                   @keydown.arrow-up.prevent="moverSeleccionProveedor(-1)"
+                                   @keydown.enter.prevent="confirmarProveedorActivo()"
+                                   @keydown.escape.prevent="cerrarDropdownProveedor()"
+                                   placeholder="Escriba el nombre o código del proveedor..."
+                                   class="w-full text-xs py-2 pl-9 pr-24 rounded-xl border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-bold focus:ring-blue-500 focus:border-blue-500 shadow-2xs">
+
+                            <div class="absolute right-2 flex items-center gap-1.5">
+                                <span x-show="proveedorId" x-cloak
+                                      class="font-mono text-[10px] font-black px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700"
+                                      x-text="'[' + legajoProveedor + ']'"></span>
+                                <button type="button"
+                                        x-show="proveedorId || provQuery" x-cloak
+                                        @click="limpiarProveedor()"
+                                        title="Limpiar selección"
+                                        class="p-1 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+                                    </svg>
+                                </button>
+                                <button type="button"
+                                        @click="provDropdownAbierto = !provDropdownAbierto; if (provDropdownAbierto) $refs.inputBuscarProv.focus()"
+                                        title="Desplegar lista de proveedores"
+                                        class="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors">
+                                    <svg class="w-4 h-4 transition-transform" :class="{ 'rotate-180': provDropdownAbierto }" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        {{-- Lista desplegable filtrada por letra/nombre primero --}}
+                        <div x-show="provDropdownAbierto" x-cloak
+                             class="absolute z-40 mt-1.5 w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl overflow-hidden">
+                            <div class="px-3 py-1.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                <span x-text="proveedoresFiltrados.length + ' proveedor(es) encontrado(s)'"></span>
+                                <span>Ordenado por nombre A–Z</span>
+                            </div>
+                            <ul class="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                                <template x-for="(prov, idx) in proveedoresFiltrados" :key="prov.id">
+                                    <li>
+                                        <button type="button"
+                                                @mousedown.prevent="seleccionarProveedor(prov.id)"
+                                                @mouseenter="provIdxActivo = idx"
+                                                class="w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors"
+                                                :class="{
+                                                    'bg-blue-50 dark:bg-blue-900/50 text-blue-900 dark:text-blue-100': provIdxActivo === idx,
+                                                    'bg-emerald-50/70 dark:bg-emerald-950/40': String(proveedorId) === String(prov.id) && provIdxActivo !== idx,
+                                                    'text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800': provIdxActivo !== idx && String(proveedorId) !== String(prov.id)
+                                                }">
+                                            <span class="font-bold truncate flex items-center gap-1.5">
+                                                <span x-show="String(proveedorId) === String(prov.id)" class="text-emerald-600 dark:text-emerald-400">✓</span>
+                                                <span x-text="prov.nombre"></span>
+                                            </span>
+                                            <span class="font-mono text-[10px] font-black px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0"
+                                                  x-text="'[' + prov.legajo + ']'"></span>
+                                        </button>
+                                    </li>
+                                </template>
+                                <li x-show="proveedoresFiltrados.length === 0" class="px-3 py-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                                    No se encontraron proveedores que coincidan con "<span class="font-bold" x-text="provQuery"></span>".
+                                </li>
+                            </ul>
+                        </div>
                     </div>
 
                     <div class="sm:col-span-3">
@@ -797,6 +871,9 @@
                 // Estado General
                 proveedorId: '{{ $ultimoProvId }}',
                 proveedoresMap: @json($proveedoresMap),
+                provQuery: '',
+                provDropdownAbierto: false,
+                provIdxActivo: 0,
                 sucursalId: {{ $sucursalActivaId ?? 1 }},
 
                 // Búsqueda de Prenda Base del Proveedor
@@ -837,11 +914,103 @@
                 errorProv: '',
 
                 init() {
+                    if (this.proveedorId && this.proveedoresMap[this.proveedorId]) {
+                        this.provQuery = this.proveedoresMap[this.proveedorId].nombre || '';
+                    }
                     // Solo limpiamos resultados de búsqueda previa cuando se cambia el proveedor
-                    this.$watch('proveedorId', () => { 
+                    this.$watch('proveedorId', (val) => { 
                         this.busquedaQuery = ''; 
-                        this.productosEncontrados = []; 
+                        this.productosEncontrados = [];
+                        if (val && this.proveedoresMap[val]) {
+                            this.provQuery = this.proveedoresMap[val].nombre || '';
+                        } else if (!val) {
+                            this.provQuery = '';
+                        }
                     });
+                },
+
+                normalizarBusqueda(str) {
+                    return String(str || '')
+                        .normalize('NFD')
+                        .replace(/[\u0300-\u036f]/g, '')
+                        .toLowerCase()
+                        .trim();
+                },
+
+                get proveedoresFiltrados() {
+                    const lista = Object.entries(this.proveedoresMap || {}).map(([id, prov]) => ({
+                        id: String(id),
+                        nombre: prov.nombre || '',
+                        legajo: prov.legajo || '000'
+                    }));
+
+                    const q = this.normalizarBusqueda(this.provQuery);
+                    const seleccionado = this.proveedorId && this.proveedoresMap[this.proveedorId]
+                        ? this.normalizarBusqueda(this.proveedoresMap[this.proveedorId].nombre)
+                        : '';
+
+                    if (!q || (this.provDropdownAbierto && seleccionado && q === seleccionado)) {
+                        return lista.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+                    }
+
+                    const rank = (item) => {
+                        const nom = this.normalizarBusqueda(item.nombre);
+                        const leg = String(item.legajo || '').toLowerCase();
+                        const legSinCeros = leg.replace(/^0+/, '');
+                        if (nom.startsWith(q)) return 0;
+                        if (nom.split(/\s+/).some(w => w.startsWith(q))) return 1;
+                        if (nom.includes(q)) return 2;
+                        if (leg.startsWith(q) || (legSinCeros && legSinCeros.startsWith(q))) return 3;
+                        if (leg.includes(q)) return 4;
+                        return 99;
+                    };
+
+                    return lista
+                        .map(item => ({ item, r: rank(item) }))
+                        .filter(x => x.r < 99)
+                        .sort((a, b) => a.r - b.r || a.item.nombre.localeCompare(b.item.nombre, 'es', { sensitivity: 'base' }))
+                        .map(x => x.item);
+                },
+
+                seleccionarProveedor(id) {
+                    this.proveedorId = String(id);
+                    const prov = this.proveedoresMap[this.proveedorId];
+                    this.provQuery = prov ? (prov.nombre || '') : '';
+                    this.provDropdownAbierto = false;
+                    this.provIdxActivo = 0;
+                },
+
+                limpiarProveedor() {
+                    this.proveedorId = '';
+                    this.provQuery = '';
+                    this.provIdxActivo = 0;
+                    this.provDropdownAbierto = true;
+                    this.$nextTick(() => {
+                        if (this.$refs.inputBuscarProv) this.$refs.inputBuscarProv.focus();
+                    });
+                },
+
+                cerrarDropdownProveedor() {
+                    this.provDropdownAbierto = false;
+                    if (this.proveedorId && this.proveedoresMap[this.proveedorId]) {
+                        this.provQuery = this.proveedoresMap[this.proveedorId].nombre || '';
+                    } else {
+                        this.provQuery = '';
+                    }
+                },
+
+                moverSeleccionProveedor(delta) {
+                    const lista = this.proveedoresFiltrados;
+                    if (!lista.length) return;
+                    if (!this.provDropdownAbierto) this.provDropdownAbierto = true;
+                    this.provIdxActivo = (this.provIdxActivo + delta + lista.length) % lista.length;
+                },
+
+                confirmarProveedorActivo() {
+                    const lista = this.proveedoresFiltrados;
+                    if (!lista.length) return;
+                    const idx = Math.min(Math.max(this.provIdxActivo, 0), lista.length - 1);
+                    this.seleccionarProveedor(lista[idx].id);
                 },
 
                 // Métodos de Normalización para Código CODE128
@@ -1138,11 +1307,11 @@
                         this.guardandoProv = false;
                         if (res.success && res.proveedor) {
                             const p = res.proveedor;
-                            this.proveedoresMap[p.id] = {
+                            this.proveedoresMap[String(p.id)] = {
                                 nombre: p.nombre,
                                 legajo: p.legajo_formateado || String(p.legajo).padStart(3, '0')
                             };
-                            this.proveedorId = p.id;
+                            this.seleccionarProveedor(p.id);
                             this.modalProveedorAbierto = false;
                             this.nuevoProv = { nombre: '', legajo: '', cuit: '', tel1: '', direccion: '' };
                         }

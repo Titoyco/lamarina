@@ -444,9 +444,7 @@ fuerza a `null` y el filtro de `clientes.index` ya sabe leer.
    (`presentaciones.numero + cuotas.num_cuota`).
 2. **Autorización**: sólo `auth`; no hay permisos/roles verificados en backend (incluido el cierre de lote, que la
    vista condiciona por permiso pero el servidor no valida).
-3. **Código huérfano**: `EstadoBancoController` sin rutas (con `redirect()->route('estados-banco.index')` inexistente),
-   `DevolucionBancaria` vacío, `resources/views/sistema/presentaciones/cambiar.blade.php` vacío, botón EXPORTAR EXCEL
-   decorativo, `SucursalController` con stubs de resource y closure `/login` muerto en `web.php`.
+3. **Código huérfano residual:** `DevolucionBancaria` vacío, `resources/views/sistema/presentaciones/cambiar.blade.php` vacío, botón EXPORTAR EXCEL decorativo, `SucursalController` con stubs de resource y closure `/login` muerto en `web.php`. *(Nota: `EstadoBancoController` fue reactivado y completado junto a `CondicionIvaController` en §17.6).*
 
 **Sin implementar (y sin andamiaje):** generación de lote bancario P10→P0, tope por presentación, ranking de cuotas
 por décadas, procesamiento de rendiciones y reversas ACE/R10/R02, imputación estricta de cobranza a intereses antes que capital, suspensión preventiva automática y `routes/api.php`.
@@ -964,3 +962,18 @@ Implementado de forma homogénea en todos los controladores de listado del siste
 - **`ProductoController@imprimirEtiqueta` (`GET /productos/{producto}/etiqueta`):** acepta el parámetro opcional `?precio=` para prevalecer el precio de venta recién editado en un remito antes de guardarlo (además de `cantidad`, `sucursal_id`, `es_alta`, `motivo`).
 - **`resources/views/proveedores/remitos/create.blade.php` (`/remitos/nuevo`):** integra `print-monitor-client.js` con impresión por renglón (`🏷️ (N)` directo a Zebra o en `window.openAppModal` en modo Windows/fallback), control de ya impresas (`✓ (N)`) y diferencias al subir cantidades (`🏷️ +dif`), impresión en lote completo (`🏷️ Imprimir Etiquetas (X)`) o solo pendientes (`🏷️ Pendientes (Y)`), y campo `Cantidad a Ingresar` + checkbox persistente (`localStorage`) en **Alta Rápida de Artículo** para disparar las etiquetas al instante de crear la prenda.
 - **`resources/views/proveedores/remitos/show.blade.php` (`/remitos/{remito}`):** agrega botón de lote completo en cabecera (`🏷️ Imprimir Etiquetas (X)`), botones por renglón (`🏷️ (N)` + vista previa en modal) e impresión por renglón en el modal de entrega complementaria (corrigiendo también el filtro `proveedor_id` en el buscador de dicho modal).
+
+### 17.6 Hub Unificado de Tablas Auxiliares (ABM en `/sistema`) y Selector de Proveedores por Letra
+| Método | URI | Name | Controlador@Método | Middleware | Descripción |
+|---|---|---|---|---|---|
+| GET | `/sistema/estados-banco` | `sistema.estados-banco.index` | `EstadoBancoController@index` | `auth` | Listado, búsqueda y formulario ABM de códigos bancarios (`estados_banco`) |
+| POST | `/sistema/estados-banco` | `sistema.estados-banco.store` | `EstadoBancoController@store` | `auth` | Alta de código bancario (normalizado a mayúsculas, único) |
+| PUT | `/sistema/estados-banco/{estadoBanco}` | `sistema.estados-banco.update` | `EstadoBancoController@update` | `auth` | Modificación de código/descripción bancaria |
+| DELETE | `/sistema/estados-banco/{estadoBanco}` | `sistema.estados-banco.destroy` | `EstadoBancoController@destroy` | `auth` | Baja de código bancario |
+| GET | `/sistema/condiciones-iva` | `sistema.condiciones-iva.index` | `CondicionIvaController@index` | `auth` | Listado, búsqueda y formulario ABM de condiciones fiscales (`condiciones_iva`) |
+| POST | `/sistema/condiciones-iva` | `sistema.condiciones-iva.store` | `CondicionIvaController@store` | `auth` | Alta de condición de IVA (única) |
+| PUT | `/sistema/condiciones-iva/{condicionIva}` | `sistema.condiciones-iva.update` | `CondicionIvaController@update` | `auth` | Modificación de condición de IVA |
+| DELETE | `/sistema/condiciones-iva/{condicionIva}` | `sistema.condiciones-iva.destroy` | `CondicionIvaController@destroy` | `auth` | Baja de condición de IVA (bloqueada si tiene proveedores asociados) |
+
+- **Reorganización de `resources/views/sistema/index.blade.php`:** agrupa en el bloque superior **Tablas Auxiliares y Catálogos del Sistema (ABM)** el acceso directo a Categorías y Subcategorías (`/categorias`), Medios de Pago (`/sistema/medios-pago`), Estados Bancarios (`/sistema/estados-banco`), Condiciones de IVA (`/sistema/condiciones-iva`), Localidades/Provincias (`/sistema/ubicaciones`), Sucursales (`/sistema/sucursales`), Puntos de Venta (`/sistema/puntos-venta`) y Proveedores (`/proveedores`), manteniendo debajo el bloque **Operación, Seguridad, Impresión y Bancos**.
+- **Buscador Rápido de Proveedores por Letra/Nombre (`productos/create.blade.php`, `productos/form.blade.php`, `proveedores/remitos/create.blade.php`):** reemplaza el `<select>` nativo `[legajo] nombre` por un combobox reactivo en Alpine.js que ordena alfabéticamente por nombre, prioriza coincidencias por letra inicial/palabra del nombre (insensible a acentos) y también busca por código/legajo, muestra el nombre primero y el badge `[legajo]` a la derecha, soporta `↑`/`↓`/`Enter`/`Esc` y se sincroniza automáticamente con el alta rápida `+ Nuevo Proveedor`. Además, los filtros desplegables de `productos/index.blade.php` y `proveedores/remitos/index.blade.php` ahora muestran `Nombre [legajo]` para búsqueda inmediata por teclado.

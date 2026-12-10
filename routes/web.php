@@ -164,6 +164,18 @@ Route::middleware('auth')->group(function () {
         Route::post('/puntos-venta/{puntoVenta}/probar-arca', [PuntoVentaController::class, 'probarHomologacion'])->name('sistema.puntos-venta.probar-arca');
         Route::get('/puntos-venta/{puntoVenta}/descargar-config', [PuntoVentaController::class, 'descargarConfig'])->name('sistema.puntos-venta.descargar-config');
         Route::resource('puntos-venta', PuntoVentaController::class)->parameters(['puntos-venta' => 'puntoVenta'])->names('sistema.puntos-venta');
+
+        // Estados Bancarios (Códigos de retorno / rechazo BTF y Banco del Chubut)
+        Route::get('/estados-banco', [\App\Http\Controllers\EstadoBancoController::class, 'index'])->name('sistema.estados-banco.index');
+        Route::post('/estados-banco', [\App\Http\Controllers\EstadoBancoController::class, 'store'])->name('sistema.estados-banco.store');
+        Route::put('/estados-banco/{estadoBanco}', [\App\Http\Controllers\EstadoBancoController::class, 'update'])->name('sistema.estados-banco.update');
+        Route::delete('/estados-banco/{estadoBanco}', [\App\Http\Controllers\EstadoBancoController::class, 'destroy'])->name('sistema.estados-banco.destroy');
+
+        // Condiciones de IVA (AFIP / ARCA)
+        Route::get('/condiciones-iva', [\App\Http\Controllers\CondicionIvaController::class, 'index'])->name('sistema.condiciones-iva.index');
+        Route::post('/condiciones-iva', [\App\Http\Controllers\CondicionIvaController::class, 'store'])->name('sistema.condiciones-iva.store');
+        Route::put('/condiciones-iva/{condicionIva}', [\App\Http\Controllers\CondicionIvaController::class, 'update'])->name('sistema.condiciones-iva.update');
+        Route::delete('/condiciones-iva/{condicionIva}', [\App\Http\Controllers\CondicionIvaController::class, 'destroy'])->name('sistema.condiciones-iva.destroy');
     });
 
     // --- PERFIL DE USUARIO ---
