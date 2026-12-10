@@ -549,7 +549,7 @@ func ejecutarCierreZ(ip string) (string, string, error) {
 	t0 := time.Now()
 	destino := fmt.Sprintf("IP %s (Hasar 2G)", ip)
 	xmlZ := `<CerrarJornadaFiscal>
-	<TipoCierre>CierreZ</TipoCierre>
+	<Reporte>ReporteZ</Reporte>
 </CerrarJornadaFiscal>`
 
 	resp, err := ejecutarPasoFiscal(ip, "Hasar: Cierre Diario Z", xmlZ)
@@ -557,11 +557,13 @@ func ejecutarCierreZ(ip string) (string, string, error) {
 		return "", "", err
 	}
 
-	reZ := regexp.MustCompile(`<NumeroZ>(.*?)</NumeroZ>`)
-	match := reZ.FindStringSubmatch(resp)
 	nroZ := ""
-	if len(match) > 1 {
-		nroZ = strings.TrimSpace(match[1])
+	for _, pat := range []string{`<NumeroZ>(.*?)</NumeroZ>`, `<NumeroInformeDiario>(.*?)</NumeroInformeDiario>`, `<NumeroCierreZ>(.*?)</NumeroCierreZ>`, `<Numero>(.*?)</Numero>`} {
+		reZ := regexp.MustCompile(pat)
+		if match := reZ.FindStringSubmatch(resp); len(match) > 1 && strings.TrimSpace(match[1]) != "" {
+			nroZ = strings.TrimSpace(match[1])
+			break
+		}
 	}
 	registrarLog("fiscal", "ok", fmt.Sprintf("CIERRE Z #%s", nroZ), destino, "Cierre Z emitido correctamente", resp, time.Since(t0).Milliseconds())
 	return resp, nroZ, nil

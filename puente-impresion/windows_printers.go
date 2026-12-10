@@ -495,16 +495,28 @@ func abrirPropiedadesWindows(nombreImpresora string, preferencias bool) error {
 }
 
 func buscarNavegadorHeadless() string {
+	// En un ejecutable 32-bit (GOARCH=386) corriendo en Windows 64-bit (WOW64),
+	// ProgramFiles apunta a "Program Files (x86)", mientras que ProgramW6432 apunta a "Program Files" (64-bit).
+	pf64 := os.Getenv("ProgramW6432")
+	if pf64 == "" {
+		pf64 = `C:\Program Files`
+	}
 	pf86 := os.Getenv("ProgramFiles(x86)")
 	pf := os.Getenv("ProgramFiles")
 	localApp := os.Getenv("LocalAppData")
 	candidatos := []string{
+		filepath.Join(pf64, "Microsoft", "Edge", "Application", "msedge.exe"),
 		filepath.Join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
 		filepath.Join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
 		filepath.Join(localApp, "Microsoft", "Edge", "Application", "msedge.exe"),
-		filepath.Join(pf, "Google", "Chrome", "Application", "chrome.exe"),
+		filepath.Join(pf64, "Google", "Chrome", "Application", "chrome.exe"),
 		filepath.Join(pf86, "Google", "Chrome", "Application", "chrome.exe"),
+		filepath.Join(pf, "Google", "Chrome", "Application", "chrome.exe"),
 		filepath.Join(localApp, "Google", "Chrome", "Application", "chrome.exe"),
+		filepath.Join(pf64, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+		filepath.Join(pf86, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+		filepath.Join(pf, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+		filepath.Join(localApp, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
 	}
 	for _, c := range candidatos {
 		if c != "" {

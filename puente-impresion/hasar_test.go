@@ -130,3 +130,26 @@ func TestEjecutarFacturacionXMLNotaCreditoYBonificado100(t *testing.T) {
 		t.Fatalf("CargarDocumentoAsociado (%d) must come BEFORE AbrirDocumento (%d)", idxAsoc, idxAbrir)
 	}
 }
+
+func TestEjecutarCierreZXML(t *testing.T) {
+	var sentXML string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sentXML = string(b)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("<CerrarJornadaFiscal><NumeroZ>0412</NumeroZ></CerrarJornadaFiscal>"))
+	}))
+	defer srv.Close()
+
+	host := strings.TrimPrefix(srv.URL, "http://")
+	_, nroZ, err := ejecutarCierreZ(host)
+	if err != nil {
+		t.Fatalf("ejecutarCierreZ error: %v", err)
+	}
+	if !strings.Contains(sentXML, "<Reporte>ReporteZ</Reporte>") {
+		t.Fatalf("Expected <Reporte>ReporteZ</Reporte>, got: %s", sentXML)
+	}
+	if nroZ != "0412" {
+		t.Fatalf("nroZ = %q, want 0412", nroZ)
+	}
+}
