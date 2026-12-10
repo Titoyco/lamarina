@@ -147,6 +147,8 @@ class ExportChubutSyncCommand extends Command
             $presOrigenMap[trim((string) $pr['TERMINAL']) . '_' . (int) $pr['ID_VENTA']] = (int) $pr['pres_origen'];
         }
 
+        $presActual = (int) ($meta['presentacion_actual'] ?? 107);
+
         $sqlVentas = "
             SELECT v.DNI, v.ID_VENTA, v.TERMINAL, v.IMPORTE, v.VALOR_CUOTA, v.CANTIDAD_CUOTAS, v.AUTORIZADO, v.FECHA_COMPRA, v.FECHA_BAJA
             FROM ventas v
@@ -157,15 +159,20 @@ class ExportChubutSyncCommand extends Command
                OR EXISTS (
                    SELECT 1 FROM cuotas q
                    WHERE q.ID_VENTA = v.ID_VENTA AND q.TERMINAL = v.TERMINAL
-                     AND (q.A_PAGAR > 0 OR q.FECHA_COBRO >= '2026-10-01')
+                     AND (
+                         q.A_PAGAR > 0
+                         OR q.FECHA_COBRO >= '2026-10-01'
+                         OR (q.FECHA_COBRO IS NULL AND q.PRESENTACION >= :presActual AND (q.VALOR_CUOTA + q.INTERESES - q.ENTREGO) > 0.01)
+                     )
                )
             ORDER BY v.TERMINAL ASC, v.ID_VENTA ASC
         ";
         $stV = $pdo->prepare($sqlVentas);
-        $stV->execute([':cdesde' => $creditosDesde]);
+        $stV->execute([':cdesde' => $creditosDesde, ':presActual' => $presActual]);
 
         $creditos = [];
         $ventaKeysEnScope = [];
+        $ventaCanceladaMap = [];
         while ($v = $stV->fetch()) {
             $term = strtoupper(trim((string) ($v['TERMINAL'] ?: 'T')));
             $idV = (int) $v['ID_VENTA'];
@@ -178,6 +185,7 @@ class ExportChubutSyncCommand extends Command
             $fBaja = !empty($v['FECHA_BAJA']) && !str_starts_with((string) $v['FECHA_BAJA'], '0000')
                 ? substr((string) $v['FECHA_BAJA'], 0, 10)
                 : null;
+            $ventaCanceladaMap[$key] = ($fBaja !== null);
 
             $presOrig = $presOrigenMap[$key] ?? ($meta['presentacion_actual'] - 1);
             if ($presOrig < 1) {
@@ -201,32 +209,56 @@ class ExportChubutSyncCommand extends Command
         $this->line("  Créditos en alcance: " . count($creditos));
 
         // 7. Cuotas de los créditos en alcance
+        //    NOTA CRÍTICA: En la BD legacy de Chubut, `cuotas.A_PAGAR` solo se completa al cerrar cada lote
+        //    (PRESENTACION < presentacion_actual). Todas las cuotas impagas del lote vigente y futuros
+        //    (PRESENTACION >= presentacion_actual, FECHA_COBRO IS NULL, venta sin FECHA_BAJA) figuran con
+        //    A_PAGAR = 0.00 aunque todavía deben `VALOR_CUOTA + INTERESES - ENTREGO`.
         $cuotas = [];
+        $cuotasFuturasRecuperadas = 0;
         $stQ = $pdo->query("SELECT TERMINAL, ID_VENTA, CUOTA, VALOR_CUOTA, INTERESES, ENTREGO, A_PAGAR, PRESENTACION, FECHA_COBRO, MEDIO_PAGO, BANCO_ENVIO FROM cuotas ORDER BY TERMINAL ASC, ID_VENTA ASC, CUOTA ASC");
         while ($q = $stQ->fetch()) {
             $term = strtoupper(trim((string) ($q['TERMINAL'] ?: 'T')));
             $idV = (int) $q['ID_VENTA'];
-            if (!isset($ventaKeysEnScope[$term . '_' . $idV])) {
+            $vKey = $term . '_' . $idV;
+            if (!isset($ventaKeysEnScope[$vKey])) {
                 continue;
             }
             $fCobro = !empty($q['FECHA_COBRO']) && !str_starts_with((string) $q['FECHA_COBRO'], '0000')
                 ? substr((string) $q['FECHA_COBRO'], 0, 10)
                 : null;
+
+            $valBase = round((float) $q['VALOR_CUOTA'], 2);
+            $intereses = round((float) $q['INTERESES'], 2);
+            $entrego = round((float) $q['ENTREGO'], 2);
+            $aPagar = round((float) $q['A_PAGAR'], 2);
+            $presCuota = (int) ($q['PRESENTACION'] ?? 0);
+
+            if ($aPagar > 0.0) {
+                $saldoActual = $aPagar;
+            } elseif ($fCobro === null && $presCuota >= $presActual && empty($ventaCanceladaMap[$vKey])) {
+                $saldoActual = max(0.0, round($valBase + $intereses - $entrego, 2));
+                if ($saldoActual > 0.0) {
+                    $cuotasFuturasRecuperadas++;
+                }
+            } else {
+                $saldoActual = 0.0;
+            }
+
             // Tupla: [term, id_venta, num_cuota, valor_base, intereses, entrego, saldo_actual, fecha_cobro, medio_pago, banco_envio]
             $cuotas[] = [
                 $term,
                 $idV,
                 (int) $q['CUOTA'],
-                round((float) $q['VALOR_CUOTA'], 2),
-                round((float) $q['INTERESES'], 2),
-                round((float) $q['ENTREGO'], 2),
-                round((float) $q['A_PAGAR'], 2),
+                $valBase,
+                $intereses,
+                $entrego,
+                $saldoActual,
                 $fCobro,
                 trim((string) ($q['MEDIO_PAGO'] ?? '')) ?: null,
                 trim((string) ($q['BANCO_ENVIO'] ?? '')) ?: null,
             ];
         }
-        $this->line("  Cuotas en alcance: " . count($cuotas));
+        $this->line("  Cuotas en alcance: " . count($cuotas) . " (incluye {$cuotasFuturasRecuperadas} cuotas vigentes/futuras con saldo calculado desde VALOR_CUOTA+INTERESES-ENTREGO)");
 
         // 8. Recibos desde $recibosDesde
         $stR = $pdo->prepare("SELECT ID_RECIBO, DNI_RECIBO, ID_VENTA_REC, TERMINAL_REC, CUOTA_REC, VALOR_COBRADO, TIPO_COBRO, FECHA_REC FROM recibos WHERE FECHA_REC >= :rdesde ORDER BY ID_RECIBO ASC, subID ASC");
