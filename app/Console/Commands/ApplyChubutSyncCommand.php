@@ -206,16 +206,22 @@ class ApplyChubutSyncCommand extends Command
 
     protected function syncPresentaciones(array $meta): array
     {
-        $presActual = (int) ($meta['presentacion_actual'] ?? 107);
+        // IMPORTANTE: En la BD legacy de Chubut (`lamarina.variables.PRESENTACION`), el número guardado
+        // (ej. 107) representa el PRÓXIMO lote a presentar (Enero 2027 — Cuota 1 de las compras hechas hoy).
+        // En Laravel, en cambio, la presentación activa (`fecha_fin IS NULL`) representa el lote de ESTE MES
+        // (ej. 106 = Diciembre 2026, sin mora, y las ventas nuevas de hoy llevan id_presentacion=106 para que
+        // su Cuota 1 caiga en 106+1=107 = 1° Mes Próximo). Por eso el lote activo en Laravel es PRESENTACION - 1.
+        $presLegacyNext = (int) ($meta['presentacion_actual'] ?? 107);
+        $presActual = max(1, $presLegacyNext - 1);
         $fechaPres = (string) ($meta['fecha_pres'] ?? date('Y-m-d'));
         $interes = (float) ($meta['interes'] ?? 0.06);
         $interesMora = (float) ($meta['interes_mora'] ?? 0.06);
         $now = now();
 
-        // Cerrar presentaciones abiertas anteriores de Chubut (id_provincia = 1)
+        // Asegurar que NINGUNA otra presentación de Chubut (ni anteriores ni futuras como #107) quede abierta
         DB::table('presentaciones')
             ->where('id_provincia', 1)
-            ->where('numero', '<', $presActual)
+            ->where('numero', '!=', $presActual)
             ->whereNull('fecha_fin')
             ->update([
                 'fecha_fin'  => $fechaPres,
@@ -256,7 +262,7 @@ class ApplyChubutSyncCommand extends Command
             }
         }
 
-        $this->info("[Presentaciones Chubut] Activa: #{$presActual} (desde {$fechaPres}), {$creadas} nuevas creadas.");
+        $this->info("[Presentaciones Chubut] Activa en Laravel: #{$presActual} (Este Mes; próximo lote a generar: #{$presLegacyNext}, desde {$fechaPres}), {$creadas} nuevas creadas.");
         return $existentes;
     }
 
