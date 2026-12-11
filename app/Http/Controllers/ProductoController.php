@@ -1402,16 +1402,17 @@ class ProductoController extends Controller
         $motivo = $request->input('motivo', $esAlta ? 'Ingreso de mercadería' : 'Reposición de etiqueta');
 
         // Determinar precio de venta: prioridad a precio explícito (ej. editado en remito antes de guardar),
-        // luego precio de sucursal específica y finalmente precio_venta general del catálogo.
-        $precioVenta = (float)$producto->precio_venta;
-        if ($sucursalId) {
+        // luego precio_venta vigente del catálogo (mismo que POS, listado y edición) y solo como respaldo
+        // el precio de sucursal si el catálogo estuviera en 0.
+        $precioVenta = (float) $producto->precio_venta;
+        if ($precioVenta <= 0 && $sucursalId) {
             $stockSuc = $producto->stocks()->where('sucursal_id', $sucursalId)->first();
-            if ($stockSuc && $stockSuc->precio_venta !== null && (float)$stockSuc->precio_venta > 0) {
-                $precioVenta = (float)$stockSuc->precio_venta;
+            if ($stockSuc && $stockSuc->precio_venta !== null && (float) $stockSuc->precio_venta > 0) {
+                $precioVenta = (float) $stockSuc->precio_venta;
             }
         }
-        if ($request->filled('precio') && is_numeric($request->input('precio')) && (float)$request->input('precio') > 0) {
-            $precioVenta = (float)$request->input('precio');
+        if ($request->filled('precio') && is_numeric($request->input('precio')) && (float) $request->input('precio') > 0) {
+            $precioVenta = (float) $request->input('precio');
         }
 
         // Código a codificar (código de barra o código de producto)
@@ -1494,9 +1495,10 @@ class ProductoController extends Controller
                 }
             }
 
-            $precioVenta = isset($it['precio_venta']) && (float)$it['precio_venta'] > 0 
-                ? (float)$it['precio_venta'] 
-                : (float)($producto->stocks->first()?->precio_venta ?? $producto->precio_venta ?? 0);
+            $precioCatalogo = (float) ($producto->precio_venta ?? 0);
+            $precioVenta = isset($it['precio_venta']) && (float) $it['precio_venta'] > 0
+                ? (float) $it['precio_venta']
+                : ($precioCatalogo > 0 ? $precioCatalogo : (float) ($producto->stocks->first()?->precio_venta ?? 0));
 
             $etiquetasAImprimir[] = [
                 'producto' => $producto,

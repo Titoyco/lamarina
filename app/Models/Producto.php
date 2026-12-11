@@ -14,6 +14,17 @@ class Producto extends Model
 
     protected $table = 'productos';
 
+    protected static function booted(): void
+    {
+        static::saved(function (Producto $producto) {
+            if ($producto->wasChanged('precio_venta') && (float) $producto->precio_venta > 0) {
+                DB::table('productos_stock')
+                    ->where('producto_id', $producto->id)
+                    ->update(['precio_venta' => $producto->precio_venta]);
+            }
+        });
+    }
+
     protected $fillable = [
         'codigo',
         'codigo_barra',

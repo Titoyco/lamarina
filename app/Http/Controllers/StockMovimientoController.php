@@ -427,7 +427,7 @@ class StockMovimientoController extends Controller
 
                         $stockDestinoAnt = (float)$stockDestinoReg->stock;
                         $stockDestinoReg->stock = $stockDestinoAnt + $cantidad;
-                        if (empty($stockDestinoReg->precio_venta) && !empty($productoDestino->precio_venta)) {
+                        if (!empty($productoDestino->precio_venta) && (float)$productoDestino->precio_venta > 0) {
                             $stockDestinoReg->precio_venta = $productoDestino->precio_venta;
                         }
                         $stockDestinoReg->save();
@@ -443,7 +443,7 @@ class StockMovimientoController extends Controller
                             'stock_anterior' => $stockDestinoAnt,
                             'stock_nuevo' => $stockDestinoAnt + $cantidad,
                             'precio_costo' => $productoDestino->precio_costo ?? 0,
-                            'precio_venta' => $stockDestinoReg->precio_venta ?? $productoDestino->precio_venta ?? 0,
+                            'precio_venta' => (float)($productoDestino->precio_venta > 0 ? $productoDestino->precio_venta : ($stockDestinoReg->precio_venta ?? 0)),
                             'comprobante' => $comprobante,
                             'motivo' => "Recepción desde {$sucursalOrigen->nombre} por rectificación de {$productoOriginal->codigo} a T: {$talleNuevo}, C: {$colorNuevo}",
                             'usuario_id' => $usuarioId,
@@ -457,7 +457,7 @@ class StockMovimientoController extends Controller
                             'descripcion' => $productoDestino->descripcion,
                             'talle' => $productoDestino->talle,
                             'color' => $productoDestino->color,
-                            'precio_venta' => (float)($stockDestinoReg->precio_venta ?? $productoDestino->precio_venta ?? 0),
+                            'precio_venta' => (float)($productoDestino->precio_venta > 0 ? $productoDestino->precio_venta : ($stockDestinoReg->precio_venta ?? 0)),
                             'cantidad' => (int)$cantidad,
                             'es_nuevo' => $esNuevo,
                             'producto_original_id' => $productoOriginal->id,
