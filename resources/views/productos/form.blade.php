@@ -46,144 +46,149 @@
                     ];
                 })->values();
             @endphp
+            <script>
+                function productoFormIdentificacion() {
+                    return {
+                        codigo: @json((string) old('codigo', $producto->codigo ?? '')),
+                        codigoBarra: @json((string) old('codigo_barra', $producto->codigo_barra ?? '')),
+                        codigoProveedor: @json((string) old('codigo_proveedor', $producto->codigo_proveedor ?? '')),
+                        talle: @json((string) old('talle', $producto->talle ?? '')),
+                        color: @json((string) old('color', $producto->color ?? '')),
+                        proveedorId: @json((string) old('proveedor_id', $producto->proveedor_id ?? '')),
+                        proveedoresMap: @json($proveedores->pluck('legajo', 'id')),
+                        proveedoresLista: @json($proveedoresCombo),
+                        provQuery: '',
+                        provDropdownAbierto: false,
+                        provIdxActivo: 0,
+
+                        init() {
+                            const actual = this.proveedoresLista.find(p => String(p.id) === String(this.proveedorId));
+                            if (actual) this.provQuery = actual.nombre;
+                        },
+
+                        normalizarBusqueda(str) {
+                            return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+                        },
+
+                        get proveedorActualLegajo() {
+                            const actual = this.proveedoresLista.find(p => String(p.id) === String(this.proveedorId));
+                            return actual ? actual.legajo : '';
+                        },
+
+                        get proveedoresFiltrados() {
+                            const q = this.normalizarBusqueda(this.provQuery);
+                            const actual = this.proveedoresLista.find(p => String(p.id) === String(this.proveedorId));
+                            const selNorm = actual ? this.normalizarBusqueda(actual.nombre) : '';
+                            if (!q || (this.provDropdownAbierto && selNorm && q === selNorm)) {
+                                return [...this.proveedoresLista].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+                            }
+                            const rank = (item) => {
+                                const nom = this.normalizarBusqueda(item.nombre);
+                                const leg = String(item.legajo || '').toLowerCase();
+                                const legSinCeros = leg.replace(/^0+/, '');
+                                if (nom.startsWith(q)) return 0;
+                                if (nom.split(/\s+/).some(w => w.startsWith(q))) return 1;
+                                if (nom.includes(q)) return 2;
+                                if (leg.startsWith(q) || (legSinCeros && legSinCeros.startsWith(q))) return 3;
+                                if (leg.includes(q)) return 4;
+                                return 99;
+                            };
+                            return this.proveedoresLista
+                                .map(item => ({ item, r: rank(item) }))
+                                .filter(x => x.r < 99)
+                                .sort((a, b) => a.r - b.r || a.item.nombre.localeCompare(b.item.nombre, 'es', { sensitivity: 'base' }))
+                                .map(x => x.item);
+                        },
+
+                        seleccionarProveedor(id) {
+                            this.proveedorId = String(id);
+                            const actual = this.proveedoresLista.find(p => String(p.id) === String(id));
+                            this.provQuery = actual ? actual.nombre : '';
+                            this.provDropdownAbierto = false;
+                            this.provIdxActivo = 0;
+                        },
+
+                        limpiarProveedor() {
+                            this.proveedorId = '';
+                            this.provQuery = '';
+                            this.provIdxActivo = 0;
+                            this.provDropdownAbierto = true;
+                            this.$nextTick(() => { if (this.$refs.inputBuscarProv) this.$refs.inputBuscarProv.focus(); });
+                        },
+
+                        cerrarDropdownProveedor() {
+                            this.provDropdownAbierto = false;
+                            const actual = this.proveedoresLista.find(p => String(p.id) === String(this.proveedorId));
+                            this.provQuery = actual ? actual.nombre : '';
+                        },
+
+                        moverSeleccionProveedor(delta) {
+                            const lista = this.proveedoresFiltrados;
+                            if (!lista.length) return;
+                            if (!this.provDropdownAbierto) this.provDropdownAbierto = true;
+                            this.provIdxActivo = (this.provIdxActivo + delta + lista.length) % lista.length;
+                        },
+
+                        confirmarProveedorActivo() {
+                            const lista = this.proveedoresFiltrados;
+                            if (!lista.length) return;
+                            const idx = Math.min(Math.max(this.provIdxActivo, 0), lista.length - 1);
+                            this.seleccionarProveedor(lista[idx].id);
+                        },
+
+                        normalizarTalle2Char(val) {
+                            if (!val || !val.trim()) return '00';
+                            const t = val.trim().toUpperCase();
+                            if (!isNaN(t)) {
+                                return String(parseInt(t, 10)).padStart(2, '0');
+                            }
+                            const map = {
+                                'XS': 'XS', 'S': '0S', 'M': '0M', 'L': '0L', 'XL': 'XL',
+                                'XXL': '2X', '2XL': '2X', 'XXXL': '3X', '3XL': '3X',
+                                '4XL': '4X', '5XL': '5X', '6XL': '6X', '7XL': '7X', '8XL': '8X',
+                                'U': '0U', 'UNICO': 'UN', 'ESP': 'ES'
+                            };
+                            if (map[t]) return map[t];
+                            if (t.length === 2) return t;
+                            if (t.length === 1) return '0' + t;
+                            const clean = t.replace(/[^A-Z0-9]/g, '');
+                            return (clean.substring(0, 2) || '00').padEnd(2, '0');
+                        },
+
+                        normalizarColor2Char(val) {
+                            if (!val || !val.trim()) return '00';
+                            const c = val.trim().toUpperCase();
+                            const map = {
+                                'NEGRO': 'NE', 'BLANCO': 'BL', 'AZUL': 'AZ', 'ROJO': 'RO',
+                                'VERDE': 'VE', 'AMARILLO': 'AM', 'GRIS': 'GR', 'ROSA': 'RS',
+                                'ROSADO': 'RS', 'CELESTE': 'CE', 'BEIGE': 'BE', 'MARRON': 'MA',
+                                'CAFE': 'CF', 'BORDO': 'BO', 'VIOLETA': 'VI', 'LILA': 'LI',
+                                'NARANJA': 'NA', 'FUCSIA': 'FU', 'TURQUESA': 'TU', 'ESTAMPADO': 'ES',
+                                'SURTIDO': 'SU', 'VARIOS': 'VA', 'MULTICOLOR': 'MC'
+                            };
+                            if (map[c]) return map[c];
+                            const clean = c.replace(/[^A-Z0-9]/g, '');
+                            if (clean.length >= 2) return clean.substring(0, 2);
+                            if (clean.length === 1) return '0' + clean;
+                            return '00';
+                        },
+
+                        generarBarcodeSugerido() {
+                            const leg = this.proveedoresMap[this.proveedorId] || '0';
+                            const codProv = String(leg).padStart(3, '0');
+                            const talle2 = this.normalizarTalle2Char(this.talle);
+                            const color2 = this.normalizarColor2Char(this.color);
+                            let art = this.codigoProveedor ? this.codigoProveedor.trim().replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
+                            if (!art) {
+                                art = this.codigo ? this.codigo.trim().replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '00001';
+                            }
+                            this.codigoBarra = (codProv + talle2 + color2 + art).toUpperCase();
+                        }
+                    };
+                }
+            </script>
             <div class="bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700/80 p-5 shadow-2xs space-y-4"
-                 x-data="{
-                     codigo: '{{ old('codigo', $producto->codigo ?? '') }}',
-                     codigoBarra: '{{ old('codigo_barra', $producto->codigo_barra ?? '') }}',
-                     codigoProveedor: '{{ old('codigo_proveedor', $producto->codigo_proveedor ?? '') }}',
-                     talle: '{{ old('talle', $producto->talle ?? '') }}',
-                     color: '{{ old('color', $producto->color ?? '') }}',
-                     proveedorId: '{{ old('proveedor_id', $producto->proveedor_id ?? '') }}',
-                     proveedoresMap: @json($proveedores->pluck('legajo', 'id')),
-                     proveedoresLista: @json($proveedoresCombo),
-                     provQuery: '',
-                     provDropdownAbierto: false,
-                     provIdxActivo: 0,
-
-                     init() {
-                         const actual = this.proveedoresLista.find(p => String(p.id) === String(this.proveedorId));
-                         if (actual) this.provQuery = actual.nombre;
-                     },
-
-                     normalizarBusqueda(str) {
-                         return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-                     },
-
-                     get proveedorActualLegajo() {
-                         const actual = this.proveedoresLista.find(p => String(p.id) === String(this.proveedorId));
-                         return actual ? actual.legajo : '';
-                     },
-
-                     get proveedoresFiltrados() {
-                         const q = this.normalizarBusqueda(this.provQuery);
-                         const actual = this.proveedoresLista.find(p => String(p.id) === String(this.proveedorId));
-                         const selNorm = actual ? this.normalizarBusqueda(actual.nombre) : '';
-                         if (!q || (this.provDropdownAbierto && selNorm && q === selNorm)) {
-                             return [...this.proveedoresLista].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
-                         }
-                         const rank = (item) => {
-                             const nom = this.normalizarBusqueda(item.nombre);
-                             const leg = String(item.legajo || '').toLowerCase();
-                             const legSinCeros = leg.replace(/^0+/, '');
-                             if (nom.startsWith(q)) return 0;
-                             if (nom.split(/\s+/).some(w => w.startsWith(q))) return 1;
-                             if (nom.includes(q)) return 2;
-                             if (leg.startsWith(q) || (legSinCeros && legSinCeros.startsWith(q))) return 3;
-                             if (leg.includes(q)) return 4;
-                             return 99;
-                         };
-                         return this.proveedoresLista
-                             .map(item => ({ item, r: rank(item) }))
-                             .filter(x => x.r < 99)
-                             .sort((a, b) => a.r - b.r || a.item.nombre.localeCompare(b.item.nombre, 'es', { sensitivity: 'base' }))
-                             .map(x => x.item);
-                     },
-
-                     seleccionarProveedor(id) {
-                         this.proveedorId = String(id);
-                         const actual = this.proveedoresLista.find(p => String(p.id) === String(id));
-                         this.provQuery = actual ? actual.nombre : '';
-                         this.provDropdownAbierto = false;
-                         this.provIdxActivo = 0;
-                     },
-
-                     limpiarProveedor() {
-                         this.proveedorId = '';
-                         this.provQuery = '';
-                         this.provIdxActivo = 0;
-                         this.provDropdownAbierto = true;
-                         this.$nextTick(() => { if (this.$refs.inputBuscarProv) this.$refs.inputBuscarProv.focus(); });
-                     },
-
-                     cerrarDropdownProveedor() {
-                         this.provDropdownAbierto = false;
-                         const actual = this.proveedoresLista.find(p => String(p.id) === String(this.proveedorId));
-                         this.provQuery = actual ? actual.nombre : '';
-                     },
-
-                     moverSeleccionProveedor(delta) {
-                         const lista = this.proveedoresFiltrados;
-                         if (!lista.length) return;
-                         if (!this.provDropdownAbierto) this.provDropdownAbierto = true;
-                         this.provIdxActivo = (this.provIdxActivo + delta + lista.length) % lista.length;
-                     },
-
-                     confirmarProveedorActivo() {
-                         const lista = this.proveedoresFiltrados;
-                         if (!lista.length) return;
-                         const idx = Math.min(Math.max(this.provIdxActivo, 0), lista.length - 1);
-                         this.seleccionarProveedor(lista[idx].id);
-                     },
-
-                     normalizarTalle2Char(val) {
-                         if (!val || !val.trim()) return '00';
-                         const t = val.trim().toUpperCase();
-                         if (!isNaN(t)) {
-                             return String(parseInt(t, 10)).padStart(2, '0');
-                         }
-                         const map = {
-                             'XS': 'XS', 'S': '0S', 'M': '0M', 'L': '0L', 'XL': 'XL',
-                             'XXL': '2X', '2XL': '2X', 'XXXL': '3X', '3XL': '3X',
-                             '4XL': '4X', '5XL': '5X', '6XL': '6X', '7XL': '7X', '8XL': '8X',
-                             'U': '0U', 'UNICO': 'UN', 'ESP': 'ES'
-                         };
-                         if (map[t]) return map[t];
-                         if (t.length === 2) return t;
-                         if (t.length === 1) return '0' + t;
-                         const clean = t.replace(/[^A-Z0-9]/g, '');
-                         return (clean.substring(0, 2) || '00').padEnd(2, '0');
-                     },
-
-                     normalizarColor2Char(val) {
-                         if (!val || !val.trim()) return '00';
-                         const c = val.trim().toUpperCase();
-                         const map = {
-                             'NEGRO': 'NE', 'BLANCO': 'BL', 'AZUL': 'AZ', 'ROJO': 'RO',
-                             'VERDE': 'VE', 'AMARILLO': 'AM', 'GRIS': 'GR', 'ROSA': 'RS',
-                             'ROSADO': 'RS', 'CELESTE': 'CE', 'BEIGE': 'BE', 'MARRON': 'MA',
-                             'CAFE': 'CF', 'BORDO': 'BO', 'VIOLETA': 'VI', 'LILA': 'LI',
-                             'NARANJA': 'NA', 'FUCSIA': 'FU', 'TURQUESA': 'TU', 'ESTAMPADO': 'ES',
-                             'SURTIDO': 'SU', 'VARIOS': 'VA', 'MULTICOLOR': 'MC'
-                         };
-                         if (map[c]) return map[c];
-                         const clean = c.replace(/[^A-Z0-9]/g, '');
-                         if (clean.length >= 2) return clean.substring(0, 2);
-                         if (clean.length === 1) return '0' + clean;
-                         return '00';
-                     },
-
-                     generarBarcodeSugerido() {
-                         const leg = this.proveedoresMap[this.proveedorId] || '0';
-                         const codProv = String(leg).padStart(3, '0');
-                         const talle2 = this.normalizarTalle2Char(this.talle);
-                         const color2 = this.normalizarColor2Char(this.color);
-                         let art = this.codigoProveedor ? this.codigoProveedor.trim().replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
-                         if (!art) {
-                             art = this.codigo ? this.codigo.trim().replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '00001';
-                         }
-                         this.codigoBarra = (codProv + talle2 + color2 + art).toUpperCase();
-                     }
-                 }">
+                 x-data="productoFormIdentificacion()">
                 <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-700/60 pb-2">
                     <h3 class="text-xs font-black uppercase tracking-wider text-blue-700 dark:text-blue-400">
                         1. Identificación, Talle, Color y Códigos
