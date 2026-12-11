@@ -430,12 +430,6 @@ class ProductoController extends Controller
         $proveedores = Proveedor::where('activo', true)
             ->orderByRaw('CASE WHEN legajo IS NULL THEN 1 ELSE 0 END, legajo ASC, nombre ASC')
             ->get();
-        // Guardar la URL exacta del listado (con búsqueda, filtros, orden y página)
-        // para volver al mismo grupo luego de editar o ver la ficha de un producto.
-        if (!$request->filled('export')) {
-            session(['productos_index_url' => $request->fullUrl()]);
-        }
-
         $sucursales = Sucursal::orderBy('id')->get();
         $sucursalActivaId = session('sucursal_activa_id') ?? Auth::user()?->id_sucursal ?? 1;
         $tallesSugeridos = Producto::listaTallesSugeridos();
@@ -1217,12 +1211,6 @@ class ProductoController extends Controller
             ? (int) $request->sucursal_id
             : null;
         $tipoFiltro = $request->get('tipo', 'all');
-
-        // Guardar la URL exacta del listado (con búsqueda, filtros, orden y página)
-        // para volver al mismo grupo luego de editar o ver la ficha de un producto.
-        if (!$request->filled('export')) {
-            session(['productos_index_url' => $request->fullUrl()]);
-        }
 
         $sucursales = Sucursal::orderBy('id')->get();
         $stocksRows = ProductoStock::where('producto_id', $producto->id)->get()->keyBy('sucursal_id');
