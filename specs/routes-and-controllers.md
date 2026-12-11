@@ -990,3 +990,11 @@ Implementado de forma homogénea en todos los controladores de listado del siste
 | GET | `/sistema/informe-clientes/exportar` | `sistema.informe-clientes.exportar` | `InformeClientesController@exportar` | `auth` | Descarga Excel nativo `.xlsx` (`App\Services\SimpleXlsxWriter`) o `.csv`, 1 fila por cliente, 5 consultas agregadas sin N+1, comentarios unificados (`dd/mm/YYYY: texto`) en 1 celda |
 
 - **Panel lateral en `clientes/estado-cuenta.blade.php` (`ClienteController@estadoCuenta`):** agrega columna derecha fija (`xl:col-span-3`) con tarjeta **🏦 Último Estado del Banco** (código oficial, descripción de `estados_banco`, fecha, último débito `ACE`/`099`, medio de cobranza y CBU/cuenta) y tarjeta **💬 Comentarios** con formulario inline de alta, edición y baja.
+
+### 17.8 Consulta Pública Rápida de Estado de Cuenta por DNI (`/consulta`)
+| Método | URI | Name | Controlador@Método | Middleware | Descripción |
+|---|---|---|---|---|---|
+| GET | `/consulta` | `consulta.publica.index` | `ConsultaPublicaController@index` | Público (`web`) | Formulario limpio de consulta rápida por DNI sin inicio de sesión |
+| POST | `/consulta` | `consulta.publica.buscar` | `ConsultaPublicaController@buscar` | Público (`web`, `throttle:20,1`) | Consulta de solo lectura por DNI exacto devolviendo nombre, 4 cuadros (`TOTAL DEUDA`, `ATRASADO`, `INTERESES`, `A PAGAR`), `LÍMITE` / `DISPONIBLE` y proyección `MES 1`..`MES 4` |
+
+- **Endurecimiento de seguridad (`ConsultaPublicaController`):** búsqueda exclusivamente vía `POST` + `@csrf` (evita exponer el DNI en URLs/logs), rate limiting doble (`throttle:20,1` + `RateLimiter` 15/min por IP con respuesta 429 amigable), honeypot anti-bots, validación estricta solo dígitos (`/^\d{6,11}$/`), consultas 100% parametrizadas con coincidencia exacta (`=`), minimización de datos (nunca consulta ni expone CBU, cuenta, domicilio, teléfono, email ni comentarios), y cabeceras HTTP estrictas (`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow, noarchive`).

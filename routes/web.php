@@ -21,6 +21,13 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 |--------------------------------------------------------------------------
 */
 
+// 0. Consulta Pública Rápida de Estado de Cuenta por DNI (sin login, protegida con CSRF + throttle + CSP)
+Route::get('/consulta', [\App\Http\Controllers\ConsultaPublicaController::class, 'index'])
+    ->name('consulta.publica.index');
+Route::post('/consulta', [\App\Http\Controllers\ConsultaPublicaController::class, 'buscar'])
+    ->middleware('throttle:20,1')
+    ->name('consulta.publica.buscar');
+
 // 1. La Raíz (Dashboard)
 Route::get('/', function () {
     return view('dashboard');
