@@ -768,8 +768,8 @@
                                     <button type="button" 
                                             @click.stop="abrirModalEtiquetas('{{ route('productos.etiqueta', $producto->id) }}', '{{ addslashes($producto->codigo) }}', '{{ addslashes($producto->descripcion) }}', 1)" 
                                             title="Reimprimir etiquetas (Reposición por daño o falla - No modifica stock)" 
-                                            class="p-1 rounded text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition">
-                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            class="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/50 hover:border-amber-300 dark:hover:border-amber-700 transition shrink-0">
+                                        <svg class="w-7 h-7" style="width: 28px; height: 28px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                                         </svg>
                                     </button>
