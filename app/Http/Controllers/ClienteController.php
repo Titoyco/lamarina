@@ -571,6 +571,46 @@ class ClienteController extends Controller
         // Créditos y cuotas actualmente enviados al cobro bancario (únicamente de envíos CONFIRMADOS pendientes)
         $enviadosAlCobro = \App\Services\DebitoBancarioService::obtenerEnviadosAlCobroCliente($cliente->id);
 
+        // Panel lateral rápido: comentarios del cliente y último estado bancario / último débito aceptado
+        $comentariosCliente = $cliente->novedades()
+            ->with('user')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit(60)
+            ->get();
+
+        $ultimaDevolucionBanco = $devolucionesBancarias->first(fn ($it) => $it->resultado !== 'pendiente')
+            ?? $devolucionesBancarias->first();
+
+        $ultimoDebitoAceptado = \App\Models\EnvioBancarioItem::with('envio')
+            ->where('id_cliente', $cliente->id)
+            ->whereHas('envio', function ($q) {
+                $q->whereNotIn('estado', ['borrador', 'generado', 'anulado']);
+            })
+            ->where(function ($q) {
+                $q->whereIn('resultado', ['cobrado', 'doble_cobro_favor'])
+                  ->orWhereIn('codigo_motivo', ['ACE', '099', 'PAGADO', 'COB']);
+            })
+            ->orderByDesc('fecha_resultado')
+            ->orderByDesc('id')
+            ->first();
+
+        $codigoEstadoBanco = trim((string) ($cliente->estado_banco ?: ($ultimaDevolucionBanco?->codigo_motivo ?? '')));
+        $estadoBancoCatalogo = $codigoEstadoBanco !== ''
+            ? \App\Models\EstadoBanco::where('codigo', strtoupper($codigoEstadoBanco))->first()
+            : null;
+        $ultimoEstadoBancoInfo = [
+            'codigo'      => $codigoEstadoBanco !== '' ? strtoupper($codigoEstadoBanco) : null,
+            'descripcion' => $estadoBancoCatalogo?->descripcion
+                ?: ($codigoEstadoBanco !== '' ? \App\Models\EnvioBancarioItem::describirMotivo($codigoEstadoBanco, $ultimaDevolucionBanco?->motivo_descripcion) : null),
+            'fecha'       => $cliente->fecha_estado_banco
+                ? \Carbon\Carbon::parse($cliente->fecha_estado_banco)
+                : ($ultimaDevolucionBanco?->fecha_resultado ?? $ultimaDevolucionBanco?->envio?->fecha_devolucion ?? null),
+            'resultado'   => $ultimaDevolucionBanco?->resultado,
+            'banco'       => $ultimaDevolucionBanco?->envio?->banco,
+            'monto'       => $ultimaDevolucionBanco ? (float) ($ultimaDevolucionBanco->importe_cobrado > 0 ? $ultimaDevolucionBanco->importe_cobrado : $ultimaDevolucionBanco->importe_enviado) : null,
+        ];
+
         return view('clientes.estado-cuenta', compact(
             'cliente',
             'creditosAbiertos',
@@ -589,7 +629,10 @@ class ClienteController extends Controller
             'primeraSinInteres',
             'estadoCrediticio',
             'devolucionesBancarias',
-            'enviadosAlCobro'
+            'enviadosAlCobro',
+            'comentariosCliente',
+            'ultimoEstadoBancoInfo',
+            'ultimoDebitoAceptado'
         ));
     }
 

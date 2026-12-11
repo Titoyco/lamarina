@@ -81,6 +81,10 @@
         </div>
     @endif
 
+    <!-- Layout Principal (Izquierda: Estado de Cuenta | Derecha: Último Estado Banco y Comentarios) -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+    <div class="xl:col-span-9 min-w-0">
+
     <!-- Cinta KPI Financiera: Resumen Unificado de Deuda y Cuotas a Pagar -->
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mb-4">
         <!-- 1. Deuda Total -->
@@ -645,6 +649,173 @@
             </div>
         </div>
     @endif
+
+    </div><!-- /col-span-9 Contenido Principal -->
+
+    <!-- PANEL LATERAL DERECHO: ÚLTIMO ESTADO DEL BANCO + COMENTARIOS DEL CLIENTE -->
+    <aside class="xl:col-span-3 space-y-3 xl:sticky xl:top-3">
+
+        {{-- 1. Tarjeta: Último Estado Bancario --}}
+        @php
+            $estCod = $ultimoEstadoBancoInfo['codigo'] ?? null;
+            $estDesc = $ultimoEstadoBancoInfo['descripcion'] ?? null;
+            $estFecha = $ultimoEstadoBancoInfo['fecha'] ?? null;
+            $estRes = $ultimoEstadoBancoInfo['resultado'] ?? null;
+            $esOkBanco = in_array($estCod, ['ACE', '099', 'PAGADO', 'COB'], true) || in_array($estRes, ['cobrado', 'doble_cobro_favor'], true);
+            $esRechazoBanco = $estCod && !$esOkBanco;
+            $fechaUltAce = $ultimoDebitoAceptado
+                ? ($ultimoDebitoAceptado->fecha_resultado ?? $ultimoDebitoAceptado->envio?->fecha_devolucion ?? $ultimoDebitoAceptado->envio?->fecha_envio)
+                : null;
+        @endphp
+        <div class="bg-white dark:bg-slate-800/95 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
+            <div class="px-3 py-2 bg-slate-900 text-white flex items-center justify-between gap-2">
+                <span class="text-[11px] font-black uppercase tracking-wider">🏦 Último Estado del Banco</span>
+                @if(!empty($ultimoEstadoBancoInfo['banco']))
+                    <span class="text-[9px] font-mono font-black px-1.5 py-0.5 rounded bg-white/15 text-white">
+                        {{ $ultimoEstadoBancoInfo['banco'] }}
+                    </span>
+                @endif
+            </div>
+            <div class="p-3 space-y-2.5 text-xs">
+                @if($estCod)
+                    <div class="p-2.5 rounded-lg border {{ $esOkBanco ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800' : 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800' }}">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-mono font-black text-sm {{ $esOkBanco ? 'text-emerald-800 dark:text-emerald-300' : 'text-rose-800 dark:text-rose-300' }}">
+                                {{ $esOkBanco ? '✓' : '⚠' }} {{ $estCod }}
+                            </span>
+                            @if($estFecha)
+                                <span class="font-mono text-[10px] font-bold {{ $esOkBanco ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400' }}">
+                                    {{ $estFecha->format('d/m/Y') }}
+                                </span>
+                            @endif
+                        </div>
+                        @if($estDesc && strtoupper($estDesc) !== $estCod)
+                            <p class="text-[11px] font-semibold mt-1 {{ $esOkBanco ? 'text-emerald-900 dark:text-emerald-200' : 'text-rose-900 dark:text-rose-200' }}">
+                                {{ $estDesc }}
+                            </p>
+                        @endif
+                        @if(!empty($ultimoEstadoBancoInfo['monto']))
+                            <div class="text-[10px] font-mono mt-1 opacity-80 {{ $esOkBanco ? 'text-emerald-800 dark:text-emerald-300' : 'text-rose-800 dark:text-rose-300' }}">
+                                Monto último mov.: $ {{ number_format($ultimoEstadoBancoInfo['monto'], 2, ',', '.') }}
+                            </div>
+                        @endif
+                    </div>
+                @else
+                    <div class="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-dashed border-slate-300 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400 italic text-center">
+                        Sin estado bancario registrado aún.
+                    </div>
+                @endif
+
+                <div class="grid grid-cols-1 gap-1.5 text-[11px] pt-1 border-t border-slate-100 dark:border-slate-700/60">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-slate-500 dark:text-slate-400 font-semibold">Últ. Débito ACE/099:</span>
+                        <span class="font-mono font-black {{ $fechaUltAce ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400' }}">
+                            {{ $fechaUltAce ? $fechaUltAce->format('d/m/Y') : 'Nunca' }}
+                        </span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-slate-500 dark:text-slate-400 font-semibold">Cobranza:</span>
+                        <span class="font-bold text-slate-800 dark:text-slate-200">
+                            {{ (int)$cliente->medio_pago_preferido === 1 ? 'Débito en Cuenta' : 'Sucursal / Mostrador' }}
+                        </span>
+                    </div>
+                    @if($cliente->cbu || $cliente->nro_cuenta)
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-slate-500 dark:text-slate-400 font-semibold">CBU / Cta.:</span>
+                            <span class="font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate max-w-[160px]" title="{{ $cliente->cbu ?: $cliente->nro_cuenta }}">
+                                {{ $cliente->cbu ?: $cliente->nro_cuenta }}
+                            </span>
+                        </div>
+                    @endif
+                </div>
+
+                <a href="{{ route('sistema.devoluciones-banco.index', ['search' => $cliente->dni ?: $cliente->nombre]) }}"
+                   class="block text-center text-[10px] font-black uppercase text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 border border-indigo-200 dark:border-indigo-800 py-1.5 px-2 rounded-lg transition">
+                    Ver Devoluciones del Cliente &rarr;
+                </a>
+            </div>
+        </div>
+
+        {{-- 2. Tarjeta: Comentarios / Novedades del Cliente --}}
+        <div class="bg-white dark:bg-slate-800/95 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden flex flex-col">
+            <div class="px-3 py-2 bg-blue-950 text-white flex items-center justify-between gap-2">
+                <span class="text-[11px] font-black uppercase tracking-wider">💬 Comentarios</span>
+                <span class="text-[10px] font-mono font-black px-1.5 py-0.5 rounded bg-white/15">
+                    {{ isset($comentariosCliente) ? $comentariosCliente->count() : 0 }}
+                </span>
+            </div>
+
+            {{-- Alta Rápida de Comentario --}}
+            <form method="POST" action="{{ route('sistema.comentarios-clientes.store') }}"
+                  class="p-2.5 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700 space-y-2">
+                @csrf
+                <input type="hidden" name="id_cliente" value="{{ $cliente->id }}">
+                <input type="hidden" name="redirect_back" value="1">
+                <input type="hidden" name="origen_accion" value="estado_cuenta">
+                <textarea name="mensaje" rows="2" required
+                          placeholder="Agregar comentario o acuerdo de cobro..."
+                          class="w-full text-[11px] py-1.5 px-2.5 rounded-lg border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-blue-500 focus:border-blue-500"></textarea>
+                <button type="submit"
+                        class="w-full py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black uppercase shadow-xs transition cursor-pointer">
+                    + Guardar Comentario
+                </button>
+            </form>
+
+            {{-- Lista de Comentarios --}}
+            <div class="max-h-[440px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700/60">
+                @forelse(($comentariosCliente ?? collect()) as $com)
+                    <div class="p-2.5 hover:bg-slate-50 dark:hover:bg-slate-700/30 transition" x-data="{ editando: false }">
+                        <div class="flex items-center justify-between gap-1 text-[10px] text-slate-500 dark:text-slate-400 mb-1">
+                            <span class="font-mono font-bold text-slate-700 dark:text-slate-300">
+                                {{ $com->created_at ? $com->created_at->format('d/m/Y') : '-' }}
+                            </span>
+                            <div class="flex items-center gap-1">
+                                <span class="truncate max-w-[95px]" title="{{ $com->usuario_nombre ?: ($com->user?->name ?? 'Sistema') }}">
+                                    {{ $com->usuario_nombre ?: ($com->user?->name ?? 'Sistema') }}
+                                </span>
+                                <button type="button" @click="editando = !editando" title="Editar"
+                                        class="text-blue-600 hover:text-blue-800 px-1 cursor-pointer">✏️</button>
+                                <form method="POST" action="{{ route('sistema.comentarios-clientes.destroy', $com->id) }}"
+                                      onsubmit="return confirm('¿Eliminar este comentario?');" class="inline">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" title="Eliminar" class="text-rose-500 hover:text-rose-700 px-0.5 cursor-pointer">✕</button>
+                                </form>
+                            </div>
+                        </div>
+
+                        <p x-show="!editando" class="text-[11px] text-slate-800 dark:text-slate-100 leading-snug whitespace-pre-line break-words">
+                            {{ $com->mensaje }}
+                        </p>
+
+                        <form x-show="editando" x-cloak method="POST" action="{{ route('sistema.comentarios-clientes.update', $com->id) }}" class="space-y-1.5 mt-1">
+                            @csrf
+                            @method('PUT')
+                            <textarea name="mensaje" rows="2" required
+                                      class="w-full text-[11px] py-1 px-2 rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-slate-900 dark:text-white">{{ $com->mensaje }}</textarea>
+                            <div class="flex justify-end gap-1">
+                                <button type="button" @click="editando = false" class="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 rounded cursor-pointer">Cancelar</button>
+                                <button type="submit" class="px-2 py-0.5 text-[10px] font-black text-white bg-blue-600 rounded cursor-pointer">Guardar</button>
+                            </div>
+                        </form>
+                    </div>
+                @empty
+                    <div class="p-4 text-center text-[11px] text-slate-400 italic">
+                        No hay comentarios registrados para este cliente.
+                    </div>
+                @endforelse
+            </div>
+
+            <div class="p-2 bg-slate-50 dark:bg-slate-900/50 border-t border-slate-200 dark:border-slate-700">
+                <a href="{{ route('sistema.comentarios-clientes.index', ['id_cliente' => $cliente->id]) }}"
+                   class="block text-center text-[10px] font-black uppercase text-blue-700 dark:text-blue-300 hover:underline">
+                    Administrar en Listado General &rarr;
+                </a>
+            </div>
+        </div>
+
+    </aside>
+    </div><!-- /grid Estado de Cuenta + Panel Lateral -->
 
     <!-- =================================================================== -->
     <!-- MODAL: REFINANCIACIÓN LIBRE (VALOR Y CUOTAS 1 A 20 SIN REGLAS FIJAS) -->

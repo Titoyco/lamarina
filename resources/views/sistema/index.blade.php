@@ -161,6 +161,19 @@
                 </p>
             </a>
 
+            <!-- Comentarios de Clientes (ABM) -->
+            <a href="{{ route('sistema.comentarios-clientes.index') }}" class="bg-white dark:bg-slate-800/90 rounded-md border border-slate-300 dark:border-slate-700 shadow-sm p-4 hover:border-blue-500 dark:hover:border-blue-400 hover:ring-1 hover:ring-blue-500 transition-all flex flex-col group">
+                <div class="flex items-center space-x-3 mb-2">
+                    <div class="p-2 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded text-blue-600 dark:text-blue-400 group-hover:bg-blue-600 group-hover:border-blue-600 group-hover:text-white transition-colors">
+                        <span class="text-lg leading-none">💬</span>
+                    </div>
+                    <h3 class="font-bold text-[11px] text-slate-800 dark:text-slate-100 uppercase tracking-wider group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors">Comentarios de Clientes</h3>
+                </div>
+                <p class="text-[10px] text-slate-500 dark:text-slate-400 font-medium leading-tight">
+                    Listado ABM centralizado de comentarios y novedades de clientes (Chubut y TDF) con búsqueda por cliente, fecha y texto.
+                </p>
+            </a>
+
         </div>
     </div>
 
@@ -200,6 +213,32 @@
                 </div>
                 <p class="text-[10px] text-slate-500 dark:text-slate-400 font-medium leading-tight">
                     Histórico mensual BTF y Banco del Chubut, motivos de rechazo y acreditación automática de dobles cobros a Dinero en Cuenta.
+                </p>
+            </a>
+
+            <!-- Listado de Devoluciones del Banco (TDF y Chubut) -->
+            <a href="{{ route('sistema.devoluciones-banco.index') }}" class="bg-white dark:bg-slate-800/90 rounded-md border border-slate-300 dark:border-slate-700 shadow-sm p-4 hover:border-sky-500 dark:hover:border-sky-400 hover:ring-1 hover:ring-sky-500 transition-all flex flex-col group">
+                <div class="flex items-center space-x-3 mb-2">
+                    <div class="p-2 bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 rounded text-sky-600 dark:text-sky-400 group-hover:bg-sky-600 group-hover:border-sky-600 group-hover:text-white transition-colors">
+                        <span class="text-lg leading-none">📋</span>
+                    </div>
+                    <h3 class="font-bold text-[11px] text-slate-800 dark:text-slate-100 uppercase tracking-wider group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">Listado Devoluciones Banco</h3>
+                </div>
+                <p class="text-[10px] text-slate-500 dark:text-slate-400 font-medium leading-tight">
+                    Consulta unificada de todas las devoluciones BTF (TDF) y BCH (Chubut) con cliente, fecha, código de resultado y monto.
+                </p>
+            </a>
+
+            <!-- Informe de Clientes para Excel (Chubut / TDF / Todos) -->
+            <a href="{{ route('sistema.informe-clientes.index') }}" class="bg-white dark:bg-slate-800/90 rounded-md border border-slate-300 dark:border-slate-700 shadow-sm p-4 hover:border-emerald-500 dark:hover:border-emerald-400 hover:ring-1 hover:ring-emerald-500 transition-all flex flex-col group">
+                <div class="flex items-center space-x-3 mb-2">
+                    <div class="p-2 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-600 group-hover:border-emerald-600 group-hover:text-white transition-colors">
+                        <span class="text-lg leading-none">📊</span>
+                    </div>
+                    <h3 class="font-bold text-[11px] text-slate-800 dark:text-slate-100 uppercase tracking-wider group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">Informe Clientes (Excel)</h3>
+                </div>
+                <p class="text-[10px] text-slate-500 dark:text-slate-400 font-medium leading-tight">
+                    Descarga en Excel (.xlsx) por Chubut, TDF o Todos: 1 fila por cliente, deuda, intereses, último estado/débito banco y comentarios unificados.
                 </p>
             </a>
 

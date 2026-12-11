@@ -503,6 +503,7 @@ Gestiona la base de clientes de la tienda, su ficha personal, líneas de crédit
   2. **Panel de Cuenta Corriente y Dinero en Cuenta (`saldo_a_favor`):** permite ver la deuda abierta en Cuenta Corriente, cobrarla con cualquier medio (incluido **Crédito Personal** sin refacturar), y consultar el **Saldo a Favor / Dinero en Cuenta** generado por devoluciones o dobles cobros bancarios.
   3. **Indicador `📤 Enviado al Cobro`:** si el cliente tiene cuotas incluidas en un envío bancario **confirmado** que todavía aguarda devolución del banco (BTF o Chubut), aparece una alerta superior celeste y la etiqueta **`📤 Enviado BTF/BCH YYYY-MM (C...)`** sobre cada crédito y cuota afectada (nunca se muestran borradores sin confirmar).
   4. **Histórico de Envíos y Devoluciones Bancarias (Mes a Mes):** tabla cronológica con todos los débitos confirmados del cliente, resultado (`COBRADO`, `RECHAZADO` con código oficial, `DOBLE COBRO → A FAVOR`) y detalle de **mora post-corte bonificada** cuando corresponda.
+  5. **Panel Lateral de Consulta Rápida (a la derecha):** muestra siempre a simple vista el **🏦 Último Estado del Banco** (código oficial, descripción, fecha, monto y fecha del último débito aceptado `ACE`/`099`) y el listado de **💬 Comentarios del Cliente** con formulario para agregar, editar o eliminar comentarios sin salir del Estado de Cuenta.
 
 ---
 
@@ -873,6 +874,9 @@ Administración técnica de controladores fiscales, facturación digital ante la
   6. **Sucursales y Sedes (`/sistema/sucursales`):** sedes activas, domicilios comerciales y datos fiscales propios.
   7. **Puntos de Venta (`/sistema/puntos-venta`):** cajas fiscales Hasar 2G y electrónicas ARCA.
   8. **Proveedores / Fabricantes (`/proveedores`):** padrón de fábricas y prefijos de 3 dígitos (`legajo`) para códigos CODE128.
+  9. **Comentarios de Clientes (`/sistema/comentarios-clientes`):** listado ABM centralizado de comentarios/novedades de todos los clientes con filtros por jurisdicción (Chubut/TDF), sucursal, fechas y texto, alta con buscador rápido de cliente, edición y baja.
+  10. **Listado de Devoluciones Bancarias (`/sistema/devoluciones-banco`):** consulta histórica unificada de todas las devoluciones BTF (TDF) y BCH (Chubut) con nombre del cliente, fecha, código de resultado y monto, KPIs resumen y exportación CSV.
+  11. **Informe de Clientes para Excel (`/sistema/informe-clientes`):** descarga en **Excel nativo `.xlsx`** (o `.csv`) filtrable por **Chubut**, **TDF** o **Todos** (y opcionalmente solo con deuda o solo débito en cuenta), con **1 sola fila por cliente**, 17 columnas con encabezados cortos (`≤ 10` caracteres: `DNI`, `CLIENTE`, `SUCURSAL`, `MEDIO_PAGO`, `CBU_CTA`, `ULT_COMPRA`, `TOT_DEUDA`, `TOT_INTER`, `TOT_ENTREG`, `TOT_PAGAR`, `FEC_EST_BC`, `ULT_EST_BC`, `ULT_DEB_BC`, `TELEFONO`, `DOMICILIO`, `LOCALIDAD`, `COMENTARIO`) y todos los comentarios unificados en una sola celda (`fecha: comentario`).
 
 ---
 

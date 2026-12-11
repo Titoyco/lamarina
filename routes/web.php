@@ -176,6 +176,19 @@ Route::middleware('auth')->group(function () {
         Route::post('/condiciones-iva', [\App\Http\Controllers\CondicionIvaController::class, 'store'])->name('sistema.condiciones-iva.store');
         Route::put('/condiciones-iva/{condicionIva}', [\App\Http\Controllers\CondicionIvaController::class, 'update'])->name('sistema.condiciones-iva.update');
         Route::delete('/condiciones-iva/{condicionIva}', [\App\Http\Controllers\CondicionIvaController::class, 'destroy'])->name('sistema.condiciones-iva.destroy');
+
+        // Comentarios / Novedades de Clientes (ABM centralizado)
+        Route::get('/comentarios-clientes', [\App\Http\Controllers\ClienteComentarioController::class, 'index'])->name('sistema.comentarios-clientes.index');
+        Route::post('/comentarios-clientes', [\App\Http\Controllers\ClienteComentarioController::class, 'store'])->name('sistema.comentarios-clientes.store');
+        Route::put('/comentarios-clientes/{comentario}', [\App\Http\Controllers\ClienteComentarioController::class, 'update'])->name('sistema.comentarios-clientes.update');
+        Route::delete('/comentarios-clientes/{comentario}', [\App\Http\Controllers\ClienteComentarioController::class, 'destroy'])->name('sistema.comentarios-clientes.destroy');
+
+        // Listado histórico de Devoluciones Bancarias (TDF / Chubut)
+        Route::get('/devoluciones-banco', [\App\Http\Controllers\DevolucionBancoListadoController::class, 'index'])->name('sistema.devoluciones-banco.index');
+
+        // Informe Completo de Clientes para Excel (.xlsx / .csv) con selector Chubut / TDF / Todos
+        Route::get('/informe-clientes', [\App\Http\Controllers\InformeClientesController::class, 'index'])->name('sistema.informe-clientes.index');
+        Route::get('/informe-clientes/exportar', [\App\Http\Controllers\InformeClientesController::class, 'exportar'])->name('sistema.informe-clientes.exportar');
     });
 
     // --- PERFIL DE USUARIO ---
