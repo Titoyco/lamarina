@@ -623,11 +623,12 @@ Control integral de mercaderías, costos, precios de venta al público, categor�
 
 ---
 
-### Tarea 6.3: Modificar Precios y Datos de un Producto
+### Tarea 6.3: Modificar Precios y Datos de un Producto (Edición en Grupo sin Perder la Búsqueda)
 - **Paso a Paso:**
-  1. En el listado de productos, presione el icono azul de edición `✏️`.
-  2. Actualice el precio de venta o modifique la descripción.
-  3. Presione **Guardar Cambios**. El nuevo precio estará disponible de inmediato en todos los mostradores.
+  1. En el listado de productos (`/productos`), busque o filtre el grupo de prendas que desea actualizar (por descripción, proveedor, categoría, etc.).
+  2. Desde el menú de la fila presione **`✏️ Editar Producto`**. (Para imprimir una etiqueta directamente desde el listado, también dispone del **ícono de impresora ampliado** junto al código del artículo).
+  3. Actualice el precio de venta, descripción o proveedor (usando el buscador rápido por letra/nombre) y presione el botón principal **`✓ Guardar y Volver a la Búsqueda`** (o `Enter`).
+  4. El sistema guarda los cambios, sincroniza automáticamente el precio en las etiquetas y **lo devuelve al mismo listado filtrado** marcando la prenda recién editada con **`✓ Editado`**, para seguir con la siguiente sin volver a buscar. Si desea ir a la ficha detallada, utilice el botón secundario **`Guardar y Ver Ficha`**.
 
 ---
 
@@ -840,7 +841,11 @@ Administración técnica de controladores fiscales, facturación digital ante la
 ### Tarea 10.4: Asignar el Punto de Venta y Descargar el Monitor de Impresoras en la Terminal
 - **Paso a Paso:**
   1. En la barra superior, haga clic en el icono de impresora / terminal fiscal para asignar el punto de venta de la PC y presione **Guardar Puesto Local**.
-  2. Para instalar el **Monitor de Impresoras v2.1** (compatible con Windows 7/8/10/11 de 32 y 64 bits: Hasar, Zebra, Comandera, Láser/Epson) en una PC nueva, ingrese a **⚙️ Sistema → 🖨️ Impresoras y Monitor Local** (`/sistema/impresion`) y presione **`⬇️ Descargar Monitor PC (.zip)`**. Descomprima `LaMarina-PrintMonitor-Windows.zip` en `C:\LaMarina-PrintMonitor\` y ejecute `INICIAR_MONITOR.bat`. Si cierra la ventana del Monitor sin querer, puede reabrirla con `ABRIR_VENTANA_MONITOR.bat`.
+  2. Para instalar el **Monitor de Impresoras v2.10** (compatible con Windows 7/8/10/11 de 32 y 64 bits: Hasar 2G, Zebra TLP 2844 / GC420t, Comandera, HP Láser/Epson) en una PC nueva, ingrese a **⚙️ Sistema → 🖨️ Impresoras y Monitor Local** (`/sistema/impresion`) y presione **`⬇️ Descargar Monitor PC (.zip)`**. Descomprima `LaMarina-PrintMonitor-Windows.zip` en `C:\LaMarina-PrintMonitor\` y ejecute `INICIAR_MONITOR.bat`. Si cierra la ventana del Monitor sin querer, puede reabrirla con `ABRIR_VENTANA_MONITOR.bat` (o `M` + `Enter` en la consola).
+  3. **Auto-impresión automática al facturar con Crédito Personal:** cuando el Monitor está activo y los canales están configurados en *Servicio Propio*, al confirmar una factura en el POS el sistema envía automáticamente:
+     - En terminales **Hasar 2G**: el ticket fiscal a la Hasar 2G y el **Pagaré** a la impresora de Documentos (Láser/Epson).
+     - En terminales **ARCA**: la **Factura** a la impresora de Documentos (Media A4) o Comandera y a continuación el **Pagaré** a la impresora de Documentos en orden secuencial.
+     - Una vez enviados ambos, presionar `Enter` pasa directo a **Siguiente Venta** sin duplicar copias.
 
 ---
 
@@ -880,6 +885,16 @@ Administración técnica de controladores fiscales, facturación digital ante la
 
 ---
 
+### Tarea 10.8: Consulta Pública Rápida de Estado de Cuenta por DNI (`/consulta`)
+- **Ubicación:** **`https://app.tiendaslamarina.com.ar/consulta`** (acceso público sin inicio de sesión; optimizada para celulares, tablets y mostradores).
+- **Paso a Paso:**
+  1. Ingrese el **DNI** del cliente (solo números, con o sin puntos) y presione **`🔍 Buscar`**.
+  2. La pantalla muestra el **Nombre del Titular**, **4 cuadros de colores** (**TOTAL DEUDA**, **ATRASADO**, **INTERESES**, **A PAGAR**), **Límite Asignado y Disponible**, la proyección de los próximos 4 meses (**MES 1**, **MES 2**, **MES 3**, **MES 4**) y los **🏦 Últimos Informes del Banco** de la última fecha registrada.
+  3. **Enviar por Mail:** al pie aparece el campo de correo electrónico (autocompletado automáticamente si el cliente ya tiene mail en la base de datos, pero **editable** para cambiarlo antes de enviar) y el botón **`📧 Enviar por Mail`** para remitir ese mismo resumen por Gmail.
+  4. **Privacidad y Seguridad:** nunca muestra CBU, número de cuenta, domicilio, teléfono ni comentarios internos; cuenta con protección contra inyección SQL, bots, fuerza bruta y spam. Presione **`✕ Nueva consulta`** para limpiar la pantalla.
+
+---
+
 ## Capítulo 11: Perfil de Usuario, Seguridad y Preferencias — [Mi Perfil]
 
 Ajustes individuales de la cuenta del operador y ergonomía de trabajo.
@@ -914,6 +929,6 @@ Ajustes individuales de la cuenta del operador y ergonomía de trabajo.
 
 ---
 
-*Manual de Usuario de Tiendas La Marina — Versión 5.0 (Diciembre 2026).*  
-*Sistema de Gestión Comercial (App de Escritorio PWA), Facturación Digital ARCA (WSFEv1), Monitor Unificado de Impresión, Control de Cajas, Cartera de Créditos y Débitos Bancarios Oficiales (BTF / BCH).*
+*Manual de Usuario de Tiendas La Marina — Versión 5.1 (Diciembre 2026).*  
+*Sistema de Gestión Comercial (App de Escritorio PWA), Facturación Digital ARCA (WSFEv1), Monitor Unificado de Impresión v2.10, Control de Cajas, Cartera de Créditos, Débitos Bancarios Oficiales (BTF / BCH) y Consulta Pública por DNI (`/consulta`).*
 

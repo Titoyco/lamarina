@@ -1368,3 +1368,14 @@ Para evitar cualquier ambigüedad entre ambos conceptos financieros, las vistas 
   - **Regla estricta:** Prohibido usar `target="_blank"` o `window.open()` en enlaces internos de la aplicación; únicamente se conserva `target="_blank"` para el enlace externo al Monitor Local Go (`http://127.0.0.1:8585`) en `sistema/impresion/index.blade.php`.
 - **Módulo Móvil Independiente de Traslados (`resources/views/movil/traslados.blade.php`):**
   - Layout standalone mobile-first (`max-w-lg`, oscuro de alto contraste, `viewport-fit=cover`) que usa `public/js/html5-qrcode.min.js` local con `useBarCodeDetectorIfSupported: true` + linterna + beep/vibración + botones táctiles grandes (`✅ Aprobar Traslado`, `➕ Al Lote`, `↩ Deshacer`) sin interferir con el layout desktop.
+
+---
+
+## 13. Componentes y Patrones UI Incorporados (Revisión 11/12/2026)
+
+- **Combobox Buscador de Proveedores por Letra/Nombre (`productos/create`, `productos/form`, `proveedores/remitos/create`):** reemplaza el `<select>` nativo `[legajo] nombre`. Ordena A–Z por nombre, prioriza coincidencias por letra inicial/palabra (insensible a acentos) y legajo, muestra nombre primero + badge `[legajo]` a la derecha y soporta `↑`/`↓`/`Enter`/`Esc`. *Regla técnica:* en Blade, nunca incrustar JSON (`@json(...)`) ni funciones flecha (`=>`) dentro de un atributo HTML `x-data="..."`; extraer siempre a una función `<script> function ...() { return { ... }; }</script>`.
+- **Listado de Stock (`productos/index`):** ícono de impresora de etiquetas ampliado 100% (`28×28 px`, `w-7 h-7` + `style="width:28px;height:28px"`) con marco interactivo, y resaltado verde `✓ Editado` en la fila recién guardada al regresar desde `Guardar y Volver a la Búsqueda`.
+- **Impresión Inline de Etiquetas en Remitos (`proveedores/remitos/create` y `show`):** botones por renglón (`🏷️ (N)`, `✓ (N)`, `🏷️ +dif`), lote completo y pendientes, y checkbox persistente de auto-impresión en el modal de Alta Rápida.
+- **Panel Lateral Sticky en Estado de Cuenta (`clientes/estado-cuenta`):** grilla `xl:grid-cols-12` (`xl:col-span-9` principal + `xl:col-span-3 xl:sticky xl:top-3`) mostrando a simple vista *Último Estado del Banco* y *Comentarios* con alta/edición/baja inline.
+- **Hub Sistema (`sistema/index`):** dividido en 2 secciones claras (*Tablas Auxiliares ABM* y *Operación, Seguridad, Impresión y Bancos*) incorporando Categorías, Medios de Pago, Estados Bancarios, Condiciones IVA, Comentarios de Clientes, Listado Devoluciones Banco e Informe Excel `.xlsx` de Clientes.
+- **Vista Pública de Consulta por DNI (`consulta/index.blade.php`):** HTML/CSS puro autocontenido **sin JavaScript** (compatible con CSP `default-src 'none'`), diseño responsive móvil/desktop con 4 cuadros de colores 2×2, barra de uso de límite, tarjetas en cascada `MES 1`..`MES 4`, últimos informes bancarios y formulario de envío por email editable.

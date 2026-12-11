@@ -31,7 +31,11 @@ db.mdb
 *.ldb
 *.zip
 
-# Certificados y claves privadas de AFIP / ARCA
+# Certificados, claves privadas de AFIP / ARCA y copias locales de .env
+*.key
+*.csr
+*.crt
+*copia.env
 /storage/app/arca/*.crt
 /storage/app/arca/*.key
 /storage/app/arca/tokens/*

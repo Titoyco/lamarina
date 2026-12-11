@@ -1,0 +1,73 @@
+# Registro de Cambios (CHANGELOG) — Tiendas La Marina
+
+Todos los cambios relevantes del sistema se documentan cronológicamente en este archivo, indicando fecha, descripción y archivos principales afectados.
+
+---
+
+## [5.1.0] — 2026-12-11
+
+### Agregado
+- **Reestructuración integral de documentación en `/docs`:** creación de `docs/ESPECIFICACIONES.md`, `docs/MANUAL_USUARIO.md`, `docs/CHANGELOG.md`, `docs/monitor-impresion.md` y consolidación de arquitectura en `docs/arquitectura/`. Endurecimiento de `.gitignore` para claves/certificados (`*.key`, `*.csr`, `*.crt`, `*copia.env`).
+- **Tests PHPUnit para módulos recientes:** `tests/Feature/ConsultaPublicaTest.php` y `tests/Feature/SistemaReportesYAbmTest.php`.
+- **Consulta Pública de Estado de Cuenta por DNI (`/consulta`):** acceso público sin login protegido contra SQLi, XSS (CSP `default-src 'none'`), bots (honeypot) y fuerza bruta (`throttle` + `RateLimiter`), con 4 cuadros de colores (`TOTAL DEUDA`, `ATRASADO`, `INTERESES`, `A PAGAR`), `LÍMITE`/`DISPONIBLE`, proyección `MES 1`..`MES 4`, **Últimos Informes del Banco** (última fecha registrada) y **envío por correo electrónico** autocompletado y editable con firma HMAC temporal (`POST /consulta/enviar-mail`).
+  - *Archivos:* `app/Http/Controllers/ConsultaPublicaController.php`, `resources/views/consulta/index.blade.php`, `resources/views/emails/consulta-estado-cuenta.blade.php`, `routes/web.php`.
+- **Listado ABM de Comentarios de Clientes (`/sistema/comentarios-clientes`):** consulta, alta con buscador AJAX, edición y baja centralizada con filtros por jurisdicción (Chubut/TDF), sucursal, fechas y texto.
+  - *Archivos:* `app/Http/Controllers/ClienteComentarioController.php`, `resources/views/sistema/comentarios_clientes/index.blade.php`.
+- **Listado de Devoluciones Bancarias TDF y Chubut (`/sistema/devoluciones-banco`):** consulta histórica unificada BTF/BCH con cliente, fecha, código/resultado, monto, KPIs resumen y exportación CSV.
+  - *Archivos:* `app/Http/Controllers/DevolucionBancoListadoController.php`, `resources/views/sistema/devoluciones_banco/index.blade.php`.
+- **Panel Lateral en Estado de Cuenta (`/clientes/{id}/estado-cuenta`):** columna fija a la derecha con *Último Estado del Banco* (código, descripción, fecha, último débito `ACE`/`099`, cobranza y CBU/Cta.) y *Comentarios* con alta/edición/baja inline.
+  - *Archivos:* `app/Http/Controllers/ClienteController.php`, `resources/views/clientes/estado-cuenta.blade.php`.
+- **Informe Completo de Clientes para Excel `.xlsx` (`/sistema/informe-clientes`):** generador nativo OOXML sin dependencias externas (`SimpleXlsxWriter`), selector Chubut / TDF / Todos, 1 fila por cliente, 17 columnas con encabezados cortos (≤ 10 caracteres), DNI/CBU como texto exacto y comentarios unificados en una sola celda (`fecha: comentario`).
+  - *Archivos:* `app/Services/SimpleXlsxWriter.php`, `app/Http/Controllers/InformeClientesController.php`, `resources/views/sistema/informe_clientes/index.blade.php`, `resources/views/clientes/index.blade.php`.
+- **Auto-impresión post-venta en Monitor (POS):** al emitir con Monitor activo, despacha automáticamente la Factura (Hasar 2G o Láser/Comandera según el facturador) y en secuencia el Pagaré de Crédito Personal, con badges de estado en vivo y prevención de doble impresión con `Enter`.
+  - *Archivos:* `public/js/print-monitor-client.js`, `resources/views/ventas/create.blade.php`, `resources/views/ventas/imprimir.blade.php`, `resources/views/creditos/pagare.blade.php`.
+- **Preservación de búsqueda y filtros de Stock al editar productos:** guarda la URL filtrada en `session('productos_index_url')` + `return_to`, añade botón primario *Guardar y Volver a la Búsqueda* y marca visual `✓ Editado` en el listado.
+  - *Archivos:* `app/Http/Controllers/ProductoController.php`, `resources/views/productos/form.blade.php`, `resources/views/productos/show.blade.php`, `resources/views/productos/index.blade.php`.
+
+### Corregido
+- **Error 500 en `/productos/nuevo`:** eliminadas referencias indebidas a `$request` dentro de `ProductoController::create()` y `historialMovimientos()`.
+- **Discrepancia de precio en etiquetas de Stock:** `imprimirEtiqueta()`, `imprimirEtiquetasLote()` y `StockMovimientoController` priorizan siempre `productos.precio_venta`, y `Producto::booted()` sincroniza `productos_stock.precio_venta` automáticamente al cambiar el precio.
+- **Ruptura de HTML al editar producto (`/productos/{id}/editar`):** movido `x-data` de `productos/form.blade.php` a función `<script> productoFormIdentificacion()`.
+- **Bloqueo erróneo de límite crediticio:** `Cliente::getLimiteEfectivoAttribute()` prioriza siempre `clientes.limite` sobre filas auto-referenciadas viejas de `cliente_autorizados.limite_aut` (`$500`), sincronizando `limite_aut` al modificar límites.
+- **Visibilidad en Stock:** agrandado 100% (28×28 px) el ícono de impresora de etiquetas en `productos/index.blade.php`.
+
+---
+
+## [5.0.0] — 2026-12-10
+
+### Agregado
+- **Hub ABM de Tablas Auxiliares en `⚙️ Sistema`:** reorganización de `/sistema` en dos bloques (Tablas Auxiliares ABM + Operación/Seguridad/Bancos), incorporación directa de Categorías (`/categorias`) y Medios de Pago (`/sistema/medios-pago`), y nuevos ABM completos para **Estados Bancarios** (`/sistema/estados-banco`) y **Condiciones de IVA** (`/sistema/condiciones-iva`).
+  - *Archivos:* `app/Http/Controllers/CondicionIvaController.php`, `app/Http/Controllers/EstadoBancoController.php`, `resources/views/sistema/index.blade.php`, `resources/views/sistema/estados_banco/index.blade.php`, `resources/views/sistema/condiciones_iva/index.blade.php`, `resources/views/categorias/index.blade.php`.
+- **Buscador interactivo de Proveedores por letra/nombre:** combobox Alpine.js ordenado A–Z (nombre primero + badge `[legajo]`, búsqueda insensible a acentos por letra inicial o legajo) en alta/edición de productos y remitos.
+  - *Archivos:* `resources/views/productos/create.blade.php`, `resources/views/productos/form.blade.php`, `resources/views/proveedores/remitos/create.blade.php`, `resources/views/productos/index.blade.php`, `resources/views/proveedores/remitos/index.blade.php`.
+
+### Corregido
+- **Monitor de Impresión Go v2.10:** corregido XML de Cierre Diario Z Hasar 2G (`<CerrarJornadaFiscal><Reporte>ReporteZ</Reporte></CerrarJornadaFiscal>`) y detección de Chrome/Edge/Brave 64-bit (`ProgramW6432`) desde binario 32-bit WOW64.
+- **Sincronización Chubut (`app:export-chubut-sync` / `app:apply-chubut-sync`):** recuperado `saldo_actual` en 3.137 cuotas vigentes/futuras con `A_PAGAR = 0` en BD legacy (`$0,00` diferencia de cartera) y alineado el lote activo de Chubut a `variables.PRESENTACION - 1` (`#106` = Este Mes).
+
+---
+
+## [4.9.0] — 2026-12-09
+
+### Agregado
+- **Impresión instantánea de etiquetas en Remitos:** por renglón (`🏷️ (N)` / `🏷️ +dif` / `✓ (N)` respetando precio editado `?precio=`), en lote completo/pendientes y automática al crear artículos en Alta Rápida.
+- **Regla provisoria de respaldo Antártida → San Martín (`StockFallbackService`):** descuenta automáticamente faltantes de Antártida desde San Martín con traslado auditado y toggle en 1 clic desde `/sistema`.
+- **Compensación automática Saldo a Favor ↔ Cuenta Corriente + cobro combinado multipago en Cta. Cte.**
+- **Monitor de Impresión Go v2.2 → v2.9:** binario universal Win 7–11 (`GOARCH=386`, Win32 `EnumPrintersW` nativo), `SumatraPDF.exe` 32-bit embebido, anti-congelamiento QuickEdit CMD, Zebra Code 39 con `*`, precio grande recuadrado, altura EPL2 anti-etiqueta-blanca, descuentos 100% (`$0.00`) / parciales / globales en Hasar 2G y `TiqueNotaCredito` con `<CargarDocumentoAsociado>`.
+
+### Corregido
+- Evitado reenvío duplicado a Hasar 2G al imprimir Pagaré o Media A4 desde el modal de éxito POS y respetado `LaMarinaPrint` desde el botón global de impresión del modal.
+- Acotado el visor de cámara en `/movil/traslados` a `185px` centrado en el lector de códigos.
+- Recuperadas cuotas atrasadas impagas de Ushuaia (`CUOTA_ATRASADA`/`ATRASADO` de `db.mdb`) sin sobrescribir cobros registrados en Laravel.
+
+---
+
+## [4.8.0] — 2026-12-08
+
+### Agregado
+- **Módulo Móvil Independiente de Traslados con Cámara (`/movil/traslados`):** escáner de códigos de barra con cámara trasera, linterna, beep y aprobación unitaria/lote con botón *Deshacer*.
+- **Modo App de Escritorio (PWA):** `public/manifest.webmanifest` y Modal Universal (`window.openAppModal`) eliminando pestañas externas.
+- **Descarga en 1 clic del Monitor de Impresoras (`/sistema/impresion/descargar-monitor`):** empaquetado ZIP automático (`LaMarina-PrintMonitor-Windows.zip`).
+- **Ciclo seguro 3 estados en Envíos Bancarios (`/bancos/envios`):** `borrador` → `enviado` → `parcial`/`conciliado`, formatos oficiales BTF `.prn` / `OUTDBE` y BCH `.txt` / `.rendi`, condonación de mora post-corte día 20 y etiqueta `📤 Enviado al cobro` en Estado de Cuenta.
+- **Mejoras en Clientes y Créditos:** columna `A Pagar (Mes)` con semáforo de mora, menú resaltado, transferencia de crédito entre clientes, movimiento de presentación (`-1` / `Al Mes Actual` / `+1`) y acceso directo `📊 Estado de Cuenta` en POS.
+- **Comandos de regularización y sincronización:** `app:export-chubut-sync`, `app:apply-chubut-sync`, `app:descontar-antartida-de-san-martin`, `app:descontar-ventas-antartida`.

@@ -743,3 +743,19 @@ Migración: `2026_12_07_170000_separate_credito_personal_and_cuenta_corriente.ph
 - **Trazabilidad en `cliente_novedades` de operaciones avanzadas sobre `Credito`:**
   - `origen_accion = 'transferencia_credito'` (asentada tanto en el titular saliente como en el entrante al ejecutar `CreditoController@transferir`).
   - `origen_accion = 'cambio_presentacion_credito'` (asentada al ejecutar `CreditoController@moverPresentacion`, preservando la regla de que toda presentación futura placeholder se crea con `fecha_fin` no nula para no alterar `Presentacion::activaParaProvincia()` y es reutilizada mediante `updateOrCreate` en `PresentacionController@cambiar`).
+
+---
+
+## 9. Actualización de Esquema y Reglas de Modelo (Revisión 11/12/2026)
+
+### 9.1 Tablas y Modelos Adicionales Incorporados al Esquema (Total: 41 tablas · 32 modelos)
+1. **`remitos_proveedores` (`App\Models\RemitoProveedor`):** cabecera de ingresos de mercadería por proveedor (`proveedor_id`, `sucursal_id`, `numero_remito`, `fecha_recepcion`, `estado` [`parcial`/`completado`], `observaciones`, `usuario_id`).
+2. **`remitos_proveedores_items` (`App\Models\RemitoProveedorItem`):** renglones de cada remito (`remito_id`, `producto_id`, `cantidad`, `precio_costo`, `precio_venta`), soporta entregas parciales con ajuste de stock por diferencia (delta).
+3. **`condiciones_iva` (`App\Models\CondicionIva`):** catálogo fiscal ABM (`/sistema/condiciones-iva`) vinculado a proveedores (`nombre`, `codigo_afip`), con bloqueo de eliminación si posee proveedores asociados.
+4. **`estados_banco` (`App\Models\EstadoBanco`):** catálogo ABM (`/sistema/estados-banco`) de códigos bancarios de retorno/rechazo BTF y BCH (`codigo`, `descripcion`).
+5. **`devolucion_bancarias` (`App\Models\DevolucionBancaria`):** tabla/modelo residual histórico sin uso operativo (las devoluciones activas residen en `envios_bancarios` + `envios_bancarios_items`).
+
+### 9.2 Reglas Críticas Actualizadas en Modelos Existentes
+- **`Cliente::getLimiteEfectivoAttribute()`:** prioriza siempre `clientes.limite` cuando `> 0`. Solo consulta `cliente_autorizados` (`where id_titular != id`) si la persona no tiene límite propio (`limite <= 0`) y actúa únicamente como adicional de otro titular. Al actualizar `clientes.limite` en `ClienteController@update` o `VentaController@actualizarLimiteCliente`, se sincroniza cualquier fila auto-referenciada (`id_titular = id_autorizado`) en `cliente_autorizados`.
+- **`Producto::booted()`:** registra un hook `saved` que, cada vez que cambia `productos.precio_venta > 0`, sincroniza automáticamente `productos_stock.precio_venta` en todas las sucursales para mantener consistencia absoluta entre POS, catálogo y etiquetas.
+- **Lote Activo de Chubut (`presentaciones`):** alineado a `variables.PRESENTACION - 1` del sistema legacy (`#106` = Este Mes Diciembre 2026; `#107` = 1° Mes Próx. Enero 2027), y todas las cuotas abiertas/futuras (`PRESENTACION >= 107`) conservan su `saldo_actual = valor_base + intereses - entrego`.
