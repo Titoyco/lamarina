@@ -105,13 +105,41 @@
         throw errConn;
     }
 
+    function tieneConfigGuardada() {
+        try {
+            return window.localStorage.getItem(STORAGE_KEY) !== null;
+        } catch (e) {
+            return false;
+        }
+    }
+
     function usaMonitor(tipoDoc) {
         const cfg = getConfig();
         return (cfg.rutas && cfg.rutas[tipoDoc]) === 'monitor';
     }
 
-    function capturarHtmlImprimible(formato) {
-        const clone = document.documentElement.cloneNode(true);
+    /**
+     * Determina si debe auto-imprimirse un documento por el Monitor Local cuando éste está activo:
+     * - Si el usuario guardó una configuración en /sistema/impresion:
+     *     - 'monitor' => true (si el canal no está en 'ninguna')
+     *     - 'windows' => false (respeta elección explícita del usuario)
+     * - Si el usuario aún no guardó preferencias en localStorage pero el Monitor está corriendo
+     *   y tiene el canal configurado y disponible => true (funciona automáticamente apenas se activa el Monitor).
+     */
+    function debeAutoImprimirMonitor(tipoDoc, canalMonitor, estadoMonitor) {
+        if (!estadoMonitor || !estadoMonitor.canales) return false;
+        const canal = estadoMonitor.canales[canalMonitor];
+        if (!canal || canal.modo_conexion === 'ninguna' || canal.habilitada === false) {
+            return false;
+        }
+        if (tieneConfigGuardada()) {
+            return usaMonitor(tipoDoc);
+        }
+        return !!canal.disponible;
+    }
+
+    function capturarHtmlDeDocumento(doc, formato) {
+        const clone = doc.documentElement.cloneNode(true);
         // Remover toolbars de pantalla, botones no-print y scripts antes de enviar al motor PDF
         clone.querySelectorAll('.no-print, .toolbar, script, [data-no-print]').forEach(el => el.remove());
 
@@ -127,7 +155,7 @@
         });
 
         // Asegurar limpieza de padding/fondo de pantalla en el clon
-        const styleFix = document.createElement('style');
+        const styleFix = doc.createElement('style');
         styleFix.textContent = `
             body { background: #ffffff !important; padding: 0 !important; margin: 0 !important; }
             .no-print, .toolbar { display: none !important; }
@@ -136,6 +164,10 @@
         if (head) head.appendChild(styleFix);
 
         return '<!DOCTYPE html>\n' + clone.outerHTML;
+    }
+
+    function capturarHtmlImprimible(formato) {
+        return capturarHtmlDeDocumento(document, formato);
     }
 
     function mostrarAviso(mensaje, esError) {
@@ -156,10 +188,18 @@
         el._t = setTimeout(() => { el.style.display = 'none'; }, 4500);
     }
 
-    async function consultarEstado(refresh) {
+    async function consultarEstado(refresh, timeoutMs) {
         const q = refresh ? '?refresh=1&ping=1' : '';
-        const { base, data } = await requestMonitor('/api/estado' + q, { method: 'GET', timeoutMs: 8000 });
+        const { base, data } = await requestMonitor('/api/estado' + q, { method: 'GET', timeoutMs: timeoutMs || 8000 });
         return Object.assign({ base_url: base }, data);
+    }
+
+    async function consultarEstadoRapido(timeoutMs) {
+        try {
+            return await consultarEstado(false, timeoutMs || 1800);
+        } catch (e) {
+            return null;
+        }
     }
 
     async function guardarCanalMonitor(canalId, canalObj) {
@@ -268,6 +308,70 @@
         }
     }
 
+    /**
+     * Carga silenciosamente una URL imprimible de la app en un iframe oculto (para que se resuelvan
+     * estilos Tailwind/CSS e imágenes QR), captura el HTML limpio y lo envía directo al Monitor.
+     */
+    async function imprimirDesdeUrl(tipoDoc, url, opts) {
+        opts = opts || {};
+        if (!url || url === '#' || url === 'about:blank') {
+            throw new Error('URL de comprobante inválida.');
+        }
+
+        let targetUrl = url;
+        if (targetUrl.indexOf('embed=1') === -1) {
+            targetUrl += (targetUrl.indexOf('?') === -1 ? '?embed=1' : '&embed=1');
+        }
+
+        const iframe = document.createElement('iframe');
+        iframe.setAttribute('aria-hidden', 'true');
+        iframe.style.cssText = 'position:fixed;left:-9999px;top:0;width:920px;height:1280px;visibility:hidden;pointer-events:none;border:0;';
+
+        try {
+            await new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('Tiempo de espera agotado al preparar comprobante para imprimir.')), 12000);
+                iframe.onload = () => {
+                    clearTimeout(timer);
+                    // Breve pausa para que Tailwind CDN / imágenes QR terminen de renderizar en el iframe
+                    setTimeout(resolve, 350);
+                };
+                iframe.onerror = () => {
+                    clearTimeout(timer);
+                    reject(new Error('No se pudo cargar el comprobante para enviar al Monitor.'));
+                };
+                document.body.appendChild(iframe);
+                iframe.src = targetUrl;
+            });
+
+            const doc = iframe.contentDocument;
+            const win = iframe.contentWindow;
+            if (!doc || !doc.documentElement) {
+                throw new Error('No se pudo leer el contenido HTML del comprobante.');
+            }
+
+            const html = capturarHtmlDeDocumento(doc, opts.formato || 'a4');
+            let ticketData = opts.ticketData || null;
+            if (!ticketData && tipoDoc === 'facturas_ticket' && win && win.VENTA_TICKET_DATA) {
+                ticketData = win.VENTA_TICKET_DATA;
+            }
+
+            const res = await imprimirDocumentoActual({
+                tipoDoc: tipoDoc,
+                canal: opts.canal,
+                titulo: opts.titulo || doc.title || 'Comprobante La Marina',
+                formato: opts.formato || (tipoDoc === 'facturas_ticket' ? 'ticket' : 'a4'),
+                copias: opts.copias || 1,
+                html: html,
+                ticketData: ticketData,
+            });
+            return { modo: 'monitor', exito: true, data: res };
+        } finally {
+            if (iframe.parentNode) {
+                iframe.parentNode.removeChild(iframe);
+            }
+        }
+    }
+
     window.LaMarinaPrint = {
         STORAGE_KEY,
         DEFAULT_CONFIG,
@@ -275,14 +379,18 @@
         saveConfig,
         getBaseUrls,
         getMonitorPageUrl,
+        tieneConfigGuardada,
         usaMonitor,
+        debeAutoImprimirMonitor,
         consultarEstado,
+        consultarEstadoRapido,
         guardarCanalMonitor,
         abrirPropiedadesWindows,
         probarCanal,
         imprimirEtiquetas,
         imprimirTicket,
         imprimirDocumentoActual,
+        imprimirDesdeUrl,
         despacharImpresion,
         mostrarAviso,
     };

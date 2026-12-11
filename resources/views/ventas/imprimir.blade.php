@@ -726,14 +726,14 @@
         function imprimirComprobanteVenta(extra) {
             const tipoDoc = VENTA_FORMATO === 'ticket' ? 'facturas_ticket' : 'facturas_a4';
             if (window.LaMarinaPrint) {
-                window.LaMarinaPrint.despacharImpresion(tipoDoc, Object.assign({
+                return window.LaMarinaPrint.despacharImpresion(tipoDoc, Object.assign({
                     titulo: @js($venta->tipo_comprobante_nombre . ' #' . $venta->comprobante),
                     formato: VENTA_FORMATO === 'ticket' ? 'ticket' : 'a5',
                     ticketData: VENTA_FORMATO === 'ticket' ? VENTA_TICKET_DATA : null
                 }, extra || {}));
-            } else {
-                window.print();
             }
+            window.print();
+            return Promise.resolve({ modo: 'windows', exito: true });
         }
     </script>
 </body>

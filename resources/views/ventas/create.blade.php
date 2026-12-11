@@ -1,4 +1,5 @@
 <x-app-layout>
+    <script src="{{ asset('js/print-monitor-client.js') }}"></script>
     <div class="max-w-7xl mx-auto py-2" x-data="posApp()" x-init="initPos()">
         
         <!-- Header Superior del POS -->
@@ -1894,6 +1895,36 @@
                                         <span x-text="ventaExitosa.hasar_ya_impreso ? '✅ Impreso en Hasar 2G' : '⚠️ Hasar 2G pendiente'"></span>
                                     </span>
                                 </template>
+                                <template x-if="ventaExitosa.factura_auto_estado">
+                                    <span class="inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded border"
+                                          :title="ventaExitosa.factura_auto_msg || ''"
+                                          :class="ventaExitosa.factura_auto_estado === 'ok'
+                                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                              : (ventaExitosa.factura_auto_estado === 'enviando'
+                                                  ? 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950/60 dark:text-sky-300 animate-pulse'
+                                                  : 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300')">
+                                        <span x-text="ventaExitosa.factura_auto_estado === 'ok'
+                                            ? '✅ Factura enviada a impresora'
+                                            : (ventaExitosa.factura_auto_estado === 'enviando'
+                                                ? '⏳ Enviando Factura...'
+                                                : ('⚠️ Factura: ' + (ventaExitosa.factura_auto_msg || 'Error de impresión')))"></span>
+                                    </span>
+                                </template>
+                                <template x-if="ventaExitosa.pagare_auto_estado">
+                                    <span class="inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded border"
+                                          :title="ventaExitosa.pagare_auto_msg || ''"
+                                          :class="ventaExitosa.pagare_auto_estado === 'ok'
+                                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                              : (ventaExitosa.pagare_auto_estado === 'enviando'
+                                                  ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 animate-pulse'
+                                                  : 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300')">
+                                        <span x-text="ventaExitosa.pagare_auto_estado === 'ok'
+                                            ? '✅ Pagaré enviado a impresora'
+                                            : (ventaExitosa.pagare_auto_estado === 'enviando'
+                                                ? '⏳ Enviando Pagaré...'
+                                                : ('⚠️ Pagaré: ' + (ventaExitosa.pagare_auto_msg || 'Error de impresión')))"></span>
+                                    </span>
+                                </template>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="text-xs text-slate-600 dark:text-slate-300 font-bold" x-text="'Total Facturado: $ ' + formatDinero(ventaExitosa.total)"></span>
@@ -2854,15 +2885,21 @@
                             comprobante_vinculado_numero: data.comprobante_vinculado_numero || null,
                             comprobante_vinculado_label: data.comprobante_vinculado_label || null,
                             comprobante_vinculado_url: data.comprobante_vinculado_url || null,
-                            comprobante_vinculado_imprimir_url: data.comprobante_vinculado_imprimir_url || null
+                            comprobante_vinculado_imprimir_url: data.comprobante_vinculado_imprimir_url || null,
+                            factura_auto_estado: '',
+                            factura_auto_msg: '',
+                            pagare_auto_estado: '',
+                            pagare_auto_msg: ''
                         };
                         this.emailFacturaDestino = (data.cliente_email || this.clienteSeleccionado?.email || '').trim();
                         this.emailFacturaEstadoMsg = '';
                         this.emailFacturaEstadoOk = false;
-                        this.documentoExitoTipo = (data.id_credito && data.pagare_url) ? 'pagare' : (data.formato_impresion || 'a5');
+                        const formatoDefaultCambio = data.formato_impresion || 'a5';
+                        this.documentoExitoTipo = (data.id_credito && data.pagare_url) ? 'pagare' : formatoDefaultCambio;
                         this.limpiarCambioDirecto();
                         this.modalExito = true;
                         this.focusBtnImprimirExito();
+                        this.autoImprimirPostVentaMonitor(this.ventaExitosa, formatoDefaultCambio);
                     } catch (e) {
                         alert('Error de conexión al procesar el cambio.');
                     } finally {
@@ -3464,7 +3501,11 @@
                     enviar_email_url: null,
                     redirect_url: '#',
                     id_credito: null,
-                    pagare_url: null
+                    pagare_url: null,
+                    factura_auto_estado: '',
+                    factura_auto_msg: '',
+                    pagare_auto_estado: '',
+                    pagare_auto_msg: ''
                 },
                 emailFacturaDestino: '',
                 enviandoEmailFactura: false,
@@ -3563,6 +3604,114 @@
                     const ok = await this.enviarAHasarBridge(this.ventaExitosa.hasar_payload, true);
                     if (ok) {
                         this.ventaExitosa.hasar_ya_impreso = true;
+                    }
+                },
+                /**
+                 * Cuando La Marina Print Monitor está activo en esta PC, envía automáticamente:
+                 * 1. La Factura (a Láser/Epson o Comandera) si el facturador NO es Hasar 2G (ya que Hasar ya imprimió su ticket fiscal).
+                 * 2. El Pagaré de Crédito Personal (a Láser/Epson en canal Documentos) tanto para terminales Hasar como ARCA.
+                 * Se ejecutan de forma secuencial para respetar el orden en la cola de impresión.
+                 */
+                async autoImprimirPostVentaMonitor(ventaObj, formatoDefault = 'a5') {
+                    if (!ventaObj || !ventaObj.id || ventaObj.es_presupuesto || !window.LaMarinaPrint) return;
+                    const ventaIdRef = ventaObj.id;
+
+                    const estadoMonitor = await window.LaMarinaPrint.consultarEstadoRapido(1800);
+                    if (!estadoMonitor || !this.ventaExitosa || this.ventaExitosa.id !== ventaIdRef) return;
+
+                    let envioAlgo = false;
+
+                    // 1) FACTURA ELECTRÓNICA / LÁSER / COMANDERA (si el facturador NO es Hasar 2G)
+                    if (ventaObj.tipo_emision !== 'fiscal_hasar') {
+                        let tipoDocFact = null;
+                        let urlFact = null;
+                        let fmtFact = 'a5';
+
+                        const quiereTicket = formatoDefault === 'ticket';
+                        const monTicket = window.LaMarinaPrint.debeAutoImprimirMonitor('facturas_ticket', 'comandera', estadoMonitor);
+                        const monA4 = window.LaMarinaPrint.debeAutoImprimirMonitor('facturas_a4', 'documentos', estadoMonitor);
+
+                        if (quiereTicket && monTicket && ventaObj.ticket_url) {
+                            tipoDocFact = 'facturas_ticket';
+                            urlFact = ventaObj.ticket_url;
+                            fmtFact = 'ticket';
+                        } else if (monA4 && (ventaObj.a5_url || ventaObj.a4_url)) {
+                            tipoDocFact = 'facturas_a4';
+                            urlFact = ventaObj.a5_url || ventaObj.a4_url;
+                            fmtFact = 'a5';
+                        } else if (monTicket && ventaObj.ticket_url) {
+                            tipoDocFact = 'facturas_ticket';
+                            urlFact = ventaObj.ticket_url;
+                            fmtFact = 'ticket';
+                        }
+
+                        if (tipoDocFact && urlFact) {
+                            envioAlgo = true;
+                            this.ventaExitosa.factura_auto_estado = 'enviando';
+                            this.ventaExitosa.factura_auto_msg = '';
+                            try {
+                                const resFact = await window.LaMarinaPrint.imprimirDesdeUrl(tipoDocFact, urlFact, {
+                                    titulo: 'Factura #' + (ventaObj.comprobante || ventaObj.id),
+                                    formato: fmtFact
+                                });
+                                if (this.ventaExitosa && this.ventaExitosa.id === ventaIdRef) {
+                                    this.ventaExitosa.factura_auto_estado = 'ok';
+                                    this.ventaExitosa.factura_auto_msg = (resFact && resFact.data && resFact.data.mensaje) || 'Factura enviada correctamente';
+                                }
+                            } catch (err) {
+                                console.warn('Auto-impresión Factura Monitor:', err);
+                                if (this.ventaExitosa && this.ventaExitosa.id === ventaIdRef) {
+                                    this.ventaExitosa.factura_auto_estado = 'error';
+                                    this.ventaExitosa.factura_auto_msg = (err && err.message) || 'No se pudo imprimir';
+                                }
+                            }
+                        }
+                    }
+
+                    if (!this.ventaExitosa || this.ventaExitosa.id !== ventaIdRef) return;
+
+                    // 2) PAGARÉ DE CRÉDITO PERSONAL (aplica tanto a terminales Hasar 2G como ARCA/Láser)
+                    if (ventaObj.id_credito && ventaObj.pagare_url) {
+                        const monPagare = window.LaMarinaPrint.debeAutoImprimirMonitor('pagares', 'documentos', estadoMonitor);
+                        if (monPagare) {
+                            envioAlgo = true;
+                            this.ventaExitosa.pagare_auto_estado = 'enviando';
+                            this.ventaExitosa.pagare_auto_msg = '';
+                            try {
+                                const resPag = await window.LaMarinaPrint.imprimirDesdeUrl('pagares', ventaObj.pagare_url, {
+                                    titulo: 'Pagaré Crédito #' + ventaObj.id_credito + ' (Fact. #' + (ventaObj.comprobante || ventaObj.id) + ')',
+                                    formato: 'a4'
+                                });
+                                if (this.ventaExitosa && this.ventaExitosa.id === ventaIdRef) {
+                                    this.ventaExitosa.pagare_auto_estado = 'ok';
+                                    this.ventaExitosa.pagare_auto_msg = (resPag && resPag.data && resPag.data.mensaje) || 'Pagaré enviado correctamente';
+                                }
+                            } catch (err) {
+                                console.warn('Auto-impresión Pagaré Monitor:', err);
+                                if (this.ventaExitosa && this.ventaExitosa.id === ventaIdRef) {
+                                    this.ventaExitosa.pagare_auto_estado = 'error';
+                                    this.ventaExitosa.pagare_auto_msg = (err && err.message) || 'No se pudo imprimir';
+                                }
+                            }
+                        }
+                    }
+
+                    if (!envioAlgo || !this.ventaExitosa || this.ventaExitosa.id !== ventaIdRef) return;
+
+                    // Si ya salieron impresos todos los documentos correspondientes, marcar como impreso
+                    // para que presionar ENTER pase directo a "Siguiente Venta" sin duplicar impresiones
+                    const facturaLista = (this.ventaExitosa.tipo_emision === 'fiscal_hasar' && this.ventaExitosa.hasar_ya_impreso)
+                        || this.ventaExitosa.factura_auto_estado === 'ok';
+                    const pagareListo = !this.ventaExitosa.pagare_url
+                        || this.ventaExitosa.pagare_auto_estado === 'ok';
+
+                    if (facturaLista && pagareListo) {
+                        this.yaImprimioExito = true;
+                        this.$nextTick(() => {
+                            if (this.modalExito && this.$refs.btnSiguienteVentaExito) {
+                                this.$refs.btnSiguienteVentaExito.focus();
+                            }
+                        });
                     }
                 },
                 imprimirComprobanteExito(volverAComenzar = false) {
@@ -5136,7 +5285,11 @@
                             comprobante_vinculado_numero: data.comprobante_vinculado_numero || null,
                             comprobante_vinculado_label: data.comprobante_vinculado_label || null,
                             comprobante_vinculado_url: data.comprobante_vinculado_url || null,
-                            comprobante_vinculado_imprimir_url: data.comprobante_vinculado_imprimir_url || null
+                            comprobante_vinculado_imprimir_url: data.comprobante_vinculado_imprimir_url || null,
+                            factura_auto_estado: '',
+                            factura_auto_msg: '',
+                            pagare_auto_estado: '',
+                            pagare_auto_msg: ''
                         };
                         this.emailFacturaDestino = (data.cliente_email || this.clienteSeleccionado?.email || '').trim();
                         this.emailFacturaEstadoMsg = '';
@@ -5146,6 +5299,7 @@
                         this.documentoExitoTipo = (data.id_credito && data.pagare_url) ? 'pagare' : formatoDefault;
                         this.modalExito = true;
                         this.focusBtnImprimirExito();
+                        this.autoImprimirPostVentaMonitor(this.ventaExitosa, formatoDefault);
                     } catch (e) {
                         console.error('Error al enviar venta:', e);
                         alert('Error de conexión al emitir la factura.');
@@ -5198,7 +5352,11 @@
                         enviar_email_url: null,
                         redirect_url: '#',
                         id_credito: null,
-                        pagare_url: null
+                        pagare_url: null,
+                        factura_auto_estado: '',
+                        factura_auto_msg: '',
+                        pagare_auto_estado: '',
+                        pagare_auto_msg: ''
                     };
                     this.focusInicialSegunModo();
                 }

@@ -7,13 +7,13 @@
     <script type="text/javascript">
         function imprimirPagare(extra) {
             if (window.LaMarinaPrint) {
-                window.LaMarinaPrint.despacharImpresion('pagares', Object.assign({
+                return window.LaMarinaPrint.despacharImpresion('pagares', Object.assign({
                     titulo: 'Pagaré Crédito #{{ $credito->full_identificador }}',
                     formato: 'a4'
                 }, extra || {}));
-            } else {
-                window.print();
             }
+            window.print();
+            return Promise.resolve({ modo: 'windows', exito: true });
         }
         function imprimir() {
             setTimeout(function(){
