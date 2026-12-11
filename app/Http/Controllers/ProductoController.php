@@ -22,6 +22,12 @@ class ProductoController extends Controller
      */
     public function index(Request $request)
     {
+        // Guardar la URL exacta del listado (con búsqueda, filtros, orden y página)
+        // para volver al mismo grupo luego de editar o ver la ficha de un producto.
+        if (!$request->filled('export')) {
+            session(['productos_index_url' => $request->fullUrl()]);
+        }
+
         $sucursales = Sucursal::orderBy('id')->get();
         $sucursalActiva = config('app.sucursal_activa');
         $sucursalActivaId = $sucursalActiva ? $sucursalActiva->id : (session('sucursal_activa_id') ?? Auth::user()?->id_sucursal ?? 1);
@@ -424,6 +430,12 @@ class ProductoController extends Controller
         $proveedores = Proveedor::where('activo', true)
             ->orderByRaw('CASE WHEN legajo IS NULL THEN 1 ELSE 0 END, legajo ASC, nombre ASC')
             ->get();
+        // Guardar la URL exacta del listado (con búsqueda, filtros, orden y página)
+        // para volver al mismo grupo luego de editar o ver la ficha de un producto.
+        if (!$request->filled('export')) {
+            session(['productos_index_url' => $request->fullUrl()]);
+        }
+
         $sucursales = Sucursal::orderBy('id')->get();
         $sucursalActivaId = session('sucursal_activa_id') ?? Auth::user()?->id_sucursal ?? 1;
         $tallesSugeridos = Producto::listaTallesSugeridos();
@@ -925,17 +937,50 @@ class ProductoController extends Controller
     }
 
     /**
+     * Resuelve de forma segura la URL de retorno al listado de Stock preservando búsqueda y filtros.
+     */
+    protected function resolveListadoReturnUrl(?string $candidate = null): string
+    {
+        $fallback = route('productos.index');
+        $raw = trim((string) ($candidate ?: session('productos_index_url', '')));
+        if ($raw === '') {
+            return $fallback;
+        }
+
+        $parsed = parse_url($raw);
+        if ($parsed === false) {
+            return $fallback;
+        }
+
+        // Si incluye host, debe coincidir con la aplicación actual (evita open redirect)
+        if (!empty($parsed['host'])) {
+            $appHost = parse_url(url('/'), PHP_URL_HOST);
+            if ($appHost && strcasecmp($parsed['host'], $appHost) !== 0) {
+                return $fallback;
+            }
+        }
+
+        $path = $parsed['path'] ?? '';
+        if ($path !== '/productos' && !str_ends_with($path, '/productos')) {
+            return $fallback;
+        }
+
+        return $raw;
+    }
+
+    /**
      * Formulario de edición.
      */
-    public function edit(Producto $producto)
+    public function edit(Request $request, Producto $producto)
     {
         $categorias = ProductoCategoria::orderBy('nombre')->get();
         $subcategorias = ProductoSubcategoria::orderBy('nombre')->get();
         $proveedores = Proveedor::where('activo', true)->orderBy('nombre')->get();
         $sucursales = Sucursal::orderBy('nombre')->get();
         $tallesSugeridos = Producto::listaTallesSugeridos();
+        $listadoReturnUrl = $this->resolveListadoReturnUrl($request->query('return_to'));
 
-        return view('productos.form', compact('producto', 'categorias', 'subcategorias', 'proveedores', 'sucursales', 'tallesSugeridos'));
+        return view('productos.form', compact('producto', 'categorias', 'subcategorias', 'proveedores', 'sucursales', 'tallesSugeridos', 'listadoReturnUrl'));
     }
 
     /**
@@ -998,8 +1043,16 @@ class ProductoController extends Controller
             $producto->stocks()->update(['stock' => 0, 'stock_minimo' => 0]);
         }
 
-        return redirect()->route('productos.show', $producto->id)
-                         ->with('success', "Producto '{$producto->descripcion}' actualizado correctamente.");
+        if ($request->input('post_guardar', 'listado') === 'ficha') {
+            return redirect()->route('productos.show', $producto->id)
+                             ->with('success', "Producto '{$producto->descripcion}' actualizado correctamente.");
+        }
+
+        $returnUrl = $this->resolveListadoReturnUrl($request->input('return_to'));
+
+        return redirect()->to($returnUrl)
+                         ->with('success', "Producto '{$producto->descripcion}' ({$producto->codigo}) actualizado correctamente.")
+                         ->with('producto_editado_id', $producto->id);
     }
 
     /**
@@ -1009,7 +1062,7 @@ class ProductoController extends Controller
     {
         $producto->delete();
 
-        return redirect()->route('productos.index')
+        return redirect()->to($this->resolveListadoReturnUrl())
                          ->with('success', "El producto ha sido dado de baja del catálogo.");
     }
 
@@ -1164,6 +1217,12 @@ class ProductoController extends Controller
             ? (int) $request->sucursal_id
             : null;
         $tipoFiltro = $request->get('tipo', 'all');
+
+        // Guardar la URL exacta del listado (con búsqueda, filtros, orden y página)
+        // para volver al mismo grupo luego de editar o ver la ficha de un producto.
+        if (!$request->filled('export')) {
+            session(['productos_index_url' => $request->fullUrl()]);
+        }
 
         $sucursales = Sucursal::orderBy('id')->get();
         $stocksRows = ProductoStock::where('producto_id', $producto->id)->get()->keyBy('sucursal_id');

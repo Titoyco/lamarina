@@ -744,13 +744,16 @@
                         $esAgotado = !$esGenerico && $stockTotal <= 0;
                         $esBajo = !$esGenerico && $stockTotal > 0 && $stockTotal <= (float)$producto->stock_minimo;
                         
-                        $rowHover = $esGenerico
-                            ? 'bg-blue-50/20 dark:bg-blue-950/10 hover:bg-blue-50/70 dark:hover:bg-slate-700/60 border-l-4 border-l-blue-400 hover:border-l-blue-600'
-                            : ($esAgotado 
-                                ? 'bg-slate-50/50 dark:bg-slate-900/20 hover:bg-slate-100/70 dark:hover:bg-slate-700/60 border-l-4 border-l-transparent hover:border-l-slate-400'
-                                : ($esBajo 
-                                    ? 'bg-amber-50/40 dark:bg-amber-950/20 hover:bg-amber-100/60 dark:hover:bg-amber-900/40 border-l-4 border-l-amber-400 hover:border-l-amber-500'
-                                    : 'bg-white dark:bg-slate-800/90 hover:bg-blue-50/90 dark:hover:bg-slate-700/80 border-l-4 border-l-transparent hover:border-l-blue-500'));
+                        $recienEditado = (int) session('producto_editado_id') === (int) $producto->id;
+                        $rowHover = $recienEditado
+                            ? 'bg-emerald-50/80 dark:bg-emerald-950/40 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/40 border-l-4 border-l-emerald-500'
+                            : ($esGenerico
+                                ? 'bg-blue-50/20 dark:bg-blue-950/10 hover:bg-blue-50/70 dark:hover:bg-slate-700/60 border-l-4 border-l-blue-400 hover:border-l-blue-600'
+                                : ($esAgotado 
+                                    ? 'bg-slate-50/50 dark:bg-slate-900/20 hover:bg-slate-100/70 dark:hover:bg-slate-700/60 border-l-4 border-l-transparent hover:border-l-slate-400'
+                                    : ($esBajo 
+                                        ? 'bg-amber-50/40 dark:bg-amber-950/20 hover:bg-amber-100/60 dark:hover:bg-amber-900/40 border-l-4 border-l-amber-400 hover:border-l-amber-500'
+                                        : 'bg-white dark:bg-slate-800/90 hover:bg-blue-50/90 dark:hover:bg-slate-700/80 border-l-4 border-l-transparent hover:border-l-blue-500')));
                     @endphp
 
                     <tr class="{{ $rowHover }} transition-all duration-150 cursor-pointer hover:shadow-xs group"
@@ -832,7 +835,7 @@
                                 </x-context-menu.group>
 
                                 <x-context-menu.group label="Catálogo y Precios">
-                                    <x-context-menu.item href="{{ route('productos.edit', $producto->id) }}" icon="pencil">
+                                    <x-context-menu.item href="{{ route('productos.edit', ['producto' => $producto->id, 'return_to' => request()->fullUrl()]) }}" icon="pencil">
                                         Editar Producto
                                     </x-context-menu.item>
                                 </x-context-menu.group>
@@ -857,6 +860,11 @@
                                    class="font-bold text-slate-900 dark:text-slate-100 uppercase hover:text-blue-600 dark:hover:text-blue-400 transition-colors truncate">
                                     {{ $producto->descripcion }}
                                 </a>
+                                @if($recienEditado)
+                                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200 text-[9px] font-black uppercase tracking-wider border border-emerald-300 dark:border-emerald-700">
+                                        ✓ Editado
+                                    </span>
+                                @endif
                                 @if($esGenerico)
                                     <span class="text-[9px] font-black uppercase px-1.5 py-0.2 rounded bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                                         Genérico / Sin control de stock

@@ -1,10 +1,12 @@
 <x-app-layout>
     @php
         $isEdit = isset($producto);
+        $volverListadoUrl = old('return_to', $listadoReturnUrl ?? session('productos_index_url', route('productos.index')));
+        $tieneFiltrosVolver = str_contains((string) $volverListadoUrl, '?');
     @endphp
 
     <div class="max-w-4xl mx-auto py-2">
-        <div class="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 mb-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800 mb-6">
             <div>
                 <h1 class="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <span>{{ $isEdit ? 'Editar Producto' : 'Nuevo Producto / Artículo' }}</span>
@@ -19,10 +21,18 @@
                 </p>
             </div>
 
-            <a href="{{ $isEdit ? route('productos.show', $producto->id) : route('productos.index') }}" 
-               class="inline-flex items-center gap-1 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-2xs transition-all">
-                &larr; Volver
-            </a>
+            <div class="flex items-center gap-2">
+                @if($isEdit)
+                    <a href="{{ route('productos.show', $producto->id) }}"
+                       class="inline-flex items-center gap-1 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-2xs transition-all">
+                        Ver Ficha
+                    </a>
+                @endif
+                <a href="{{ $volverListadoUrl }}" 
+                   class="inline-flex items-center gap-1 text-xs font-bold text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-white px-3 py-1.5 rounded-lg border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 shadow-2xs transition-all">
+                    &larr; {{ $tieneFiltrosVolver ? 'Volver a la Búsqueda' : 'Volver al Listado' }}
+                </a>
+            </div>
         </div>
 
         <form action="{{ $isEdit ? route('productos.update', $producto->id) : route('productos.store') }}" 
@@ -34,6 +44,7 @@
             @csrf
             @if($isEdit)
                 @method('PUT')
+                <input type="hidden" name="return_to" value="{{ $volverListadoUrl }}">
             @endif
 
             {{-- Bloque 1: Identificación y Códigos --}}
@@ -522,19 +533,29 @@
                 </div>
             @endif
 
-            {{-- Botones de Acción --}}
-            <div class="flex items-center justify-end gap-3 pt-4">
-                <a href="{{ $isEdit ? route('productos.show', $producto->id) : route('productos.index') }}" 
-                   class="px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-all">
-                    Cancelar
-                </a>
-                <button type="submit" 
+            {{-- Botones de Acción (flex-row-reverse asegura que Enter envíe "Guardar y Volver al Listado") --}}
+            <div class="flex flex-row-reverse flex-wrap items-center justify-start gap-2.5 pt-4">
+                <button type="submit"
+                        name="post_guardar"
+                        value="listado"
                         class="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md transition-all flex items-center gap-1.5">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
                     </svg>
-                    <span>{{ $isEdit ? 'Guardar Cambios' : 'Registrar Producto' }}</span>
+                    <span>{{ $isEdit ? ($tieneFiltrosVolver ? 'Guardar y Volver a la Búsqueda' : 'Guardar y Volver al Listado') : 'Registrar Producto' }}</span>
                 </button>
+                @if($isEdit)
+                    <button type="submit"
+                            name="post_guardar"
+                            value="ficha"
+                            class="px-4 py-2 text-xs font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-300 dark:border-blue-700 rounded-xl transition-all">
+                        Guardar y Ver Ficha
+                    </button>
+                @endif
+                <a href="{{ $volverListadoUrl }}" 
+                   class="px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-all">
+                    Cancelar
+                </a>
             </div>
         </form>
     </div>

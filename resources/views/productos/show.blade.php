@@ -89,9 +89,13 @@
                     <span>Editar</span>
                 </a>
 
-                <a href="{{ route('productos.index') }}" 
-                   class="px-3 py-1.5 text-xs font-bold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 rounded-lg transition-all">
-                    &larr; Catálogo
+                @php
+                    $volverListadoUrl = session('productos_index_url', route('productos.index'));
+                    $tieneFiltrosVolver = str_contains((string) $volverListadoUrl, '?');
+                @endphp
+                <a href="{{ $volverListadoUrl }}" 
+                   class="px-3 py-1.5 text-xs font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-300 dark:border-blue-700 rounded-lg transition-all">
+                    &larr; {{ $tieneFiltrosVolver ? 'Volver a la Búsqueda' : 'Volver al Catálogo' }}
                 </a>
             </div>
         </div>
