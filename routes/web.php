@@ -27,6 +27,9 @@ Route::get('/consulta', [\App\Http\Controllers\ConsultaPublicaController::class,
 Route::post('/consulta', [\App\Http\Controllers\ConsultaPublicaController::class, 'buscar'])
     ->middleware('throttle:20,1')
     ->name('consulta.publica.buscar');
+Route::post('/consulta/enviar-mail', [\App\Http\Controllers\ConsultaPublicaController::class, 'enviarMail'])
+    ->middleware('throttle:6,1')
+    ->name('consulta.publica.enviar-mail');
 
 // 1. La Raíz (Dashboard)
 Route::get('/', function () {

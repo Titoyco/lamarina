@@ -314,6 +314,162 @@
         }
         .mes-monto-cero { color: #94a3b8; font-weight: 700; }
 
+        /* ÚLTIMOS INFORMES DEL BANCO */
+        .banco-section {
+            margin-top: 18px;
+            padding-top: 16px;
+            border-top: 1.5px solid #e2e8f0;
+        }
+        .banco-header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            margin-bottom: 10px;
+        }
+        .banco-fecha-pill {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.72rem;
+            font-weight: 800;
+            background: #e0e7ff;
+            color: #3730a3;
+            padding: 3px 9px;
+            border-radius: 999px;
+        }
+        .banco-lista {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 8px;
+        }
+        .banco-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 11px 14px;
+            border-radius: 12px;
+            border: 1.5px solid #e2e8f0;
+            background: #f8fafc;
+        }
+        .banco-item-ok {
+            background: #ecfdf5;
+            border-color: #a7f3d0;
+            border-left: 5px solid #059669;
+        }
+        .banco-item-err {
+            background: #fff1f2;
+            border-color: #fecdd3;
+            border-left: 5px solid #dc2626;
+        }
+        .banco-estado {
+            font-size: 0.78rem;
+            font-weight: 900;
+            text-transform: uppercase;
+            display: inline-block;
+        }
+        .banco-estado-ok { color: #047857; }
+        .banco-estado-err { color: #be123c; }
+        .banco-cod {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.72rem;
+            font-weight: 800;
+            padding: 1px 6px;
+            border-radius: 6px;
+            background: rgba(15, 23, 42, .08);
+            color: #0f172a;
+            margin-left: 4px;
+        }
+        .banco-desc {
+            font-size: 0.74rem;
+            color: #475569;
+            margin-top: 2px;
+            font-weight: 600;
+        }
+        .banco-monto {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 1rem;
+            font-weight: 900;
+            white-space: nowrap;
+        }
+        .banco-empty {
+            font-size: 0.8rem;
+            color: #64748b;
+            font-style: italic;
+            text-align: center;
+            padding: 12px;
+            border: 1px dashed #cbd5e1;
+            border-radius: 12px;
+            background: #f8fafc;
+        }
+
+        /* ENVÍO POR MAIL */
+        .mail-box {
+            margin-top: 18px;
+            padding: 15px 16px;
+            border-radius: 16px;
+            background: #eff6ff;
+            border: 1.5px solid #bfdbfe;
+        }
+        .mail-title {
+            font-size: 0.76rem;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #1e3a8a;
+            margin-bottom: 4px;
+        }
+        .mail-sub {
+            font-size: 0.73rem;
+            color: #475569;
+            margin-bottom: 10px;
+        }
+        .mail-form {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .mail-input {
+            flex: 1 1 220px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            padding: 10px 13px;
+            border: 1.5px solid #93c5fd;
+            border-radius: 12px;
+            background: #ffffff;
+            color: #0f172a;
+            outline: none;
+        }
+        .mail-input:focus {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, .15);
+        }
+        .btn-mail {
+            flex: 0 0 auto;
+            padding: 10px 18px;
+            font-size: 0.82rem;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #ffffff;
+            background: linear-gradient(135deg, #059669 0%, #047857 100%);
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(5, 150, 105, .28);
+        }
+        .btn-mail:hover { filter: brightness(1.06); }
+        .alert-success {
+            margin-top: 10px;
+            padding: 10px 13px;
+            border-radius: 10px;
+            background: #ecfdf5;
+            border: 1.5px solid #6ee7b7;
+            color: #065f46;
+            font-size: 0.82rem;
+            font-weight: 700;
+        }
+
         .footer-note {
             margin-top: 16px;
             text-align: center;
@@ -450,6 +606,91 @@
                                 </div>
                             </div>
                         @endforeach
+                    </div>
+
+                    {{-- ÚLTIMOS INFORMES DEL BANCO (ÚLTIMA FECHA REGISTRADA) --}}
+                    <div class="banco-section">
+                        <div class="banco-header">
+                            <div class="meses-titulo" style="margin-bottom: 0;">🏦 Últimos Informes del Banco</div>
+                            @if(!empty($resultado['banco_ultima_fecha']))
+                                <span class="banco-fecha-pill">Última fecha: {{ $resultado['banco_ultima_fecha'] }}</span>
+                            @endif
+                        </div>
+
+                        @if(!empty($resultado['informes_banco']))
+                            <div class="banco-lista">
+                                @foreach($resultado['informes_banco'] as $inf)
+                                    <div class="banco-item {{ $inf['es_ok'] ? 'banco-item-ok' : 'banco-item-err' }}">
+                                        <div>
+                                            <div>
+                                                <span class="banco-estado {{ $inf['es_ok'] ? 'banco-estado-ok' : 'banco-estado-err' }}">
+                                                    {{ $inf['es_ok'] ? '✓' : '✕' }} {{ $inf['estado_label'] }}
+                                                </span>
+                                                @if(!empty($inf['codigo']))
+                                                    <span class="banco-cod">{{ $inf['codigo'] }}</span>
+                                                @endif
+                                                <span style="font-size: 0.7rem; color: #64748b; font-weight: 700; margin-left: 4px;">
+                                                    {{ $inf['banco'] }}
+                                                </span>
+                                            </div>
+                                            @if(!empty($inf['descripcion']))
+                                                <div class="banco-desc">{{ $inf['descripcion'] }}</div>
+                                            @endif
+                                        </div>
+                                        @if($inf['monto'] !== null)
+                                            <div class="banco-monto {{ $inf['es_ok'] ? 'banco-estado-ok' : 'banco-estado-err' }}">
+                                                $ {{ number_format($inf['monto'], 2, ',', '.') }}
+                                            </div>
+                                        @endif
+                                    </div>
+                                @endforeach
+                            </div>
+                        @else
+                            <div class="banco-empty">
+                                Sin informes bancarios registrados hasta la fecha.
+                            </div>
+                        @endif
+                    </div>
+
+                    {{-- ENVIAR RESUMEN POR MAIL --}}
+                    <div class="mail-box">
+                        <div class="mail-title">📧 Recibir este Estado de Cuenta por Mail</div>
+                        <div class="mail-sub">
+                            @if(!empty($resultado['email_sugerido']))
+                                Completamos el correo registrado en tu cuenta, podés modificarlo antes de enviar si lo deseás.
+                            @else
+                                Ingresá una dirección de correo electrónico para enviarte este resumen.
+                            @endif
+                        </div>
+                        <form method="POST" action="{{ route('consulta.publica.enviar-mail') }}" class="mail-form" autocomplete="off">
+                            @csrf
+                            <div class="honeypot" aria-hidden="true">
+                                <input type="text" name="website" value="" tabindex="-1" autocomplete="off">
+                            </div>
+                            <input type="hidden" name="dni" value="{{ $dniIngresado }}">
+                            <input type="hidden" name="mail_ts" value="{{ $mailTs }}">
+                            <input type="hidden" name="mail_token" value="{{ $mailToken }}">
+
+                            <input type="email"
+                                   name="email"
+                                   value="{{ $emailInput !== '' ? $emailInput : ($resultado['email_sugerido'] ?? '') }}"
+                                   maxlength="191"
+                                   required
+                                   placeholder="ejemplo@correo.com"
+                                   class="mail-input"
+                                   aria-label="Correo electrónico">
+
+                            <button type="submit" class="btn-mail">
+                                📧 Enviar por Mail
+                            </button>
+                        </form>
+
+                        @if(!empty($mailSuccess))
+                            <div class="alert-success" role="status">{{ $mailSuccess }}</div>
+                        @endif
+                        @if(!empty($mailError))
+                            <div class="alert-error" style="margin-top: 10px; text-align: left;" role="alert">{{ $mailError }}</div>
+                        @endif
                     </div>
 
                     <p class="footer-note">
