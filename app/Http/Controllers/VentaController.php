@@ -669,9 +669,14 @@ class VentaController extends Controller
         $limiteAnterior = (float) ($cliente->limite_efectivo ?? $cliente->limite ?? 0);
 
         $cliente->update([
-            'limite'          => $nuevoLimite,
-            'limite_efectivo' => $nuevoLimite,
+            'limite' => $nuevoLimite,
         ]);
+
+        // Mantener sincronizada cualquier fila auto-referenciada heredada en cliente_autorizados
+        DB::table('cliente_autorizados')
+            ->where('id_titular', $cliente->id)
+            ->where('id_autorizado', $cliente->id)
+            ->update(['limite_aut' => $nuevoLimite]);
 
         $user = auth()->user();
         $userName = $user?->name ?? 'Operador';

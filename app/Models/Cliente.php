@@ -98,21 +98,35 @@ class Cliente extends Model implements Auditable
     }
 
     /**
-     * Método de conveniencia para obtener el límite real del autorizado.
-     * Si tiene un límite específico asignado, usa ese; de lo contrario, 
-     * hereda el límite del titular.
+     * Devuelve el límite efectivo del cliente.
+     * Prioriza siempre el límite propio de la cuenta (`clientes.limite`).
+     * Solo si el cliente no tiene límite propio (> 0) y actúa como autorizado de OTRO titular
+     * (`id_titular != id`), hereda `cliente_autorizados.limite_aut` o el límite de ese titular.
+     * Esto evita que filas heredadas de auto-referencia (`id_titular == id_autorizado`)
+     * con un `limite_aut` viejo (ej. $500) pisen el límite real de `clientes.limite`.
      */
-    public function getLimiteEfectivoAttribute()
+    public function getLimiteEfectivoAttribute(): float
     {
-        // Si este cliente actúa como autorizado en una relación
-        $relacion = $this->titulares()->first();
-        
-        if ($relacion && $relacion->pivot->limite_aut !== null) {
-            return $relacion->pivot->limite_aut;
+        $limitePropio = round((float) ($this->limite ?? 0), 2);
+        if ($limitePropio > 0) {
+            return $limitePropio;
         }
-        
-        // Si no tiene límite asignado o es titular, devuelve su propio límite
-        return $this->limite;
+
+        // Si no tiene cuenta/límite propio, revisar si opera como autorizado de otro titular
+        $relacion = $this->titulares()
+            ->where('cliente_autorizados.id_titular', '!=', $this->id)
+            ->first();
+
+        if ($relacion) {
+            if ($relacion->pivot->limite_aut !== null && (float) $relacion->pivot->limite_aut > 0) {
+                return round((float) $relacion->pivot->limite_aut, 2);
+            }
+            if ((float) ($relacion->limite ?? 0) > 0) {
+                return round((float) $relacion->limite, 2);
+            }
+        }
+
+        return $limitePropio;
     }
 
     public function creditos(): \Illuminate\Database\Eloquent\Relations\HasMany
@@ -216,7 +230,7 @@ class Cliente extends Model implements Auditable
         }
         if ($montoSolicitado > 0 && ($deudaAcumulada + $montoSolicitado) > $limiteEfectivo) {
             $superaPor = ($deudaAcumulada + $montoSolicitado) - $limiteEfectivo;
-            $motivosBloqueo[] = "El importe solicitado ($" . number_format($montoSolicitado, 2, ',', '.') . ") supera el límite disponible ($" . number_format($disponible, 2, ',', '.') . ") por $" . number_format($superaPor, 2, ',', '.') . ".";
+            $motivosBloqueo[] = "El importe solicitado ($" . number_format($montoSolicitado, 2, ',', '.') . ") supera el límite disponible ($" . number_format($disponible, 2, ',', '.') . ") por $" . number_format($superaPor, 2, ',', '.') . " [Límite actual: $" . number_format($limiteEfectivo, 2, ',', '.') . " | Deuda: $" . number_format($deudaAcumulada, 2, ',', '.') . "].";
         }
 
         $habilitado = empty($motivosBloqueo);

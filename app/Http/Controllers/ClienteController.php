@@ -154,7 +154,7 @@ class ClienteController extends Controller
                             $c->telefono ?? '-',
                             $c->email ?? '-',
                             number_format((float)$c->saldo, 2, ',', ''),
-                            number_format((float)($c->limite_credito ?? 0), 2, ',', ''),
+                            number_format((float)($c->limite ?? 0), 2, ',', ''),
                             $c->suspendido ? 'Suspendido' : 'Activo',
                         ], ';');
                     }
@@ -378,6 +378,14 @@ class ClienteController extends Controller
 
         // Actualizamos el registro del legajo
         $cliente->update($data);
+
+        // Mantener sincronizada cualquier fila auto-referenciada heredada en cliente_autorizados
+        if (array_key_exists('limite', $data)) {
+            DB::table('cliente_autorizados')
+                ->where('id_titular', $cliente->id)
+                ->where('id_autorizado', $cliente->id)
+                ->update(['limite_aut' => (float) $data['limite']]);
+        }
 
         if ($request->boolean('embed')) {
             return redirect()->route('clientes.show', ['cliente' => $cliente->id, 'embed' => 1])
