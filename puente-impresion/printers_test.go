@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -141,4 +142,40 @@ func TestMotoresPDFWindows(t *testing.T) {
 		t.Fatalf("buscarPowerShellNativo devolvió vacío")
 	}
 	t.Logf("PowerShell nativo resuelto: %s", ps)
+}
+
+func TestMotorPDFEnCalienteCDP(t *testing.T) {
+	browser := buscarNavegadorHeadless()
+	if browser == "" {
+		t.Skip("Sin navegador Chromium instalado en este entorno")
+	}
+	defer func() {
+		motorPDFGlobal.mu.Lock()
+		motorPDFGlobal.detenerLocked()
+		motorPDFGlobal.mu.Unlock()
+	}()
+
+	html1 := `<!DOCTYPE html><html><head><style>@page{size:A4;margin:10mm}body{font-family:Arial}</style></head><body><h1>Factura B #00009-00000100</h1><p>Total: $59.900,00</p></body></html>`
+	tmp1, pdf1, ms1, err1 := generarPDFTemporal(html1, "")
+	if err1 != nil {
+		t.Fatalf("falló primer render PDF: %v", err1)
+	}
+	defer os.RemoveAll(tmp1)
+	st1, err := os.Stat(pdf1)
+	if err != nil || st1.Size() < 500 {
+		t.Fatalf("PDF 1 inválido: err=%v", err)
+	}
+
+	// Segundo render consecutivo (ya precalentado -> debe tardar fracciones de segundo)
+	html2 := `<!DOCTYPE html><html><head><style>@page{size:A4;margin:10mm}</style></head><body><h1>Pagaré Crédito #C0001234UA</h1><p>3 cuotas de $22.362,67</p></body></html>`
+	tmp2, pdf2, ms2, err2 := generarPDFTemporal(html2, "")
+	if err2 != nil {
+		t.Fatalf("falló segundo render PDF en caliente: %v", err2)
+	}
+	defer os.RemoveAll(tmp2)
+	st2, err := os.Stat(pdf2)
+	if err != nil || st2.Size() < 500 {
+		t.Fatalf("PDF 2 inválido: err=%v", err)
+	}
+	t.Logf("Motor PDF: arranque+1er doc=%dms (%d bytes) | 2do doc en caliente=%dms (%d bytes)", ms1, st1.Size(), ms2, st2.Size())
 }

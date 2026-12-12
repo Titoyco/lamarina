@@ -140,23 +140,72 @@
 
     function capturarHtmlDeDocumento(doc, formato) {
         const clone = doc.documentElement.cloneNode(true);
+
+        // 1. Incrustar imágenes ya cargadas (logos, códigos QR) como data:image/png;base64
+        // para que el motor PDF local renderice 100% offline en <150ms (0 peticiones HTTPS externas).
+        try {
+            const liveImgs = Array.from(doc.querySelectorAll('img'));
+            const cloneImgs = Array.from(clone.querySelectorAll('img'));
+            if (liveImgs.length > 0 && liveImgs.length === cloneImgs.length) {
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                for (let i = 0; i < liveImgs.length; i++) {
+                    const im = liveImgs[i];
+                    const cim = cloneImgs[i];
+                    const src = cim.getAttribute('src') || '';
+                    if (!src || src.startsWith('data:')) continue;
+                    if (im.complete && im.naturalWidth > 0 && im.naturalHeight > 0 && im.naturalWidth <= 1600) {
+                        try {
+                            canvas.width = im.naturalWidth;
+                            canvas.height = im.naturalHeight;
+                            ctx.clearRect(0, 0, canvas.width, canvas.height);
+                            ctx.drawImage(im, 0, 0);
+                            const dataUrl = canvas.toDataURL('image/png');
+                            if (dataUrl && dataUrl.startsWith('data:image/')) {
+                                cim.setAttribute('src', dataUrl);
+                                cim.removeAttribute('srcset');
+                                continue;
+                            }
+                        } catch (_) {}
+                    }
+                    if (src.startsWith('/')) {
+                        cim.setAttribute('src', window.location.origin + src);
+                    }
+                }
+            }
+        } catch (_) {}
+
+        // 2. Incrustar hojas de estilo CSS locales ya cargadas en memoria (elimina descargas CSS en el Monitor)
+        let cssIncrustado = '';
+        try {
+            const sheets = Array.from(doc.styleSheets || []);
+            for (const sheet of sheets) {
+                if (!sheet.href) continue; // Los <style> inline ya están en el clon
+                try {
+                    const rules = Array.from(sheet.cssRules || []);
+                    if (rules.length > 0) {
+                        cssIncrustado += rules.map(r => r.cssText).join('\n') + '\n';
+                    }
+                } catch (_) {}
+            }
+        } catch (_) {}
+
         // Remover toolbars de pantalla, botones no-print y scripts antes de enviar al motor PDF
         clone.querySelectorAll('.no-print, .toolbar, script, [data-no-print]').forEach(el => el.remove());
 
-        // Convertir rutas relativas de imágenes/css a absolutas para que headless Edge las resuelva desde file:///
-        const origin = window.location.origin;
-        clone.querySelectorAll('img[src]').forEach(img => {
-            const src = img.getAttribute('src') || '';
-            if (src.startsWith('/')) img.setAttribute('src', origin + src);
-        });
-        clone.querySelectorAll('link[href]').forEach(lnk => {
-            const href = lnk.getAttribute('href') || '';
-            if (href.startsWith('/')) lnk.setAttribute('href', origin + href);
-        });
+        if (cssIncrustado) {
+            clone.querySelectorAll('link[rel="stylesheet"]').forEach(lnk => lnk.remove());
+        } else {
+            const origin = window.location.origin;
+            clone.querySelectorAll('link[href]').forEach(lnk => {
+                const href = lnk.getAttribute('href') || '';
+                if (href.startsWith('/')) lnk.setAttribute('href', origin + href);
+            });
+        }
 
         // Asegurar limpieza de padding/fondo de pantalla en el clon
         const styleFix = doc.createElement('style');
-        styleFix.textContent = `
+        styleFix.textContent = cssIncrustado + `
             body { background: #ffffff !important; padding: 0 !important; margin: 0 !important; }
             .no-print, .toolbar { display: none !important; }
         `;
@@ -332,8 +381,8 @@
                 const timer = setTimeout(() => reject(new Error('Tiempo de espera agotado al preparar comprobante para imprimir.')), 12000);
                 iframe.onload = () => {
                     clearTimeout(timer);
-                    // Breve pausa para que Tailwind CDN / imágenes QR terminen de renderizar en el iframe
-                    setTimeout(resolve, 350);
+                    // Breve pausa de layout (ya no usa Tailwind CDN externo)
+                    setTimeout(resolve, 40);
                 };
                 iframe.onerror = () => {
                     clearTimeout(timer);

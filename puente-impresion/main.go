@@ -544,10 +544,12 @@ func handleImprimirDocumento(w http.ResponseWriter, r *http.Request) {
 	registrarLog("documentos", "enviando", titulo, destino, fmt.Sprintf("Generando PDF e imprimiendo %d copia(s) silenciosamente...", copias), fmt.Sprintf("Formato: %s | Tamaño HTML: %d bytes | URL: %s", req.Formato, len(req.HTML), req.URL), 0)
 
 	var err error
+	completadoSync := true
+	var msPDF int64
 	if canal.ModoConexion == "ip" {
 		err = imprimirHTMLPorIP(canal.IP, canal.Puerto, req.HTML, req.URL)
 	} else {
-		err = imprimirHTMLSilencioso(canal.ImpresoraWindows, req.HTML, req.URL, copias)
+		completadoSync, msPDF, err = despacharDocumentoWindows(titulo, destino, canal.ImpresoraWindows, req.HTML, req.URL, copias, t0)
 	}
 	dur := time.Since(t0).Milliseconds()
 
@@ -557,9 +559,15 @@ func handleImprimirDocumento(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msg := fmt.Sprintf("Documento '%s' enviado correctamente (%d copia/s) a %s.", titulo, copias, destino)
-	registrarLog("documentos", "ok", titulo, destino, msg, "", dur)
-	responderJSON(w, http.StatusOK, map[string]interface{}{"exito": true, "mensaje": msg, "destino": destino})
+	var msg string
+	if completadoSync {
+		msg = fmt.Sprintf("Documento '%s' enviado correctamente (%d copia/s) a %s (PDF: %dms).", titulo, copias, destino, msPDF)
+		registrarLog("documentos", "ok", titulo, destino, msg, "", dur)
+	} else {
+		msg = fmt.Sprintf("Documento '%s' procesado (PDF en %dms) y enviándose al spooler de %s.", titulo, msPDF, destino)
+		registrarLog("documentos", "enviando", titulo, destino, msg, "", dur)
+	}
+	responderJSON(w, http.StatusOK, map[string]interface{}{"exito": true, "mensaje": msg, "destino": destino, "pdf_ms": msPDF})
 }
 
 func handleAPIPrueba(w http.ResponseWriter, r *http.Request) {
@@ -625,7 +633,7 @@ func handleAPIPrueba(w http.ResponseWriter, r *http.Request) {
 			Titulo:  "TICKET DE PRUEBA",
 			Fecha:   time.Now().Format("02/01/2006 15:04:05"),
 			Lineas: []string{
-				"Servicio: La Marina Print Monitor v2.0",
+				"Servicio: La Marina Print Monitor v2.11",
 				"Canal: Comandera Termica",
 				"Destino: " + destino,
 				"Estado: Comunicacion OK!",
@@ -665,7 +673,7 @@ func handleAPIPrueba(w http.ResponseWriter, r *http.Request) {
 			p { margin: 4px 0; font-size: 13px; }
 		</style></head><body><div class="box">
 			<h1>TIENDAS LA MARINA — Página de Prueba</h1>
-			<p><strong>Servicio:</strong> La Marina Print Monitor v2.0</p>
+			<p><strong>Servicio:</strong> La Marina Print Monitor v2.11</p>
 			<p><strong>Canal:</strong> Documentos / Pagarés / Facturas A4-Media A4</p>
 			<p><strong>Destino:</strong> %s</p>
 			<p><strong>Fecha y Hora:</strong> %s</p>
@@ -710,7 +718,7 @@ func autotestInicial() {
 	time.Sleep(350 * time.Millisecond)
 	cfg := obtenerConfigCopia()
 	registrarLog("sistema", "info", "INICIO SERVICIO", fmt.Sprintf("HTTP :%d | HTTPS :%d", cfg.PuertoLocal, cfg.PuertoLocalHTTPS),
-		fmt.Sprintf("La Marina Print Monitor v2.10 iniciado (Sucursal: %s)", cfg.Sucursal), "", 0)
+		fmt.Sprintf("La Marina Print Monitor v2.11 iniciado (Sucursal: %s)", cfg.Sucursal), "", 0)
 
 	// Precargar impresoras de Windows en segundo plano
 	go func() {
@@ -855,13 +863,14 @@ func main() {
 	addrHTTPS := fmt.Sprintf("127.0.0.1:%d", cfg.PuertoLocalHTTPS)
 
 	fmt.Println("==========================================================")
-	fmt.Printf("  LA MARINA - MONITOR Y SERVICIO DE IMPRESION v2.10\n")
+	fmt.Printf("  LA MARINA - MONITOR Y SERVICIO DE IMPRESION v2.11\n")
 	fmt.Printf("  Sucursal: %s | Punto de Venta: %d\n", cfg.Sucursal, cfg.PuntoVentaNumero)
 	fmt.Printf("  Monitor Grafico:      http://%s/\n", addrHTTP)
 	fmt.Printf("  API HTTPS:            https://%s\n", addrHTTPS)
 	fmt.Println("  [M]+ENTER Abrir Monitor | [T]+ENTER Test Hasar | [L]+ENTER Limpiar")
 	fmt.Println("==========================================================")
 
+	iniciarMotorImpresionDocumentos()
 	go autotestInicial()
 	go escucharConsola()
 

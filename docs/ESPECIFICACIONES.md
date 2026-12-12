@@ -18,7 +18,7 @@ Sistema web integral de gestión comercial, facturación híbrida (Hasar 2G + AR
 | **Auditoría** | `owen-it/laravel-auditing` | Auditoría y rollback de cambios en modelos clave |
 | **Facturación Electrónica** | `afipsdk/afip.php` + servicios propios SOAP WSAA/WSFEv1 | Certificados X.509 aislados en `storage/app/arca/` |
 | **Códigos de Barra / Excel** | `picqer/php-barcode-generator` + `App\Services\SimpleXlsxWriter` | CODE128/CODE39 + generador `.xlsx` nativo (OOXML vía `ZipArchive`) |
-| **Monitor Local de Impresión** | Go `1.20.14` (`GOARCH=386`, Windows 7–11 32/64 bits) — **v2.10** | `puente-impresion/`: HTTP `:8585` / HTTPS `:8586`, Win32 `winspool.drv` |
+| **Monitor Local de Impresión** | Go `1.20.14` (`GOARCH=386`, Windows 7–11 32/64 bits) — **v2.11** | `puente-impresion/`: HTTP `:8585` / HTTPS `:8586`, Win32 `winspool.drv`, motor CDP PDF en caliente (~160 ms) + cola FIFO |
 | **Escáner Móvil** | `public/js/html5-qrcode.min.js` | Interfaz standalone `/movil/traslados` |
 | **Producción** | VPS Donweb (`root@app.tiendaslamarina.com.ar`, `/var/www/html/app`) | HTTPS forzado en `AppServiceProvider` |
 
@@ -42,7 +42,7 @@ flowchart LR
     end
 
     subgraph LocalPC["PC Local de Caja (Windows 7–11)"]
-        MON["LaMarina-PrintMonitor.exe v2.10 (:8585 / :8586)"]
+        MON["LaMarina-PrintMonitor.exe v2.11 (:8585 / :8586)"]
         HASAR["Hasar 2G (IP/XML)"]
         ZEBRA["Zebra TLP 2844 / GC420t (EPL2/ZPL)"]
         LASER["HP Láser / Epson (PDF silencioso)"]

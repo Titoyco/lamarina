@@ -1,4 +1,4 @@
-# Monitor y Servicio de Impresión Unificado — La Marina Print Monitor v2.10
+# Monitor y Servicio de Impresión Unificado — La Marina Print Monitor v2.11
 
 > **Ubicación del código fuente (Go):** [`puente-impresion/`](../puente-impresion/)  
 > **Panel web de configuración:** `⚙️ Sistema → 🖨️ Impresoras y Monitor Local` (`/sistema/impresion`)  
@@ -25,15 +25,16 @@
 | **`fiscal`** | Controlador Fiscal **Hasar 2G** (ej. SMH/PT-250F) | HTTP/XML (`http://<IP>/fiscal.xml`) | Opción inicial: `🚫 Sin impresora` |
 | **`etiquetas`** | **Zebra TLP 2844** / **Zebra GC420t** (50×25 mm / 50×23,5 mm) | EPL2 RAW (Code 39 con `*`, precio grande recuadrado, `Q <= 178` anti-etiqueta-blanca) o ZPL II vía `winspool.drv` / TCP IP | Opción inicial: `🚫 Sin impresora` |
 | **`comandera`** | Impresoras térmicas 80mm / 58mm | ESC/POS RAW (con QR y corte) o PDF silencioso | Opción inicial: `🚫 Sin impresora` |
-| **`documentos`** | **HP Láser** / **Epson** (Facturas Media A4, Pagarés, Recibos, Cierre Z) | Render HTML→PDF vía Chrome/Edge/Brave (detección 32/64 bits con `ProgramW6432`) + impresión silenciosa vía `SumatraPDF.exe` (incluido) / WinRT | Opción inicial: `🚫 Sin impresora` |
+| **`documentos`** | **HP Láser** / **Epson** (Facturas Media A4, Pagarés, Recibos, Cierre Z) | **Motor CDP en caliente** (~160 ms HTML→PDF reutilizando Chrome/Edge persistente + CSS/imágenes offline) + cola FIFO no bloqueante hacia `SumatraPDF.exe` (incluido) | Opción inicial: `🚫 Sin impresora` |
 
 ### Validación Previa de Disponibilidad (HTTP `503`)
 Antes de ejecutar cualquier trabajo, el Monitor valida si el canal está configurado como **`Sin impresora`** (`modo_conexion = "ninguna"`), si la impresora de Windows no existe o está `Offline`/con error, o si la IP no responde. En cualquiera de esos casos responde **HTTP 503** con `codigo: "SIN_IMPRESORA" | "IMPRESORA_NO_EXISTE" | "IMPRESORA_NO_DISPONIBLE"` y lo registra en la consola SSE en tiempo real.
 
 ---
 
-## 3. Evolución Técnica Reciente (v2.2 → v2.10)
+## 3. Evolución Técnica Reciente (v2.2 → v2.11)
 
+- **v2.11 (Alta Velocidad A4/Pagaré):** Motor **Chrome DevTools Protocol (CDP) persistente en caliente** (`pdf_engine.go`) precalentado al iniciar el servicio (baja la conversión HTML→PDF de `8.000–50.000 ms` en frío a **`~160 ms`**), cola FIFO de spooler no bloqueante (libera la pantalla de caja en `< 1.2s` incluso en impresoras Wi-Fi o compartidas por red `\\PC\...` y evita el doble envío WinRT cuando `SumatraPDF.exe` está presente), eliminación de `cdn.tailwindcss.com` (reemplazado por CSS local compilado con Vite) e incrustación automática en memoria de hojas CSS e imágenes/QR como `data:image/png;base64` en `print-monitor-client.js` (0 peticiones de red al renderizar).
 - **v2.10:** Corregido el XML de Cierre Diario Z Hasar 2G (`<CerrarJornadaFiscal><Reporte>ReporteZ</Reporte></CerrarJornadaFiscal>`) y agregada búsqueda en `ProgramW6432` para detectar Edge/Chrome/Brave de 64 bits desde el ejecutable de 32 bits en Windows 10/11.
 - **v2.9:** Ítems con bonificación del 100% se imprimen en el ticket fiscal Hasar a `$0.00` (`(BONIF 100%)` con fallback `<ImprimirTextoFiscal>` no cancelante) y ajuste fino de altura EPL2 (`barH = 58/50`, `Font 2`, `Q <= 178`) para eliminar saltos de etiqueta en blanco.
 - **v2.8:** Soporte explícito de `accion = "nota_credito"` (`TiqueNotaCreditoA/B/C` + `<CargarDocumentoAsociado>`), prorrateo exacto al centavo de descuentos parciales/globales desde `VentaController::buildHasarPayload()` y 4 decimales en `PrecioUnitario`.

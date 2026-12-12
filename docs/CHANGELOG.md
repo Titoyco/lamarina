@@ -4,10 +4,19 @@ Todos los cambios relevantes del sistema se documentan cronológicamente en este
 
 ---
 
+## [5.2.1] — 2026-12-12
+
+### Optimizado
+- **Monitor de Impresión v2.11 — Aceleración extrema de Documentos A4 / Pagarés / Facturas Digitales:**
+  - Nuevo **motor PDF persistente en caliente vía Chrome DevTools Protocol (`puente-impresion/pdf_engine.go`)** precalentado al iniciar el servicio: elimina el arranque en frío de navegador y creación de perfil por comprobante, reduciendo la conversión HTML → PDF de `8–50s` a **`~160 ms`**.
+  - **Cola FIFO de spooler no bloqueante:** valida disponibilidad de la impresora en `< 2ms` y renderiza el PDF al instante; en impresoras USB responde completado en `< 1s` y en impresoras Wi-Fi o compartidas por red (`\\PC\...`) libera la caja de inmediato (`~1.2s`) mientras el worker completa el envío sin duplicar trabajos WinRT encima de `SumatraPDF.exe`.
+  - **HTML 100% offline para impresión:** reemplazado `cdn.tailwindcss.com` (400 KB externos) por CSS local compilado (`@vite`) en `ventas/imprimir.blade.php` y `recibos/imprimir.blade.php`; `public/js/print-monitor-client.js` incrusta automáticamente reglas CSS e imágenes/QR (`data:image/png;base64`) antes de enviarlas al Monitor.
+- **Regla de ingeniería:** registrada regla permanente de optimización de tokens en `.agents/rules/token_efficiency.md`.
+
 ## [5.2.0] — 2026-12-12
 
 ### Corregido
-- **POS Factura A / NC A:** ahora toma el **CUIT** del legajo (campo `cuit`) y no solo el DNI; el POS lo recibe en la b\u00fasqueda e `info-credito` y env\u00eda el CUIT como documento. Archivos: `VentaController.php`, `ventas/create.blade.php`.
+- **POS Factura A / NC A:** ahora toma el **CUIT** del legajo (campo `cuit`) y no solo el DNI; el POS lo recibe en la búsqueda e `info-credito` y envía el CUIT como documento. Archivos: `VentaController.php`, `ventas/create.blade.php`.
 
 ### Agregado
 - **POS: Condición ante IVA del receptor** — selector junto a los botones de comprobante (Factura A: Resp. Inscripto, Monotributista, Monotrib. Social/Promovido; Factura B: Consumidor Final, IVA Exento, No Alcanzado). Se guarda en `ventas.datos_fiscales.condicion_iva_receptor` y se envía a ARCA (`CondicionIVAReceptorId`, también en NC) y a la Hasar 2G (`responsabilidad` I/M/E/C). Se muestra en las impresiones A4/A5.

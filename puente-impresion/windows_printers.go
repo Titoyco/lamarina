@@ -505,14 +505,14 @@ func buscarNavegadorHeadless() string {
 	pf := os.Getenv("ProgramFiles")
 	localApp := os.Getenv("LocalAppData")
 	candidatos := []string{
-		filepath.Join(pf64, "Microsoft", "Edge", "Application", "msedge.exe"),
-		filepath.Join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
-		filepath.Join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
-		filepath.Join(localApp, "Microsoft", "Edge", "Application", "msedge.exe"),
 		filepath.Join(pf64, "Google", "Chrome", "Application", "chrome.exe"),
 		filepath.Join(pf86, "Google", "Chrome", "Application", "chrome.exe"),
 		filepath.Join(pf, "Google", "Chrome", "Application", "chrome.exe"),
 		filepath.Join(localApp, "Google", "Chrome", "Application", "chrome.exe"),
+		filepath.Join(pf64, "Microsoft", "Edge", "Application", "msedge.exe"),
+		filepath.Join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
+		filepath.Join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
+		filepath.Join(localApp, "Microsoft", "Edge", "Application", "msedge.exe"),
 		filepath.Join(pf64, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
 		filepath.Join(pf86, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
 		filepath.Join(pf, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
@@ -582,44 +582,15 @@ func buscarLectorPDFAlternativo() string {
 }
 
 func renderizarHTMLaPDF(browser, tmpDir, targetInput, pdfPath string) error {
-	modos := []string{"--headless=new", "--headless"}
-	var ultimoErr error
-	for idx, modo := range modos {
-		profileDir := filepath.Join(tmpDir, fmt.Sprintf("browser-profile-%d", idx))
-		args := []string{
-			modo,
-			"--disable-gpu",
-			"--no-first-run",
-			"--no-default-browser-check",
-			"--no-pdf-header-footer",
-			"--disable-extensions",
-			"--disable-background-networking",
-			"--disable-sync",
-			"--disable-component-update",
-			"--disable-features=Translate",
-			"--user-data-dir=" + profileDir,
-			"--print-to-pdf=" + pdfPath,
-			targetInput,
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		cmdRender := exec.CommandContext(ctx, browser, args...)
-		cmdRender.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-		var renderErr bytes.Buffer
-		cmdRender.Stderr = &renderErr
-		err := cmdRender.Run()
-		cancel()
+	_ = tmpDir
+	// 1. Motor CDP persistente en caliente (~80-180ms, sin arrancar navegador en frío)
+	if err := motorPDFGlobal.renderizarPDF(browser, targetInput, pdfPath); err == nil {
 		if st, statErr := os.Stat(pdfPath); statErr == nil && st.Size() > 0 {
 			return nil
 		}
-		if ctx.Err() == context.DeadlineExceeded {
-			ultimoErr = fmt.Errorf("tiempo agotado (>25s) generando PDF con navegador (%s)", modo)
-		} else if err != nil {
-			ultimoErr = fmt.Errorf("error generando PDF con navegador (%s): %v (%s)", modo, err, strings.TrimSpace(renderErr.String()))
-		} else {
-			ultimoErr = fmt.Errorf("el PDF generado resultó vacío (%s)", modo)
-		}
 	}
-	return ultimoErr
+	// 2. Fallback CLI con perfil persistente y --headless=old
+	return renderizarConCLIFallback(browser, targetInput, pdfPath)
 }
 
 // buscarPowerShellNativo evita la redirección WOW64 (32->64 bits) en Windows 64 bits
@@ -635,20 +606,13 @@ func buscarPowerShellNativo() string {
 	return "powershell.exe"
 }
 
-// imprimirHTMLSilencioso convierte HTML (o URL) a PDF con Edge/Chrome headless y lo envía silenciosamente a la impresora Windows elegida
-func imprimirHTMLSilencioso(nombreImpresora, htmlContenido, urlOrigen string, copias int) error {
-	if strings.TrimSpace(nombreImpresora) == "" {
-		return fmt.Errorf("no se configuró impresora de Windows para documentos")
-	}
-	if copias < 1 {
-		copias = 1
-	}
-
+// generarPDFTemporal renderiza HTML (o URL) a un archivo PDF temporal usando el motor CDP en caliente
+func generarPDFTemporal(htmlContenido, urlOrigen string) (string, string, int64, error) {
+	tPdf := time.Now()
 	tmpDir, err := os.MkdirTemp("", "lamarina-print-*")
 	if err != nil {
-		return fmt.Errorf("no se pudo crear directorio temporal: %w", err)
+		return "", "", 0, fmt.Errorf("no se pudo crear directorio temporal: %w", err)
 	}
-	defer os.RemoveAll(tmpDir)
 
 	pdfPath := filepath.Join(tmpDir, "documento.pdf")
 	targetInput := urlOrigen
@@ -656,61 +620,124 @@ func imprimirHTMLSilencioso(nombreImpresora, htmlContenido, urlOrigen string, co
 	if strings.TrimSpace(htmlContenido) != "" {
 		htmlPath := filepath.Join(tmpDir, "documento.html")
 		if err := os.WriteFile(htmlPath, []byte(htmlContenido), 0644); err != nil {
-			return fmt.Errorf("error guardando HTML temporal: %w", err)
+			_ = os.RemoveAll(tmpDir)
+			return "", "", 0, fmt.Errorf("error guardando HTML temporal: %w", err)
 		}
 		targetInput = "file:///" + strings.ReplaceAll(htmlPath, "\\", "/")
 	}
 	if strings.TrimSpace(targetInput) == "" {
-		return fmt.Errorf("debe enviar 'html' o 'url' para imprimir el documento")
+		_ = os.RemoveAll(tmpDir)
+		return "", "", 0, fmt.Errorf("debe enviar 'html' o 'url' para imprimir el documento")
 	}
 
-	// 1. Renderizar HTML -> PDF respetando exactamente CSS @page (A4, Media A4 210x148mm, etc.)
 	browser := buscarNavegadorHeadless()
 	if browser == "" {
-		return fmt.Errorf("no se encontró Microsoft Edge ni Google Chrome para renderizar el documento")
+		_ = os.RemoveAll(tmpDir)
+		return "", "", 0, fmt.Errorf("no se encontró Google Chrome ni Microsoft Edge para renderizar el documento")
 	}
 	if err := renderizarHTMLaPDF(browser, tmpDir, targetInput, pdfPath); err != nil {
-		return err
+		_ = os.RemoveAll(tmpDir)
+		return "", "", 0, err
+	}
+	return tmpDir, pdfPath, time.Since(tPdf).Milliseconds(), nil
+}
+
+// enviarPDFaImpresoraWindows despacha un PDF ya generado al spooler de Windows
+func enviarPDFaImpresoraWindows(nombreImpresora string, pdfPath string, copias int) error {
+	if strings.TrimSpace(nombreImpresora) == "" {
+		return fmt.Errorf("no se configuró impresora de Windows para documentos")
+	}
+	if copias < 1 {
+		copias = 1
 	}
 
-	// 2. Motor principal universal (Windows 7 / 8 / 10 / 11 32 y 64 bits): SumatraPDF.exe incluido en el paquete
-	var errSumatra error
+	// 1. Motor principal universal (Windows 7 / 8 / 10 / 11 32 y 64 bits): SumatraPDF.exe incluido en el paquete.
+	// Si SumatraPDF está presente, NO ejecutamos el fallback pesado de PowerShell WinRT encima para evitar
+	// doble envío y bloqueos de 40s+ en impresoras láser Wi-Fi o compartidas por red (\\PC\Impresora).
 	if sumatra := buscarSumatraPDF(); sumatra != "" {
 		settings := fmt.Sprintf("%dx,noscale", copias)
-		ctxS, cancelS := context.WithTimeout(context.Background(), 30*time.Second)
-		cmdPrint := exec.CommandContext(ctxS, sumatra, "-print-to", nombreImpresora, "-print-settings", settings, "-silent", pdfPath)
+		ctxS, cancelS := context.WithTimeout(context.Background(), 60*time.Second)
+		cmdPrint := exec.CommandContext(ctxS, sumatra, "-print-to", nombreImpresora, "-print-settings", settings, "-silent", "-exit-when-done", pdfPath)
 		cmdPrint.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		var sumErr bytes.Buffer
 		cmdPrint.Stderr = &sumErr
-		errSumatra = cmdPrint.Run()
+		errSumatra := cmdPrint.Run()
 		cancelS()
 		if errSumatra == nil {
 			return nil
 		}
 		if ctxS.Err() == context.DeadlineExceeded {
-			errSumatra = fmt.Errorf("SumatraPDF excedió tiempo de espera (>30s)")
-		} else if msg := strings.TrimSpace(sumErr.String()); msg != "" {
-			errSumatra = fmt.Errorf("SumatraPDF: %v (%s)", errSumatra, msg)
+			return fmt.Errorf("la impresora '%s' tardó más de 60s en aceptar el trabajo del spooler de Windows (verifique conexión Wi-Fi/red)", nombreImpresora)
 		}
+		if msg := strings.TrimSpace(sumErr.String()); msg != "" {
+			return fmt.Errorf("error enviando PDF a '%s' (SumatraPDF): %v (%s)", nombreImpresora, errSumatra, msg)
+		}
+		return fmt.Errorf("error enviando PDF a '%s' (SumatraPDF): %v", nombreImpresora, errSumatra)
 	}
 
-	// 3. Fallback nativo Windows 10/11 (PowerShell 64-bit nativo vía Sysnative): WinRT Windows.Data.Pdf + PrintDocument
+	// 2. Fallback solo si SumatraPDF.exe NO está en la carpeta del Monitor
 	errWinRT := imprimirPDFNativoWindows(pdfPath, nombreImpresora, copias)
 	if errWinRT == nil {
 		return nil
 	}
 
-	// 4. Fallback Windows 7 / 8: Adobe Reader / Foxit Reader instalados en la PC
 	if reader := buscarLectorPDFAlternativo(); reader != "" {
 		if errAlt := imprimirPDFConLectorAlternativo(reader, pdfPath, nombreImpresora, copias); errAlt == nil {
 			return nil
 		}
 	}
 
-	if errSumatra != nil {
-		return fmt.Errorf("no se pudo imprimir en '%s' (SumatraPDF: %v | WinRT: %v)", nombreImpresora, errSumatra, errWinRT)
+	return fmt.Errorf("no se encontró SumatraPDF.exe en la carpeta del Monitor y falló el motor alternativo de Windows (%v). Descargá el paquete actualizado del Monitor", errWinRT)
+}
+
+// despacharDocumentoWindows convierte HTML->PDF al instante (~150ms) y lo encola en el worker FIFO del spooler.
+// Espera hasta 1.1s: en láser USB responde ya terminado (<1s); en impresoras Wi-Fi o de red lentas responde
+// enseguida sin trabar la caja mientras el worker completa el envío en segundo plano.
+func despacharDocumentoWindows(titulo, destino, nombreImpresora, htmlContenido, urlOrigen string, copias int, t0 time.Time) (bool, int64, error) {
+	iniciarMotorImpresionDocumentos()
+	if copias < 1 {
+		copias = 1
 	}
-	return fmt.Errorf("no se encontró SumatraPDF.exe en la carpeta del Monitor y falló el motor alternativo de Windows (%v). Descargá el paquete actualizado del Monitor o cambiá Documentos a modo 'Windows'", errWinRT)
+	tmpDir, pdfPath, msPDF, err := generarPDFTemporal(htmlContenido, urlOrigen)
+	if err != nil {
+		return false, msPDF, err
+	}
+
+	job := &trabajoSpoolDoc{
+		titulo:          titulo,
+		destino:         destino,
+		nombreImpresora: nombreImpresora,
+		pdfPath:         pdfPath,
+		tmpDir:          tmpDir,
+		copias:          copias,
+		t0:              t0,
+		done:            make(chan error, 1),
+	}
+
+	select {
+	case colaImpresionDocs <- job:
+	default:
+		_ = os.RemoveAll(tmpDir)
+		return false, msPDF, fmt.Errorf("la cola local de impresión está llena (demasiados documentos pendientes)")
+	}
+
+	select {
+	case errSpool := <-job.done:
+		return true, msPDF, errSpool
+	case <-time.After(1100 * time.Millisecond):
+		return false, msPDF, nil
+	}
+}
+
+// imprimirHTMLSilencioso mantiene ejecución sincrónica completa (usado en botón de prueba y fallback comandera)
+func imprimirHTMLSilencioso(nombreImpresora, htmlContenido, urlOrigen string, copias int) error {
+	iniciarMotorImpresionDocumentos()
+	tmpDir, pdfPath, _, err := generarPDFTemporal(htmlContenido, urlOrigen)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmpDir)
+	return enviarPDFaImpresoraWindows(nombreImpresora, pdfPath, copias)
 }
 
 func imprimirPDFConLectorAlternativo(readerPath, pdfPath, nombreImpresora string, copias int) error {

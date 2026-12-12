@@ -4,7 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Comprobante Factura {{ $venta->comprobante }} - La Marina</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    @if(file_exists(public_path('build/manifest.json')))
+        @vite(['resources/css/app.css'])
+    @endif
     <style>
         *, *::before, *::after {
             box-sizing: border-box;
@@ -314,7 +316,7 @@
             @if($venta->cae)
                 <div class="border-b border-dashed border-slate-400 pb-2 mb-2 text-center">
                     @if($venta->afip_qr)
-                        <img src="https://api.qrserver.com/v1/create-qr-code/?size=120x120&data={{ urlencode($venta->afip_qr) }}"
+                        <img crossorigin="anonymous" src="https://api.qrserver.com/v1/create-qr-code/?size=120x120&data={{ urlencode($venta->afip_qr) }}"
                              alt="QR ARCA" class="w-24 h-24 mx-auto my-1 border border-slate-300 p-1">
                     @endif
                     <div class="font-mono text-[9px] font-bold">CAE: {{ $venta->cae }}</div>
@@ -662,7 +664,7 @@
                                 <div class="mt-1.5 pt-1.5 border-t-[1.5px] border-slate-800 flex items-center justify-between gap-2">
                                     <div class="flex items-center gap-2">
                                         @if($venta->afip_qr)
-                                            <img src="https://api.qrserver.com/v1/create-qr-code/?size=110x110&data={{ urlencode($venta->afip_qr) }}"
+                                            <img crossorigin="anonymous" src="https://api.qrserver.com/v1/create-qr-code/?size=110x110&data={{ urlencode($venta->afip_qr) }}"
                                                  alt="QR ARCA" class="w-12 h-12 border border-slate-300 p-0.5 rounded shrink-0">
                                         @endif
                                         <div class="leading-tight space-y-0.5">
