@@ -2949,8 +2949,9 @@
 
                 get clienteTieneCuit() {
                     if (!this.clienteSeleccionado) return false;
+                    let cuit = String(this.clienteSeleccionado.cuit || '').replace(/\D/g, '');
                     let doc = String(this.clienteSeleccionado.dni || '').replace(/\D/g, '');
-                    return doc.length === 11;
+                    return cuit.length === 11 || doc.length === 11;
                 },
                 seleccionarTipoComprobante(tipo) {
                     if (tipo === 'FACTURA_A' || tipo === 'NOTA_CREDITO_A') {
@@ -2960,7 +2961,7 @@
                             return;
                         }
                         if (!this.clienteTieneCuit) {
-                            alert('El cliente seleccionado tiene DNI (' + (this.clienteSeleccionado.dni || 'Sin DNI') + '). Para comprobantes tipo A ante ARCA es obligatorio registrar su CUIT de 11 dígitos.');
+                            alert('El cliente seleccionado no tiene CUIT válido de 11 dígitos cargado en su legajo (DNI: ' + (this.clienteSeleccionado.dni || 'Sin DNI') + '). Para comprobantes tipo A ante ARCA es obligatorio cargarlo.');
                             return;
                         }
                     }
@@ -4943,6 +4944,7 @@
                         if (data && data.cliente && this.clienteSeleccionado && this.clienteSeleccionado.id == clienteId) {
                             this.clienteSeleccionado.nombre = data.cliente.nombre;
                             this.clienteSeleccionado.dni = data.cliente.dni;
+                            if (data.cliente.cuit !== undefined) this.clienteSeleccionado.cuit = data.cliente.cuit;
                             this.clienteSeleccionado.nro_cuenta = data.cliente.nro_cuenta;
                             this.clienteSeleccionado.limite = data.cliente.limite;
                             this.clienteSeleccionado.limite_efectivo = data.cliente.limite_efectivo;
@@ -5193,7 +5195,7 @@
                         id_presupuesto_origen: (!this.esPresupuesto && this.presupuestoCargado) ? this.presupuestoCargado.id : null,
                         id_cliente: this.clienteSeleccionado ? this.clienteSeleccionado.id : null,
                         cliente_nombre: this.clienteSeleccionado ? String(this.clienteSeleccionado.nombre) : 'CONSUMIDOR FINAL',
-                        cliente_documento: (this.clienteSeleccionado && this.clienteSeleccionado.dni) ? String(this.clienteSeleccionado.dni) : null,
+                        cliente_documento: (this.clienteSeleccionado && (this.clienteSeleccionado.cuit || this.clienteSeleccionado.dni)) ? String((this.esFacturaA && String(this.clienteSeleccionado.cuit || '').replace(/\D/g, '').length === 11) ? this.clienteSeleccionado.cuit : this.clienteSeleccionado.dni) : null,
                         medio_pago: this.esPresupuesto ? 'presupuesto' : ((listPagos.length > 1) ? 'multipago' : (listPagos[0]?.medio_pago || this.medioPago)),
                         pagos: this.esPresupuesto ? [] : listPagos.map(p => ({
                             id_medio_pago: p.id_medio_pago || null,

@@ -622,6 +622,7 @@ class VentaController extends Controller
                 'id'              => $cliente->id,
                 'nombre'          => $cliente->nombre,
                 'dni'             => $cliente->dni,
+                'cuit'            => $cliente->cuit,
                 'nro_cuenta'      => $cliente->nro_cuenta,
                 'sucursal'        => $cliente->sucursal?->nombre ?? 'N/A',
                 'limite'          => $limiteActual,
@@ -1112,6 +1113,11 @@ class VentaController extends Controller
                 // 1. Determinar datos del cliente y tipo de comprobante
                 $clienteNombre = $cliente?->nombre ?? ($validated['cliente_nombre'] ?? 'CONSUMIDOR FINAL');
                 $clienteDoc = $cliente?->dni ?? ($validated['cliente_documento'] ?? null);
+                // Comprobantes tipo A: usar el CUIT del legajo (11 dígitos) en lugar del DNI
+                $cuitLegajo = preg_replace('/\D/', '', (string) ($cliente?->cuit ?? ''));
+                if (str_ends_with(strtoupper((string) ($validated['tipo_comprobante'] ?? '')), '_A') && strlen($cuitLegajo) === 11) {
+                    $clienteDoc = $cuitLegajo;
+                }
 
                 $tipoComprobante = strtoupper($validated['tipo_comprobante'] ?? $input['tipo_comprobante'] ?? 'FACTURA_B');
                 $comprobantesPermitidos = [
@@ -3017,6 +3023,10 @@ class VentaController extends Controller
         $cliente = !empty($validated['id_cliente']) ? Cliente::find($validated['id_cliente']) : null;
         $clienteNombre = $cliente?->nombre ?? (trim((string) ($validated['cliente_nombre'] ?? '')) ?: 'CONSUMIDOR FINAL');
         $clienteDoc = $cliente?->dni ?? ($validated['cliente_documento'] ?? null);
+        $cuitLegajoCambio = preg_replace('/\D/', '', (string) ($cliente?->cuit ?? ''));
+        if (strtoupper((string) ($validated['tipo_factura'] ?? '')) === 'FACTURA_A' && strlen($cuitLegajoCambio) === 11) {
+            $clienteDoc = $cuitLegajoCambio;
+        }
 
         $tipoFacturaBase = $validated['tipo_factura'] ?? 'FACTURA_B';
         if ($tipoFacturaBase === 'FACTURA_A') {

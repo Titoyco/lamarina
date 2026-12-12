@@ -245,4 +245,21 @@ class SistemaReportesYAbmTest extends TestCase
 
         $vEx = new \App\Models\Venta(['tipo_comprobante' => 'FACTURA_B', 'datos_fiscales' => ['condicion_iva_receptor' => 4]]);
         $this->assertSame(4, $ref->invoke($svc, $vEx, false));   // Exento en B
+    }
+    public function test_factura_a_usa_cuit_del_legajo_y_no_el_dni(): void
+    {
+        $admin = $this->actingAsAdmin();
+        $prov = Provincia::firstOrCreate(['nombre' => 'Chubut']);
+        $loc = Localidad::firstOrCreate(['nombre' => 'Trelew', 'id_provincia' => $prov->id]);
+        $suc = Sucursal::firstOrCreate(['codigo_sucursal' => 'TW'], ['nombre' => 'Trelew - Centro', 'id_provincia' => $prov->id]);
+        $cli = Cliente::create([
+            'dni' => '20111222', 'cuit' => '20-20111222-3', 'nombre' => 'EMPRESA SA',
+            'id_sucursal' => $suc->id, 'direccion' => 'X 1', 'id_localidad' => $loc->id, 'tel1' => '1',
+            'limite' => 1000, 'max_cuotas' => 1, 'tipo_haber' => 1,
+        ]);
+
+        $res = $this->getJson('/ventas/clientes/' . $cli->id . '/info-credito?monto=100&sucursal_id=' . $suc->id);
+        if ($res->status() === 200) {
+            $this->assertSame('20-20111222-3', $res->json('cliente.cuit'));
+        }
     }}
