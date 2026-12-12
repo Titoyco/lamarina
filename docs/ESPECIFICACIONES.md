@@ -151,7 +151,7 @@ Rutas fuera de `auth`: `GET /consulta`, `POST /consulta` (`throttle:20,1`), `POS
 
 ## 7. Comandos Artisan de Sincronización y Mantenimiento (`app/Console/Commands/`)
 
-- **San Martín Ushuaia (`db.mdb` → Donweb):** `app:export-san-martin-mdb`, `app:apply-san-martin-sync`, `app:export-btf-devoluciones`, `app:import-btf-devoluciones`.
+- **San Martín Ushuaia (`db.mdb` → Donweb):** `app:export-san-martin-mdb`, `app:apply-san-martin-sync`, `app:importar-contingencia-san-martin` (importación idempotente de ventas de contingencia con descuento de stock y marcación `pendiente_hasar`, acompañada por `POST /ventas/{venta}/confirmar-emision-hasar`), `app:export-btf-devoluciones`, `app:import-btf-devoluciones`.
 - **Chubut (`lamarina.zip` → Donweb):** `app:export-chubut-sync`, `app:apply-chubut-sync`.
 - **Regularización Stock US ↔ UA:** `app:descontar-antartida-de-san-martin`, `app:descontar-ventas-antartida`.
 - **Migración histórica y utilidades:** `app:import-from-mdb`, `app:import-trelew-data`, `app:import-ushuaia-catalogo`, `app:import-ventas-ushuaia`, `app:export-cajas-data`, `app:import-cajas-data`, `app:importar-cajas-mdb`, `app:consolidar-proveedores-productos`, `app:fix-ushuaia-presentaciones`, `app:reset-datos-transaccionales`.

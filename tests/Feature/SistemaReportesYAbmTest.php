@@ -262,4 +262,81 @@ class SistemaReportesYAbmTest extends TestCase
         if ($res->status() === 200) {
             $this->assertSame('20-20111222-3', $res->json('cliente.cuit'));
         }
-    }}
+    }
+
+    public function test_importar_contingencia_san_martin_descuenta_stock_y_confirma_emision_hasar(): void
+    {
+        $this->actingAsAdmin();
+        $prov = Provincia::firstOrCreate(['nombre' => 'Tierra del Fuego']);
+        $loc = Localidad::firstOrCreate(['nombre' => 'Ushuaia', 'id_provincia' => $prov->id]);
+        $suc = Sucursal::firstOrCreate(['codigo_sucursal' => 'US'], ['nombre' => 'Ushuaia - San Martín', 'id_provincia' => $prov->id]);
+        \App\Models\PuntoVenta::firstOrCreate(
+            ['id_sucursal' => $suc->id, 'numero' => 1],
+            ['nombre' => 'Caja 1', 'tipo_emision' => 'fiscal_hasar', 'activo' => true]
+        );
+
+        $cli = Cliente::create([
+            'dni' => '29888777', 'nombre' => 'CLIENTE CONTINGENCIA QA',
+            'id_sucursal' => $suc->id, 'direccion' => 'SAN MARTIN 43', 'id_localidad' => $loc->id,
+            'tel1' => '2901000', 'limite' => 500000, 'max_cuotas' => 3, 'tipo_haber' => 1,
+            'obs' => 'MDB IDPERSONA: 9999',
+        ]);
+
+        $prod = Producto::create([
+            'codigo' => 'CONT-PROD-01', 'codigo_barra' => 'CONT-PROD-01',
+            'descripcion' => 'CAMPERA CONTINGENCIA QA', 'precio_costo' => 30000,
+            'precio_venta' => 65000, 'controla_stock' => true, 'activo' => true,
+        ]);
+        $stock = ProductoStock::create([
+            'producto_id' => $prod->id, 'sucursal_id' => $suc->id,
+            'stock' => 10, 'precio_venta' => 65000,
+        ]);
+
+        $tmpJson = storage_path('app/test_contingencia_qa.json');
+        file_put_contents($tmpJson, json_encode([
+            'meta' => ['sucursal' => 'US'],
+            'ventas' => [[
+                'id_operacion'     => 999001,
+                'tipo_comprobante' => 'FACTURA_B',
+                'pv_mdb'           => 10,
+                'ncomprobante_mdb' => 102999,
+                'fecha_hora'       => '2026-12-12 19:55:00',
+                'forma_pago_mdb'   => 'TARJETA',
+                'tarjeta_nombre'   => 'VISA',
+                'total'            => 65000,
+                'cliente'          => ['id_persona' => 9999, 'dni' => '29888777', 'nombre' => 'CLIENTE CONTINGENCIA QA'],
+                'items'            => [
+                    ['codigo' => 'CONT-PROD-01', 'descripcion' => 'CAMPERA CONTINGENCIA QA', 'cantidad' => 1, 'precio_unitario' => 65000, 'descuento' => 0, 'subtotal' => 65000],
+                    ['codigo' => 'CONT-PROD-01', 'descripcion' => 'CAMPERA CONTINGENCIA QA', 'cantidad' => 1, 'precio_unitario' => 65000, 'descuento' => 65000, 'subtotal' => 0],
+                ],
+            ]],
+        ]));
+
+        try {
+            $this->artisan('app:importar-contingencia-san-martin', ['--file' => $tmpJson, '--sin-caja' => true])
+                ->assertExitCode(0);
+            // Segunda corrida idempotente: no debe volver a descontar stock
+            $this->artisan('app:importar-contingencia-san-martin', ['--file' => $tmpJson, '--sin-caja' => true])
+                ->assertExitCode(0);
+        } finally {
+            @unlink($tmpJson);
+        }
+
+        $stock->refresh();
+        $this->assertEquals(8.0, (float) $stock->stock, 'Debe descontar las 2 unidades físicas una sola vez');
+
+        $venta = \App\Models\Venta::where('id_operacion', 999001)->firstOrFail();
+        $this->assertSame($cli->id, $venta->id_cliente);
+        $this->assertTrue((bool) ($venta->datos_fiscales['pendiente_hasar'] ?? false));
+
+        // Confirmar emisión física en Hasar actualiza comprobante oficial y limpia pendiente_hasar
+        $this->postJson(route('ventas.confirmar-emision-hasar', $venta->id, false), [
+            'punto_venta'        => 7,
+            'numero_comprobante' => 102980,
+        ])->assertOk();
+
+        $venta->refresh();
+        $this->assertSame('00007-00102980', $venta->comprobante);
+        $this->assertFalse((bool) ($venta->datos_fiscales['pendiente_hasar'] ?? true));
+    }
+}

@@ -313,16 +313,32 @@
             window.location.href = `{{ route('ventas.create') }}?${params.toString()}`;
         },
         async enviarAHasar() {
-            if (!confirm('¿Desea enviar la impresión de este comprobante a la Impresora Fiscal Hasar?')) return;
+            const yaEmitidaHasar = @json($venta->tipo_emision === 'fiscal_hasar' && empty($venta->datos_fiscales['pendiente_hasar']));
+            const msgConfirm = yaEmitidaHasar
+                ? '⚠️ Este comprobante ya figura como emitido en Hasar (#{{ $venta->comprobante }}).\n\n¿Está seguro de emitir OTRO ticket fiscal en la Impresora Hasar?'
+                : '¿Desea emitir este comprobante ahora en la Impresora Fiscal Hasar 2G?';
+            if (!confirm(msgConfirm)) return;
             try {
                 let resPayload = await fetch('{{ route("ventas.hasar-payload", $venta->id) }}');
                 if (!resPayload.ok) throw new Error('No se pudo generar el payload fiscal de la venta.');
                 let payload = await resPayload.json();
 
-                let urls = [
-                    'http://127.0.0.1:8585/imprimir',
-                    'https://127.0.0.1:8586/imprimir'
-                ];
+                let bases = ['http://127.0.0.1:8585', 'https://127.0.0.1:8586'];
+                let pvDetectado = null;
+                const tipoParam = encodeURIComponent(payload.tipo_comprobante || 'B');
+                const ipParam = payload.hasar_ip ? '&hasar_ip=' + encodeURIComponent(payload.hasar_ip) : '';
+                for (let b of bases) {
+                    try {
+                        let rp = await fetch(`${b}/proximo-numero?tipo=${tipoParam}${ipParam}`);
+                        if (rp.ok) {
+                            let dp = await rp.json();
+                            if (dp && dp.punto_venta) pvDetectado = parseInt(dp.punto_venta) || null;
+                            break;
+                        }
+                    } catch (_) {}
+                }
+
+                let urls = bases.map(b => `${b}/imprimir`);
 
                 let exito = false;
                 let resData = null;
@@ -353,7 +369,23 @@
                 }
 
                 if (exito) {
-                    alert('✅ Comprobante enviado e impreso exitosamente en la Hasar 2G. Comprobante Oficial N° ' + (resData.numero_comprobante || ''));
+                    const nroOficial = parseInt(resData.numero_comprobante) || null;
+                    try {
+                        await fetch('{{ route("ventas.confirmar-emision-hasar", $venta->id) }}', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                            },
+                            body: JSON.stringify({
+                                numero_comprobante: nroOficial,
+                                punto_venta: pvDetectado
+                            })
+                        });
+                    } catch (_) {}
+                    alert('✅ Comprobante emitido exitosamente en la Hasar 2G. Comprobante Oficial N° ' + (nroOficial || ''));
+                    window.location.reload();
                 } else if (errorFiscalMsg) {
                     alert('⚠️ La Impresora Fiscal Hasar devolvió un error:\n\n' + errorFiscalMsg);
                 } else {
@@ -424,9 +456,15 @@
                                     CAE: {{ $venta->cae }} • Vto: {{ $venta->cae_vencimiento?->format('d/m/Y') }}
                                 </span>
                             @elseif($venta->tipo_emision === 'fiscal_hasar')
-                                <span class="inline-flex items-center whitespace-nowrap text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300">
-                                    🖨️ Hasar 2G
-                                </span>
+                                @if(!empty($venta->datos_fiscales['pendiente_hasar']))
+                                    <span class="inline-flex items-center whitespace-nowrap text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 dark:bg-rose-950 dark:text-rose-300 animate-pulse">
+                                        ⏳ Pendiente Emitir en Hasar
+                                    </span>
+                                @else
+                                    <span class="inline-flex items-center whitespace-nowrap text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300">
+                                        🖨️ Hasar 2G
+                                    </span>
+                                @endif
                             @endif
                         </div>
 

@@ -306,6 +306,16 @@ Agrupa y permite auditar todos los comprobantes comerciales (Facturas A/B/C, Rem
 
 ---
 
+### Tarea 2.6b: Emitir en Hasar 2G Ventas Importadas por Contingencia (`⏳ PEND. HASAR`)
+- **Objetivo:** Emitir el ticket fiscal oficial en la Hasar 2G para ventas que fueron cargadas provisoriamente sin internet e importadas al sistema (con su stock ya descontado).
+- **Paso a Paso:**
+  1. En **Comprobantes (`/ventas`)**, ubique las ventas con la etiqueta roja **`⏳ PEND. HASAR`** e ingrese al detalle de cada una.
+  2. *(Opcional)* Si necesita asignar un cliente registrado o ajustar el medio de pago antes de emitir el ticket fiscal, utilice **`💳 Cambiar Medio de Pago`**.
+  3. Con el Monitor activo en la PC conectada a la Hasar 2G, presione **`🖨️ Mandar a Hasar`**.
+  4. Al finalizar la impresión del ticket fiscal, el sistema guarda automáticamente el **número oficial devuelto por la Hasar** (ej. `00007-00102980`) y cambia la etiqueta a **`🖨️ Hasar 2G`** (sin volver a descontar stock).
+
+---
+
 ### Tarea 2.7: Emitir y Facturar Presupuestos (Total o Parcial Manteniendo Precios)
 - **Objetivo:** Cotizar mercadería con descuentos individuales y/o generales y facturar posteriormente todos o solo algunos artículos respetando exactamente el precio presupuestado.
 - **Paso a Paso:**

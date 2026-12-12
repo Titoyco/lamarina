@@ -1,0 +1,163 @@
+{
+    "meta": {
+        "exported_at": "2026-12-12T20:37:40-03:00",
+        "mdb_mtime": "2026-12-12 20:27:35",
+        "desde_operacion": 834095,
+        "sucursal": "US",
+        "cantidad_ventas": 4
+    },
+    "ventas": [
+        {
+            "id_operacion": 834095,
+            "tipo_comprobante": "FACTURA_B",
+            "pv_mdb": 10,
+            "ncomprobante_mdb": 102871,
+            "fecha_hora": "2026-12-12 19:54:00",
+            "forma_pago_mdb": "EFECTIVO",
+            "tarjeta_nombre": "",
+            "bruto": 21000,
+            "descuento_global": 0,
+            "total": 21000,
+            "cliente": null,
+            "credito": null,
+            "items": [
+                {
+                    "codigo": "1",
+                    "descripcion": "VARIOS",
+                    "cantidad": 1,
+                    "precio_unitario": 21000,
+                    "descuento": 0,
+                    "subtotal": 21000
+                }
+            ]
+        },
+        {
+            "id_operacion": 834096,
+            "tipo_comprobante": "FACTURA_B",
+            "pv_mdb": 10,
+            "ncomprobante_mdb": 102872,
+            "fecha_hora": "2026-12-12 19:56:00",
+            "forma_pago_mdb": "TARJETA",
+            "tarjeta_nombre": "ELECTRON",
+            "bruto": 74300,
+            "descuento_global": 0,
+            "total": 74300,
+            "cliente": null,
+            "credito": null,
+            "items": [
+                {
+                    "codigo": "098000023498",
+                    "descripcion": "REMERA M\/C ESTAMPA NIRVANA RED CROSS",
+                    "cantidad": 1,
+                    "precio_unitario": 25900,
+                    "descuento": 0,
+                    "subtotal": 25900
+                },
+                {
+                    "codigo": "054000000353",
+                    "descripcion": "SHORTS GABARDINA MANISA",
+                    "cantidad": 1,
+                    "precio_unitario": 22500,
+                    "descuento": 0,
+                    "subtotal": 22500
+                },
+                {
+                    "codigo": "116000002307",
+                    "descripcion": "REMERA M\/C ECHOES OF GONZO",
+                    "cantidad": 1,
+                    "precio_unitario": 25900,
+                    "descuento": 0,
+                    "subtotal": 25900
+                }
+            ]
+        },
+        {
+            "id_operacion": 834097,
+            "tipo_comprobante": "FACTURA_B",
+            "pv_mdb": 10,
+            "ncomprobante_mdb": 102873,
+            "fecha_hora": "2026-12-12 19:59:00",
+            "forma_pago_mdb": "TARJETA",
+            "tarjeta_nombre": "VISA",
+            "bruto": 110000,
+            "descuento_global": 0,
+            "total": 110000,
+            "cliente": null,
+            "credito": null,
+            "items": [
+                {
+                    "codigo": "095344001620",
+                    "descripcion": "GUILLERMINA C\/VELCRO N:34 AL 40 PIANINO",
+                    "cantidad": 1,
+                    "precio_unitario": 65000,
+                    "descuento": 65000,
+                    "subtotal": 0
+                },
+                {
+                    "codigo": "095344001620",
+                    "descripcion": "GUILLERMINA C\/VELCRO N:34 AL 40 PIANINO",
+                    "cantidad": 1,
+                    "precio_unitario": 65000,
+                    "descuento": 0,
+                    "subtotal": 65000
+                },
+                {
+                    "codigo": "061001100500",
+                    "descripcion": "GUARDAPOLVO 12 DE OCTUBRE T. 11 12 DE OCTUBRE",
+                    "cantidad": 1,
+                    "precio_unitario": 29000,
+                    "descuento": 29000,
+                    "subtotal": 0
+                },
+                {
+                    "codigo": "061001200500",
+                    "descripcion": "GUARDAPOLVO 12 DE OCTUBRE T. 12 12 DE OCTUBRE",
+                    "cantidad": 1,
+                    "precio_unitario": 31000,
+                    "descuento": 0,
+                    "subtotal": 31000
+                },
+                {
+                    "codigo": "213000015004",
+                    "descripcion": "PANTY NENA MICROFIBRA STYLO",
+                    "cantidad": 1,
+                    "precio_unitario": 10000,
+                    "descuento": 0,
+                    "subtotal": 10000
+                },
+                {
+                    "codigo": "045000000956",
+                    "descripcion": "PACK X 10 PERCHAS VARIEDADES",
+                    "cantidad": 2,
+                    "precio_unitario": 2000,
+                    "descuento": 0,
+                    "subtotal": 4000
+                }
+            ]
+        },
+        {
+            "id_operacion": 834098,
+            "tipo_comprobante": "FACTURA_B",
+            "pv_mdb": 10,
+            "ncomprobante_mdb": 102874,
+            "fecha_hora": "2026-12-12 20:00:00",
+            "forma_pago_mdb": "TARJETA",
+            "tarjeta_nombre": "NARANJA",
+            "bruto": 78000,
+            "descuento_global": 0,
+            "total": 78000,
+            "cliente": null,
+            "credito": null,
+            "items": [
+                {
+                    "codigo": "334000001014",
+                    "descripcion": "ZAPATILLA MARATON DEPORTIVA PRIMER ROUND",
+                    "cantidad": 1,
+                    "precio_unitario": 78000,
+                    "descuento": 0,
+                    "subtotal": 78000
+                }
+            ]
+        }
+    ]
+}

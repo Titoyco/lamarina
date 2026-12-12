@@ -4,6 +4,13 @@ Todos los cambios relevantes del sistema se documentan cronológicamente en este
 
 ---
 
+## [5.2.2] — 2026-12-12
+
+### Agregado
+- **Importación de ventas de contingencia desde `db.mdb` (Ushuaia - San Martín) y confirmación fiscal Hasar 2G:**
+  - Nuevo comando idempotente `php artisan app:importar-contingencia-san-martin` (`ImportarContingenciaSanMartinCommand.php`) + paquete portable `database/data/contingencia_san_martin_2026_12_12.json` con las 4 ventas del corte de internet del `12/12/2026` (`OP 834095` a `834098`, 11 renglones / 12 artículos): vincula clientes/tarjetas (`Efectivo`, `Visa Débito Electron`, `Visa`, `Naranja`), descuenta stock auditado en `productos_stock` / `productos_movimientos` de San Martín (`US`) y marca las ventas como `⏳ PEND. HASAR`.
+  - Nuevo endpoint `POST /ventas/{venta}/confirmar-emision-hasar` (`VentaController::confirmarEmisionHasar`) integrado con el botón **`🖨️ Mandar a Hasar`** en `/ventas/{id}`: al imprimir el ticket en la Hasar 2G actualiza automáticamente el número fiscal oficial (`00007-00102XXX`), quita la etiqueta `⏳ Pendiente Emitir en Hasar` y previene reimpresiones fiscales accidentales.
+
 ## [5.2.1] — 2026-12-12
 
 ### Optimizado

@@ -359,9 +359,15 @@
                                                 ARCA
                                             </span>
                                         @elseif($v->tipo_emision === 'fiscal_hasar')
-                                            <span class="text-[9px] bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono font-bold px-1 rounded" title="Controlador Fiscal Hasar 2G Local">
-                                                HASAR
-                                            </span>
+                                            @if(!empty($v->datos_fiscales['pendiente_hasar']))
+                                                <span class="text-[9px] bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-300 dark:border-rose-700 font-mono font-black px-1.5 rounded" title="Venta de contingencia pendiente de emitir ticket fiscal en Hasar 2G">
+                                                    ⏳ PEND. HASAR
+                                                </span>
+                                            @else
+                                                <span class="text-[9px] bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-mono font-bold px-1 rounded" title="Controlador Fiscal Hasar 2G Local">
+                                                    HASAR
+                                                </span>
+                                            @endif
                                         @endif
                                     </div>
                                 </td>

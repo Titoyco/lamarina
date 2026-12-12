@@ -288,6 +288,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/ventas/{venta}', [\App\Http\Controllers\VentaController::class, 'show'])->name('ventas.show');
     Route::get('/ventas/{venta}/imprimir', [\App\Http\Controllers\VentaController::class, 'imprimir'])->name('ventas.imprimir');
     Route::get('/ventas/{venta}/hasar-payload', [\App\Http\Controllers\VentaController::class, 'hasarPayload'])->name('ventas.hasar-payload');
+    Route::post('/ventas/{venta}/confirmar-emision-hasar', [\App\Http\Controllers\VentaController::class, 'confirmarEmisionHasar'])->name('ventas.confirmar-emision-hasar');
     Route::post('/ventas/{venta}/anular', [\App\Http\Controllers\VentaController::class, 'anular'])->name('ventas.anular');
     Route::post('/ventas/{venta}/devolver', [\App\Http\Controllers\VentaController::class, 'devolver'])->name('ventas.devolver');
     Route::post('/ventas/{venta}/cambiar-medio-pago', [\App\Http\Controllers\VentaController::class, 'cambiarMedioPago'])->name('ventas.cambiar-medio-pago');

@@ -4070,4 +4070,54 @@ class VentaController extends Controller
     {
         return response()->json($this->buildHasarPayload($venta));
     }
+
+    /**
+     * Registra el número fiscal oficial emitido por la Hasar 2G desde la ficha de una venta
+     * (ej. ventas importadas por contingencia pendientes de emitir físicamente en el controlador fiscal).
+     */
+    public function confirmarEmisionHasar(Request $request, Venta $venta)
+    {
+        $validated = $request->validate([
+            'numero_comprobante' => 'nullable|integer|min:1',
+            'punto_venta'        => 'nullable|integer|min:1',
+        ]);
+
+        $pvNum = !empty($validated['punto_venta'])
+            ? (int) $validated['punto_venta']
+            : (int) ($venta->punto_venta ?: ($venta->puntoVenta?->numero ?? 1));
+        $nroFiscal = !empty($validated['numero_comprobante'])
+            ? (int) $validated['numero_comprobante']
+            : (int) $venta->numero_factura;
+
+        $df = is_array($venta->datos_fiscales) ? $venta->datos_fiscales : [];
+        if (!empty($df['pendiente_hasar']) && empty($df['comprobante_provisorio'])) {
+            $df['comprobante_provisorio'] = $venta->comprobante;
+        }
+        $df['pendiente_hasar'] = false;
+        $df['hasar_emitido_at'] = now()->toDateTimeString();
+
+        $upd = [
+            'tipo_emision'   => 'fiscal_hasar',
+            'datos_fiscales' => $df,
+        ];
+
+        if ($nroFiscal > 0) {
+            $prefijo = $venta->isNotaCredito() ? 'NC-' : '';
+            $compNuevo = sprintf('%s%05d-%08d', $prefijo, $pvNum, $nroFiscal);
+            $upd['punto_venta'] = $pvNum;
+            $upd['numero_factura'] = $nroFiscal;
+            $upd['comprobante'] = $compNuevo;
+
+            ProductoMovimiento::where('referencia_type', Venta::class)
+                ->where('referencia_id', $venta->id)
+                ->update(['comprobante' => $compNuevo]);
+        }
+
+        $venta->update($upd);
+
+        return response()->json([
+            'ok'          => true,
+            'comprobante' => $venta->comprobante,
+        ]);
+    }
 }
