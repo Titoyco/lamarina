@@ -262,6 +262,16 @@
                             🔄 Cambio / Devolución
                         </button>
 
+                        <template x-if="esFacturaA || esFacturaB">
+                            <select x-model.number="condicionIvaReceptor"
+                                    title="Condición ante IVA del receptor"
+                                    class="text-[11px] py-0.5 pl-1.5 pr-6 rounded-md border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-semibold">
+                                <template x-for="o in opcionesCondicionIva" :key="o.id">
+                                    <option :value="o.id" x-text="o.nombre"></option>
+                                </template>
+                            </select>
+                        </template>
+
                         <span class="text-[9px] text-slate-400 font-mono hidden sm:inline ml-1" x-text="nombreComprobanteActual"></span>
                     </div>
 
@@ -2568,6 +2578,12 @@
                 esTdf: {{ $esTdf ? 'true' : 'false' }},
                 esChubut: {{ $esChubut ? 'true' : 'false' }},
                 tipoComprobante: 'FACTURA_B',
+                condicionIvaReceptor: 5,
+                get opcionesCondicionIva() {
+                    return this.esFacturaA
+                        ? [{id:1,nombre:'Resp. Inscripto'},{id:6,nombre:'Monotributista'},{id:13,nombre:'Monotrib. Social'},{id:16,nombre:'Monotrib. Promovido'}]
+                        : [{id:5,nombre:'Consumidor Final'},{id:4,nombre:'IVA Exento'},{id:15,nombre:'IVA No Alcanzado'}];
+                },
                 get esFacturaA() { return this.tipoComprobante === 'FACTURA_A'; },
                 get esFacturaB() { return this.tipoComprobante === 'FACTURA_B'; },
                 get esFacturaC() { return this.tipoComprobante === 'FACTURA_C'; },
@@ -2949,6 +2965,7 @@
                         }
                     }
                     this.tipoComprobante = tipo;
+                    this.condicionIvaReceptor = (tipo === 'FACTURA_A' || tipo === 'NOTA_CREDITO_A') ? 1 : 5;
                     if (tipo === 'CAMBIO_DIRECTO') {
                         this.normalizarOpcionesCambioSegunCliente();
                         this.$nextTick(() => {
@@ -5172,6 +5189,7 @@
                         id_sucursal: {{ $sucursalActiva->id ?? 1 }},
                         id_punto_venta: localStorage.getItem('lamarina_terminal_pv_id') || null,
                         tipo_comprobante: this.tipoComprobante,
+                        condicion_iva_receptor: (this.esFacturaA || this.esFacturaB) ? this.condicionIvaReceptor : null,
                         id_presupuesto_origen: (!this.esPresupuesto && this.presupuestoCargado) ? this.presupuestoCargado.id : null,
                         id_cliente: this.clienteSeleccionado ? this.clienteSeleccionado.id : null,
                         cliente_nombre: this.clienteSeleccionado ? String(this.clienteSeleccionado.nombre) : 'CONSUMIDOR FINAL',

@@ -122,6 +122,8 @@ El módulo de Punto de Venta está optimizado para la velocidad en mostrador. Pe
 
 ---
 
+> **Condición ante IVA del receptor (v5.2):** al elegir *Factura A* o *Factura B* aparece un desplegable junto a los botones de comprobante para indicar la condición del cliente (A: Responsable Inscripto por defecto, Monotributista, Monotributo Social/Promovido · B: Consumidor Final por defecto, IVA Exento, No Alcanzado). Se informa a ARCA y a la Hasar y se imprime en el comprobante.
+
 ### Tarea 1.6: Cambiar el Tipo de Comprobante (Factura A, B, C, Remito, Presupuesto, NC)
 - **Objetivo:** Emitir un documento comercial o fiscal diferente con los mismos productos que ya tiene cargados en pantalla, sin necesidad de volver a cargarlos.
 - **Paso a Paso:**

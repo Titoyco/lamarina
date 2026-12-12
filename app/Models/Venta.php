@@ -327,4 +327,21 @@ class Venta extends Model implements Auditable
             'porcentaje_descuento_general' => ($sub > 0 && $desc > 0) ? round(($desc / $sub) * 100, 2) : 0.0,
         ];
     }
-}
+
+    /**
+     * Nombre de la condición ante IVA del receptor elegida en el POS (códigos ARCA).
+     */
+    public function getCondicionIvaReceptorNombreAttribute(): string
+    {
+        $cod = (int) ($this->datos_fiscales['condicion_iva_receptor'] ?? 0);
+        return match ($cod) {
+            1  => 'Responsable Inscripto',
+            4  => 'IVA Sujeto Exento',
+            5  => 'Consumidor Final',
+            6  => 'Responsable Monotributo',
+            13 => 'Monotributista Social',
+            15 => 'IVA No Alcanzado',
+            16 => 'Monotributo Trab. Indep. Promovido',
+            default => $this->isFacturaA() ? 'Responsable Inscripto' : 'Consumidor Final',
+        };
+    }}

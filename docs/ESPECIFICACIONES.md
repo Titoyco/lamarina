@@ -146,6 +146,9 @@ Rutas fuera de `auth`: `GET /consulta`, `POST /consulta` (`throttle:20,1`), `POS
 
 ---
 
+### 6.x Condición IVA del receptor (v5.2)
+`POST /ventas` acepta `condicion_iva_receptor` (1,4,5,6,13,15,16), validado por letra (A: 1/6/13/16, def. 1 · B/C: 4/5/15, def. 5) y persistido en `ventas.datos_fiscales.condicion_iva_receptor`. `ArcaWsfeService::condicionIvaReceptor()` lo usa en `CondicionIVAReceptorId` (factura y NC); la Hasar 2G recibe `responsabilidad` I/M/E/C.
+
 ## 7. Comandos Artisan de Sincronización y Mantenimiento (`app/Console/Commands/`)
 
 - **San Martín Ushuaia (`db.mdb` → Donweb):** `app:export-san-martin-mdb`, `app:apply-san-martin-sync`, `app:export-btf-devoluciones`, `app:import-btf-devoluciones`.

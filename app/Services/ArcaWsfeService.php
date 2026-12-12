@@ -141,6 +141,17 @@ class ArcaWsfeService
     }
 
     /**
+     * Condición IVA del receptor (códigos ARCA). Usa la elegida en el POS (datos_fiscales)
+     * validada contra la letra; por defecto A => 1 (RI), B/C => 5 (Consumidor Final).
+     */
+    protected function condicionIvaReceptor(Venta $venta, bool $esA): int
+    {
+        $elegida = (int) (($venta->datos_fiscales['condicion_iva_receptor'] ?? 0));
+        $validas = $esA ? [1, 6, 13, 16] : [4, 5, 15];
+        return in_array($elegida, $validas, true) ? $elegida : ($esA ? 1 : 5);
+    }
+
+    /**
      * Emite una factura digital (Factura B o A) ante ARCA WSFE.
      */
     public function emitirFactura(PuntoVenta $pv, Venta $venta, int $tipoCbte = 6, ?array $cbteAsoc = null): array
@@ -256,7 +267,7 @@ class ArcaWsfeService
             'ImpIVA'                 => $iva,
             'MonId'                  => 'PES',
             'MonCotiz'               => 1,
-            'CondicionIVAReceptorId' => ($tipoCbte === 1 ? 1 : 5),
+            'CondicionIVAReceptorId' => $this->condicionIvaReceptor($venta, $tipoCbte === 1),
         ];
 
         // Si es Nota de Crédito (3=NC A, 8=NC B, 13=NC C), ARCA exige CbtesAsoc o PeriodoAsoc
@@ -478,7 +489,7 @@ class ArcaWsfeService
             'ImpIVA'                 => $iva,
             'MonId'                  => 'PES',
             'MonCotiz'               => 1,
-            'CondicionIVAReceptorId' => ($tipoNotaCredito === 3 ? 1 : 5),
+            'CondicionIVAReceptorId' => $this->condicionIvaReceptor($ventaOriginal, $tipoNotaCredito === 3),
             'CbtesAsoc'              => [
                 'CbteAsoc' => [
                     [

@@ -4,6 +4,12 @@ Todos los cambios relevantes del sistema se documentan cronológicamente en este
 
 ---
 
+## [5.2.0] — 2026-12-12
+
+### Agregado
+- **POS: Condición ante IVA del receptor** — selector junto a los botones de comprobante (Factura A: Resp. Inscripto, Monotributista, Monotrib. Social/Promovido; Factura B: Consumidor Final, IVA Exento, No Alcanzado). Se guarda en `ventas.datos_fiscales.condicion_iva_receptor` y se envía a ARCA (`CondicionIVAReceptorId`, también en NC) y a la Hasar 2G (`responsabilidad` I/M/E/C). Se muestra en las impresiones A4/A5.
+- Archivos: `VentaController.php`, `ArcaWsfeService.php`, `Venta.php`, `ventas/create.blade.php`, `ventas/imprimir.blade.php`, `tests/Feature/SistemaReportesYAbmTest.php`.
+
 ## [5.1.0] — 2026-12-11
 
 ### Agregado

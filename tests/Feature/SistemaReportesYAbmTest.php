@@ -227,4 +227,22 @@ class SistemaReportesYAbmTest extends TestCase
         $res->assertOk();
         $res->assertSee('59.900,00');
     }
-}
+
+    public function test_condicion_iva_receptor_se_valida_por_letra_y_se_nombra(): void
+    {
+        $svc = new \App\Services\ArcaWsfeService();
+        $ref = new \ReflectionMethod($svc, 'condicionIvaReceptor');
+        $ref->setAccessible(true);
+
+        $v = new \App\Models\Venta(['tipo_comprobante' => 'FACTURA_A', 'datos_fiscales' => ['condicion_iva_receptor' => 6]]);
+        $this->assertSame(6, $ref->invoke($svc, $v, true));      // Monotributista en Factura A
+        $this->assertSame(5, $ref->invoke($svc, $v, false));     // 6 no es válido en B => Consumidor Final
+        $this->assertSame('Responsable Monotributo', $v->condicion_iva_receptor_nombre);
+
+        $vSin = new \App\Models\Venta(['tipo_comprobante' => 'FACTURA_A']);
+        $this->assertSame(1, $ref->invoke($svc, $vSin, true));   // Defecto A => Resp. Inscripto
+        $this->assertSame('Responsable Inscripto', $vSin->condicion_iva_receptor_nombre);
+
+        $vEx = new \App\Models\Venta(['tipo_comprobante' => 'FACTURA_B', 'datos_fiscales' => ['condicion_iva_receptor' => 4]]);
+        $this->assertSame(4, $ref->invoke($svc, $vEx, false));   // Exento en B
+    }}

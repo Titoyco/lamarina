@@ -785,6 +785,7 @@ class VentaController extends Controller
                 'items.*.id_presupuesto_item'  => 'nullable|integer',
                 'hasar_ticket_numero'          => 'nullable|integer',
                 'hasar_pv_numero'              => 'nullable|integer',
+                'condicion_iva_receptor'       => 'nullable|integer|in:1,4,5,6,13,15,16',
             ]);
         } catch (ValidationException $ve) {
             $firstError = collect($ve->errors())->flatten()->first() ?? 'Datos de la venta inválidos.';
@@ -1142,6 +1143,13 @@ class VentaController extends Controller
                     }
                 }
 
+                // Condición ante IVA del receptor (códigos ARCA): A => 1,6,13,16 (def. 1) | resto => 4,5,15 (def. 5)
+                $condIvaPermitidas = ($tipoComprobante === 'FACTURA_A' || $tipoComprobante === 'NOTA_CREDITO_A') ? [1, 6, 13, 16] : [4, 5, 15];
+                $condIvaReceptor = (int) ($validated['condicion_iva_receptor'] ?? 0);
+                if (!in_array($condIvaReceptor, $condIvaPermitidas, true)) {
+                    $condIvaReceptor = $condIvaPermitidas[0] === 1 ? 1 : 5;
+                }
+
                 $tipoEmision = $esFiscal ? $puntoVenta?->tipo_emision : null;
                 $pvNumero = !empty($validated['hasar_pv_numero'])
                     ? (int) $validated['hasar_pv_numero']
@@ -1336,6 +1344,7 @@ class VentaController extends Controller
                     'valor_cuota_credito' => ($esCreditoPersonal && !$esPresupuesto) ? $valorCuotaRef : null,
                     'estado'              => $estadoVenta,
                     'observaciones'       => $validated['observaciones'] ?? null,
+                    'datos_fiscales'      => $esFiscal ? ['condicion_iva_receptor' => $condIvaReceptor] : null,
                 ]);
 
                 // 4. Crear renglones de detalle (VentaItem) y movimiento de stock en la sucursal activa
@@ -1513,6 +1522,7 @@ class VentaController extends Controller
                     };
                     $venta->update([
                         'datos_fiscales' => [
+                            'condicion_iva_receptor' => $condIvaReceptor,
                             'modelo'       => $puntoVenta->configuracion['modelo'] ?? 'SMH/PT-250F',
                             'hasar_ip'     => $puntoVenta->configuracion['hasar_ip'] ?? null,
                             'puerto_local' => $puntoVenta->configuracion['puerto_local'] ?? 8585,
@@ -3811,7 +3821,13 @@ class VentaController extends Controller
             $tipoDoc = 'CUIT';
         }
 
-        $resp = ($letra === 'A') ? 'I' : 'C';
+        $condIvaRec = (int) ($venta->datos_fiscales['condicion_iva_receptor'] ?? 0);
+        $resp = match (true) {
+            $letra === 'A' && in_array($condIvaRec, [6, 13, 16], true) => 'M', // Monotributista
+            $letra === 'A' => 'I',                                             // Resp. Inscripto
+            $condIvaRec === 4 => 'E',                                          // IVA Exento
+            default => 'C',                                                    // Consumidor Final
+        };
 
         $totalObjetivo = round((float) $venta->total, 2);
         $items = [];

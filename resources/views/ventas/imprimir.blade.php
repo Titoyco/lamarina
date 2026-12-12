@@ -201,7 +201,7 @@
                 @if($venta->cliente_documento)
                     <div class="text-slate-600">{{ $venta->isFacturaA() ? 'CUIT' : 'DNI/CUIT' }}: {{ $venta->cliente_documento }}</div>
                 @endif
-                <div class="text-slate-600">Cond. IVA: {{ $venta->isFacturaA() ? 'Responsable Inscripto' : 'Consumidor Final' }}</div>
+                <div class="text-slate-600">Cond. IVA: {{ $venta->condicion_iva_receptor_nombre }}</div>
             </div>
 
             <div class="border-t border-dashed border-slate-400 my-2"></div>
@@ -494,7 +494,7 @@
                             </div>
                             <div>
                                 <span class="text-[8.5px] text-slate-500 font-bold uppercase mr-1">Cond. IVA:</span>
-                                <span class="font-semibold text-slate-800">{{ $venta->isFacturaA() ? 'Resp. Inscripto' : 'Consumidor Final' }}</span>
+                                <span class="font-semibold text-slate-800">{{ $venta->condicion_iva_receptor_nombre }}</span>
                             </div>
                         </div>
                     @else
